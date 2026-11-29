@@ -26,7 +26,8 @@ SPLIT_RATIOS = (1.5, 2, 2.5, 3, 4, 5, 10)
 
 def history_start(settings: Settings) -> str:
     """Backtest start minus the lookback warm-up (52W high needs a year first)."""
-    warmup = int(settings.lookback_days * 1.5) + 10  # trading days -> calendar days
+    bars = max(settings.lookback_bars, settings.trail_bars) + 2
+    warmup = bars * 7 + 14 if settings.timeframe == "weekly" else int(bars * 1.5) + 10  # -> calendar days
     return (date.fromisoformat(settings.backtest_start) - timedelta(days=warmup)).isoformat()
 
 
@@ -168,6 +169,8 @@ def load_prices(settings: Settings, stocks: list[Stock]) -> tuple[pd.DataFrame, 
             df = df[(df["Date"] >= start) & (df["Date"] <= end)]
             df[COLS[1:]] = df[COLS[1:]].apply(pd.to_numeric, errors="coerce")
             df = df.dropna(subset=["Open", "High", "Low", "Close"])
+            # Upstox returns 0-price candles for days before a stock listed (e.g. MAZDOCK pre-2020)
+            df = df[(df[["Open", "High", "Low", "Close"]] > 0).all(axis=1)]
             return df.sort_values(["Symbol", "Date"]).reset_index(drop=True), source
         log.warning("[%s] returned data for only %d/%d symbols", source.upper(), len(frames), len(stocks))
 

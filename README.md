@@ -45,15 +45,27 @@ cd backend
 
 ## Strategy rules
 
+This is the 52-week-high system from LearnApp's *Basics of Trading* series (Prateek Singh & Tanmay Bhat),
+traded weekly with Zerodha GTT orders. All of it is configurable in `config.json`, the CLI and the UI.
+
 | Rule | Default | Setting |
 |---|---|---|
-| Signal | Close within 1% of the prior 252-day high, first day only | `NEAR_HIGH_TOLERANCE_PCT`, `LOOKBACK_DAYS` |
-| Entry | Next day's open | – |
-| Quantity | risk 2% of equity ÷ (price × 30%), max 10% of equity in one stock | `RISK_PER_TRADE_PCT`, `MAX_POSITION_PCT` |
-| Stop / target | −30% / +60% from entry | `STOP_LOSS_PCT`, `TARGET_PCT` |
-| Portfolio | one shared pot, at most 15 open positions | `CAPITAL`, `MAX_OPEN_POSITIONS` |
-| Costs | 0.1% per buy and per sell | `COST_PER_SIDE_PCT` |
-| Same-day SL & target | assume stop first | `SAME_BAR_RULE` |
+| Universe | NIFTY 100 (live list from NSE Indices) | `SYMBOLS` to restrict |
+| Timeframe | **Weekly** bars; scan Friday ~3 PM | `TIMEFRAME` (`weekly` / `daily`) |
+| Buy | this week's High crosses the prior 52-week range → buy at Friday's close | `LOOKBACK_BARS`, `SIGNAL_PRICE`, `NEAR_HIGH_TOLERANCE_PCT` |
+| Quantity | ₹5,000 per stock → qty = ⌊5000 ÷ price⌋ (stocks above ₹5,000 can't be bought) | `SIZING_MODE`, `CAPITAL_PER_STOCK`, `RISK_PER_TRADE_PCT` |
+| StopLoss | max(entry − 30%, lowest Low of the last 10 weekly bars), raised every Friday, never lowered | `STOP_LOSS_PCT`, `TRAIL_BARS` |
+| Target | entry + 60% → sell (GTT OCO) | `TARGET_PCT`, `TARGET_ACTION` (`exit` / `hold`) |
+| Portfolio | ₹1,00,000, at most 20 stocks | `CAPITAL`, `MAX_OPEN_POSITIONS` |
+| Costs | 0.1% per buy and per sell (0 to match a sheet without charges) | `COST_PER_SIDE_PCT` |
+
+Exits are checked on **daily** prices (a GTT triggers on whatever day the price is touched), while new buys and
+stop updates happen once a week, exactly as you'd run it by hand.
+
+The UI has four tabs: **Buy candidates** (this week's scan, with Initial SL / TSL / StopLoss / Target and a
+candle chart), **Portfolio & trades** (summary + full ledger in the tracking-sheet layout; click a trade to see
+it on the chart), **Backtest report** (AmiBroker-style statistics, equity & drawdown, monthly returns) and
+**Should I trust it?** (plain-language checks). Charts use TradingView Lightweight Charts.
 
 The backtest walks every stock on one shared calendar with one cash balance, so you can't
 fund trades you couldn't afford. It's compared with equal-weight buy & hold of the same
@@ -91,7 +103,8 @@ and adds a row to `Run_Log`, so you keep a history of runs.
 45 10 * * 1-5  cd /path/to/backend && .venv/bin/python main.py --sheets >> output/cron.log 2>&1
 ```
 
-Order placement would go in `screener/upstox.py` (`OrderApi`), which already holds the authenticated client.
+Order placement would go in `screener/upstox.py` (`OrderApi`). Rule for that: **no order is ever placed automatically** —
+the UI shows a confirmation popup with full order details and the order is sent only after you click Confirm.
 
 > Caveats: the backtest uses today's NIFTY 100 list, so stocks that dropped out of the index are missing
 > (survivorship bias). Results are not investment advice. Paper-trade first.

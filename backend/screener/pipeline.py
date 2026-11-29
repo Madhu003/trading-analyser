@@ -9,7 +9,7 @@ from . import report
 from .backtest import run_backtest
 from .data import load_prices
 from .settings import Settings, load_settings
-from .strategy import add_indicators, current_signals
+from .strategy import add_indicators, current_signals, to_timeframe
 from .universe import load_universe
 from .upstox import UpstoxClient
 
@@ -29,13 +29,21 @@ def run(overrides: dict[str, Any] | None = None, settings: Settings | None = Non
 
     prices, source = load_prices(s, stocks)
     log.info("Loaded %d bars for %d symbols from %s", len(prices), prices["Symbol"].nunique(), source)
-    prices = add_indicators(prices, s)
+    tf_bars = add_indicators(to_timeframe(prices, s.timeframe), s)
 
     live = {}
     if s.use_live_ltp and s.has_upstox_token:
         try:
             by_key = UpstoxClient(s).ltp([x.upstox_key for x in stocks])
             live = {x.symbol: by_key[x.upstox_key] for x in stocks if x.upstox_key in by_key}
+            # Guard: history may be split-adjusted (Yahoo) while LTP is not, or vice versa.
+            # A live price >20% away from the last close is almost always that mismatch.
+            last = prices.groupby("Symbol")["Close"].last()
+            bad = {k: v for k, v in live.items() if k in last and abs(v / last[k] - 1) > 0.20}
+            for k, v in bad.items():
+                log.warning("[UPSTOX] %s LTP %.2f vs last close %.2f — likely split/bonus mismatch, using close",
+                            k, v, last[k])
+                live.pop(k)
             log.info("Upstox LTP for %d symbols", len(live))
         except Exception as exc:
             log.warning("[UPSTOX] LTP failed (%s) — using last close", exc)
@@ -45,8 +53,8 @@ def run(overrides: dict[str, Any] | None = None, settings: Settings | None = Non
         "data_source": source,
         "live_prices": bool(live),
         "settings": s.public_dict(),
-        "signals": current_signals(prices, s, names, live),
-        "backtest": run_backtest(prices, s),
+        "signals": current_signals(tf_bars, s, names, live),
+        "backtest": run_backtest(prices, tf_bars, s, live),
     }
 
     if verbose:

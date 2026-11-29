@@ -28,17 +28,23 @@ except ImportError:
 @dataclass
 class Settings:
     # --- money / risk ---
-    capital: float = 1_000_000
-    risk_per_trade_pct: float = 2.0      # % of current equity risked per trade
+    capital: float = 100_000
+    sizing_mode: str = "fixed_amount"    # fixed_amount: CAPITAL_PER_STOCK each | risk_pct: risk % of equity
+    capital_per_stock: float = 5_000
+    risk_per_trade_pct: float = 2.0      # used when sizing_mode = risk_pct
     stop_loss_pct: float = 30.0          # stop = entry * (1 - 30%)
     target_pct: float = 60.0             # target = entry * (1 + 60%)
     max_position_pct: float = 10.0       # cap one position at 10% of equity
-    max_open_positions: int = 15
+    max_open_positions: int = 20
     cost_per_side_pct: float = 0.1       # brokerage+STT+slippage per buy/sell
 
-    # --- signal ---
-    lookback_days: int = 252             # 52 weeks of trading days
-    near_high_tolerance_pct: float = 1.0 # close within 1% of prior 52W high counts
+    # --- signal (LearnApp system: weekly bars, buy Friday 3 PM on a new 52-week high) ---
+    timeframe: str = "weekly"            # weekly | daily
+    lookback_bars: int = 52              # 52 weekly bars = 52-week high (use 252 with daily)
+    signal_price: str = "high"           # high: bar's High crosses prior range | close: closes above it
+    near_high_tolerance_pct: float = 0.0 # 0 = must make a new high; 1 = within 1% also counts
+    trail_bars: int = 10                 # trailing SL = lowest Low of last N bars (0 = off)
+    target_action: str = "exit"          # exit: sell at target (GTT OCO) | hold: keep, trail only
     same_bar_rule: str = "stop_first"    # if SL and target both touched in one bar
     time_stop_days: int = 0              # 0 = off; else exit after N calendar days
 
@@ -113,8 +119,20 @@ class Settings:
             errs.append("target_pct must be > 0")
         if not 0 < self.risk_per_trade_pct <= 100:
             errs.append("risk_per_trade_pct must be between 0 and 100")
-        if self.lookback_days < 20:
-            errs.append("lookback_days must be >= 20")
+        if self.lookback_bars < 10:
+            errs.append("lookback_bars must be >= 10")
+        if self.timeframe not in ("weekly", "daily"):
+            errs.append("timeframe must be weekly or daily")
+        if self.signal_price not in ("high", "close"):
+            errs.append("signal_price must be high or close")
+        if self.trail_bars < 0:
+            errs.append("trail_bars must be >= 0")
+        if self.sizing_mode not in ("fixed_amount", "risk_pct"):
+            errs.append("sizing_mode must be fixed_amount or risk_pct")
+        if self.sizing_mode == "fixed_amount" and not 0 < self.capital_per_stock <= self.capital:
+            errs.append("capital_per_stock must be > 0 and <= capital")
+        if self.target_action not in ("hold", "exit"):
+            errs.append("target_action must be exit or hold")
         if self.same_bar_rule not in ("stop_first", "target_first"):
             errs.append("same_bar_rule must be stop_first or target_first")
         if self.data_source not in ("auto", "upstox", "yfinance", "dummy"):

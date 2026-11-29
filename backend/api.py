@@ -11,12 +11,15 @@ GET  /api/upstox/status        is a valid token loaded?
 GET  /api/upstox/login         redirect to Upstox login
 GET  /api/upstox/callback      Upstox redirects here with ?code= ; saves token
 GET  /api/quotes?symbols=A,B   live LTP from Upstox
+GET  /api/chart/{symbol}       daily candles + 52W high + this stock's trades from the last run
 """
 from __future__ import annotations
 
 import json
 import logging
 import threading
+
+import pandas as pd
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -26,7 +29,9 @@ from pydantic import BaseModel
 
 from screener import report
 from screener.pipeline import run
+from screener.data import load_prices
 from screener.settings import load_settings
+from screener.strategy import add_indicators, to_timeframe
 from screener.universe import load_universe
 from screener.upstox import UpstoxClient
 
@@ -69,6 +74,9 @@ def run_pipeline(req: RunRequest):
         raise HTTPException(422, str(exc))
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
+    except Exception as exc:
+        logging.exception("run failed")
+        raise HTTPException(500, f"Run failed: {exc.__class__.__name__}: {exc}")
     finally:
         _run_lock.release()
 
@@ -119,3 +127,47 @@ def quotes(symbols: str):
     except RuntimeError as exc:
         raise HTTPException(401, str(exc))
     return {x.symbol: prices.get(x.upstox_key) for x in stocks}
+
+
+@app.get("/api/chart/{symbol}")
+def chart(symbol: str, tf: str | None = None):
+    """Candles for one stock, using the same data source and settings as the last run."""
+    symbol = symbol.upper()
+    last = {}
+    path = load_settings().results_path / "latest.json"
+    if path.exists():
+        last = json.loads(path.read_text())
+    overrides = {k: v for k, v in last.get("settings", {}).items() if k not in ("symbols", "upstox_connected", "end_date")}
+    if last.get("data_source"):
+        overrides["data_source"] = last["data_source"]
+    overrides["symbols"] = [symbol]
+    s = load_settings(overrides)
+    stocks = load_universe(s)
+    if not stocks:
+        raise HTTPException(404, f"{symbol} is not in NIFTY 100")
+    try:
+        df, source = load_prices(s, stocks)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+    tf = tf if tf in ("weekly", "daily") else s.timeframe
+    s.timeframe = tf
+    if tf != (last.get("settings", {}).get("timeframe") or tf):
+        s.lookback_bars = 52 if tf == "weekly" else 252  # keep "52 weeks" meaning when switching view
+    df = add_indicators(to_timeframe(df, tf), s)
+    df = df[df["Date"] >= df["Date"].max() - pd.Timedelta(days=365 * 12)]
+
+    def t(d):
+        return d.strftime("%Y-%m-%d")
+
+    candles = [{"time": t(r.Date), "open": round(r.Open, 2), "high": round(r.High, 2), "low": round(r.Low, 2),
+                "close": round(r.Close, 2), "volume": float(r.Volume) if r.Volume == r.Volume else 0.0}
+               for r in df.itertuples(index=False)]
+    high52 = [{"time": t(r.Date), "value": round(r.Prior52WHigh, 2)}
+              for r in df.itertuples(index=False) if r.Prior52WHigh == r.Prior52WHigh]
+    trail = [{"time": t(r.Date), "value": round(r.TrailLow, 2)}
+             for r in df.itertuples(index=False) if r.TrailLow == r.TrailLow]
+    trades = [x for x in last.get("backtest", {}).get("ledger", []) if x.get("symbol") == symbol]
+    signal = next((x for x in last.get("signals", []) if x.get("symbol") == symbol), None)
+    return {"symbol": symbol, "name": stocks[0].name, "source": source, "candles": candles,
+            "high52": high52, "trail": trail, "trail_bars": s.trail_bars, "timeframe": tf,
+            "trades": trades, "signal": signal}

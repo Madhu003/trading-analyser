@@ -1,12 +1,14 @@
 const FIELDS = [
-  { key: 'capital', label: 'Capital (₹)', step: 10000 },
-  { key: 'risk_per_trade_pct', label: 'Risk / trade %', step: 0.5 },
-  { key: 'stop_loss_pct', label: 'Stop loss %', step: 1 },
+  { key: 'capital', label: 'Starting capital (₹)', step: 10000 },
+  { key: 'capital_per_stock', label: 'Capital per stock (₹)', step: 1000, show: (v) => v.sizing_mode === 'fixed_amount' },
+  { key: 'risk_per_trade_pct', label: 'Risk / trade %', step: 0.5, show: (v) => v.sizing_mode === 'risk_pct' },
+  { key: 'max_position_pct', label: 'Max in one stock %', step: 1, show: (v) => v.sizing_mode === 'risk_pct' },
+  { key: 'stop_loss_pct', label: 'Initial stop loss %', step: 1 },
   { key: 'target_pct', label: 'Target %', step: 1 },
-  { key: 'max_position_pct', label: 'Max in one stock %', step: 1 },
+  { key: 'trail_bars', label: 'Trailing SL: lowest low of N bars (0=off)', step: 1 },
   { key: 'max_open_positions', label: 'Max open positions', step: 1 },
-  { key: 'near_high_tolerance_pct', label: 'Within % of 52W high', step: 0.5 },
-  { key: 'lookback_days', label: 'Lookback (trading days)', step: 1 },
+  { key: 'lookback_bars', label: '52W lookback (bars)', step: 1 },
+  { key: 'near_high_tolerance_pct', label: 'Also count within % of high', step: 0.5 },
   { key: 'cost_per_side_pct', label: 'Cost per side %', step: 0.05 },
   { key: 'time_stop_days', label: 'Time stop (days, 0=off)', step: 30 },
 ]
@@ -25,7 +27,38 @@ export default function SettingsPanel({ values, onChange, onRun, running, pushSh
     >
       <h2>Strategy settings</h2>
       <div className="grid-fields">
-        {FIELDS.map((f) => (
+        <label>
+          <span>Quantity sizing</span>
+          <select value={values.sizing_mode} onChange={(e) => set('sizing_mode', e.target.value)}>
+            <option value="fixed_amount">Fixed ₹ per stock</option>
+            <option value="risk_pct">% of capital at risk</option>
+          </select>
+        </label>
+        <label>
+          <span>Timeframe</span>
+          <select
+            value={values.timeframe}
+            onChange={(e) => onChange({ ...values, timeframe: e.target.value, lookback_bars: e.target.value === 'weekly' ? 52 : 252 })}
+          >
+            <option value="weekly">Weekly — scan Friday 3 PM</option>
+            <option value="daily">Daily</option>
+          </select>
+        </label>
+        <label>
+          <span>New high means</span>
+          <select value={values.signal_price} onChange={(e) => set('signal_price', e.target.value)}>
+            <option value="high">Bar's high crosses prior 52W range</option>
+            <option value="close">Bar closes above prior 52W high</option>
+          </select>
+        </label>
+        <label>
+          <span>When target is hit</span>
+          <select value={values.target_action} onChange={(e) => set('target_action', e.target.value)}>
+            <option value="exit">Sell at target (GTT OCO)</option>
+            <option value="hold">Keep holding, trailing SL only</option>
+          </select>
+        </label>
+        {FIELDS.filter((f) => !f.show || f.show(values)).map((f) => (
           <label key={f.key}>
             <span>{f.label}</span>
             <input

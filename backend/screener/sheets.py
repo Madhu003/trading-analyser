@@ -8,8 +8,8 @@ One-time setup:
   3. Open your sheet -> Share -> paste the service-account email -> Editor
   4. config.json: "GOOGLE_SHEET_WRITE": true
 
-Each run rewrites these tabs: Buy_Signals, Summary, Trust_Check, Trades,
-Open_Positions, Yearly, Equity_Curve, Settings, and appends one row to Run_Log
+Each run rewrites these tabs: Portfolio (summary + trade ledger), Buy_Signals,
+Summary, Trust_Check, Yearly, Equity_Curve, Settings, and appends one row to Run_Log
 (so the sheet keeps a history of every run).
 """
 from __future__ import annotations
@@ -68,12 +68,35 @@ def push_to_sheets(result: dict, s: Settings) -> str | None:
     bt = result["backtest"]
     summary = bt["summary"]
     trust = bt["trust"]
+    from .report import portfolio_rows, sheet_ledger
+
+    # Portfolio tab: summary block on top, then the trade ledger (same layout as the tracking sheet)
+    pf_block = [list(r) for r in portfolio_rows(bt["portfolio"])]
+    ledger_vals = _rows(sheet_ledger(bt["ledger"], result["settings"]))
+    values = pf_block + [[""]] + ledger_vals
+    try:
+        ws = sh.worksheet("Portfolio")
+        ws.clear()
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(title="Portfolio", rows=len(values) + 10, cols=len(ledger_vals[0]) + 2)
+    if ws.row_count < len(values):
+        ws.add_rows(len(values) - ws.row_count + 10)
+    ws.update(values, "A1", value_input_option="USER_ENTERED")
+    log.info("[SHEETS] wrote Portfolio (%d trades)", len(ledger_vals) - 1)
+
+    from .report import fmt_stat
+
+    rep = []
+    for sec in bt["report"]:
+        rep.append([sec["title"], sec["headline"]])
+        rep += [[r["label"], fmt_stat(r)] for r in sec["rows"]]
+        rep.append(["", ""])
+    write("Report", pd.DataFrame(rep, columns=["Statistics", "All trades"]))
+    write("Monthly_Returns", bt["monthly"])
     write("Buy_Signals", result["signals"])
     write("Summary", pd.DataFrame(summary.items(), columns=["metric", "value"]))
     write("Trust_Check", pd.DataFrame(trust["checks"]
                                       + [{"check": "VERDICT", "status": f"{trust['score']}/100", "detail": trust["verdict"]}]))
-    write("Trades", bt["trades"])
-    write("Open_Positions", bt["open_positions"])
     write("Yearly", bt["yearly"])
     curve = bt["equity_curve"][["date", "equity", "benchmark", "invested_pct"]].round(2)
     write("Equity_Curve", curve)

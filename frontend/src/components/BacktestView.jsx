@@ -1,5 +1,7 @@
 import DataTable from './DataTable'
-import EquityChart from './EquityChart'
+import { useState } from 'react'
+import EquityChart from '../charts/EquityChart'
+import StockChart from '../charts/StockChart'
 import { inr, num, pct, tone } from '../format'
 
 const ICON = { pass: '✅', warn: '⚠️', fail: '❌' }
@@ -18,6 +20,7 @@ export default function BacktestView({ result }) {
   const bt = result.backtest
   const m = bt.summary
   const t = bt.trust
+  const [stock, setStock] = useState(null)
   const verdictCls = t.score >= 75 && !t.checks.some((c) => c.status === 'fail') ? 'pos' : t.score >= 50 ? 'warn' : 'neg'
 
   return (
@@ -77,45 +80,28 @@ export default function BacktestView({ result }) {
           />
         </section>
         <section className="panel">
-          <h2>How trades ended</h2>
+          <h2>How trades ended (incl. open)</h2>
           <DataTable
             rows={bt.exit_breakdown}
             columns={[
-              { key: 'exit_reason', label: 'Exit', align: 'left' },
+              { key: 'remarks', label: 'Remarks', align: 'left' },
               { key: 'count', label: 'Trades' },
               { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{inr(r.total_pnl)}</span> },
               { key: 'avg_pnl', label: 'Avg P&L', render: (r) => inr(r.avg_pnl) },
-              { key: 'avg_hold_days', label: 'Avg days' },
+              { key: 'avg_ret_pct', label: 'Avg %', render: (r) => pct(r.avg_ret_pct) },
+              { key: 'avg_days', label: 'Avg days' },
             ]}
           />
         </section>
       </div>
 
       <section className="panel">
-        <h2>Positions still open at the end of the backtest</h2>
-        <DataTable
-          rows={bt.open_positions}
-          empty="None"
-          columns={[
-            { key: 'symbol', label: 'Stock', align: 'left' },
-            { key: 'entry_date', label: 'Entry' },
-            { key: 'entry_price', label: 'Entry ₹', render: (r) => num(r.entry_price) },
-            { key: 'last_price', label: 'Last ₹', render: (r) => num(r.last_price) },
-            { key: 'qty', label: 'Qty' },
-            { key: 'stop_loss', label: 'Stop', render: (r) => num(r.stop_loss) },
-            { key: 'target', label: 'Target', render: (r) => num(r.target) },
-            { key: 'unrealized_pnl', label: 'Unrealized', render: (r) => <span className={tone(r.unrealized_pnl)}>{inr(r.unrealized_pnl)}</span> },
-            { key: 'unrealized_pct', label: '%', render: (r) => <span className={tone(r.unrealized_pct)}>{pct(r.unrealized_pct)}</span> },
-            { key: 'hold_days', label: 'Days' },
-          ]}
-        />
-      </section>
-
-      <section className="panel">
-        <h2>By stock</h2>
+        <h2>By stock <span className="muted small">(click for chart)</span></h2>
         <DataTable
           rows={bt.per_symbol}
           maxRows={15}
+          onRowClick={(r) => setStock(r.symbol)}
+          isSelected={(r) => r.symbol === stock}
           columns={[
             { key: 'symbol', label: 'Stock', align: 'left' },
             { key: 'trades', label: 'Trades' },
@@ -126,6 +112,7 @@ export default function BacktestView({ result }) {
           ]}
         />
       </section>
+      {stock && <StockChart symbol={stock} defaultTf={result.settings.timeframe} onClose={() => setStock(null)} />}
     </>
   )
 }

@@ -97,3 +97,42 @@ tbody tr:hover { background: var(--surface-2); }
 .cross { stroke: var(--muted); stroke-dasharray: 3 3; }
 .dot-strat { fill: var(--accent); }
 .dot-bench { fill: var(--bench); }
+
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; }
+.pf-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.pf-row span { color: var(--muted); }
+.small { font-size: 12px; margin-top: 10px; }
+.badge.neg { background: rgba(248, 113, 113, .15); color: var(--neg); }
+.badge.warn { background: rgba(250, 204, 21, .15); color: var(--warn); }
+
+/* lightweight-charts containers */
+.lw { width: 100%; position: relative; }
+.lw-tall { height: 460px; }
+.lw-short { height: 220px; margin-bottom: 12px; }
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+tr.clickable { cursor: pointer; }
+tr.selected td { background: rgba(56, 189, 248, 0.12); }
+
+/* AmiBroker-style statistics report */
+table.stats { max-width: 760px; margin-top: 8px; }
+table.stats td, table.stats th { white-space: normal; padding: 6px 12px; }
+table.stats tr.sec th { position: static; color: var(--text); font-size: 14px; padding-top: 18px; border-bottom: 2px solid var(--border); cursor: default; }
+table.stats tr.sec.first th { padding-top: 4px; }
+table.stats tr.sec th.left { font-size: 15px; }
+table.heat td, table.heat th { padding: 6px 8px; font-size: 12px; }
+table.heat td.year { font-weight: 700; }
+
+@media (max-width: 700px) { .lw-tall { height: 340px; } }
+
+@media print {
+  body { background: #fff; color: #000; }
+  .top, .settings, .tabs, .meta, button, .alert { display: none !important; }
+  .panel { border: none; background: #fff; }
+  .muted { color: #444; }
+  .pos { color: #15803d; }
+  .neg { color: #b91c1c; }
+  th { background: #fff; color: #000; }
+}
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; padding: 5px 12px; }
+.seg button.active { background: var(--accent); color: #0b1220; }

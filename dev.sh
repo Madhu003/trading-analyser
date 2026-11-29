@@ -17,10 +17,18 @@ if [ ! -d "$FRONT/node_modules" ]; then
 fi
 [ -f "$BACK/.env" ] || echo "ℹ No backend/.env — copy backend/.env.example to use Upstox / Google Sheets."
 
+# Stop only what this script started (uvicorn + reload worker, npm + vite, sed),
+# never the caller's process group — safe when launched from another script or cron.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do kill_tree "$child"; done
+  kill -TERM "$1" 2>/dev/null || true
+}
 cleanup() {
   trap - INT TERM EXIT
   echo; echo "▶ Stopping backend and frontend…"
-  kill 0 2>/dev/null || true   # whole process group: uvicorn, vite, sed
+  for child in $(pgrep -P $$); do kill_tree "$child"; done
+  wait 2>/dev/null || true
 }
 trap cleanup INT TERM EXIT
 

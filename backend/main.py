@@ -23,7 +23,8 @@ from screener.settings import load_settings
 FLAGS = {  # cli flag -> settings field
     "capital": "capital", "risk": "risk_per_trade_pct", "sl": "stop_loss_pct", "target": "target_pct",
     "max_pos": "max_position_pct", "slots": "max_open_positions", "cost": "cost_per_side_pct",
-    "lookback": "lookback_days", "tolerance": "near_high_tolerance_pct", "start": "backtest_start",
+    "lookback": "lookback_bars", "timeframe": "timeframe", "trail_bars": "trail_bars",
+    "target_action": "target_action", "per_stock": "capital_per_stock", "tolerance": "near_high_tolerance_pct", "start": "backtest_start",
     "end": "backtest_end", "source": "data_source", "symbols": "symbols", "time_stop": "time_stop_days",
 }
 
@@ -79,7 +80,11 @@ def main():
         parser.add_argument("--max-pos", dest="max_pos", type=float, help="max %% of equity in one stock")
         parser.add_argument("--slots", type=int, help="max open positions")
         parser.add_argument("--cost", type=float, help="cost %% per side")
-        parser.add_argument("--lookback", type=int, help="52W lookback in trading days")
+        parser.add_argument("--lookback", type=int, help="52W lookback in bars (52 weekly / 252 daily)")
+        parser.add_argument("--timeframe", choices=["weekly", "daily"])
+        parser.add_argument("--trail-bars", dest="trail_bars", type=int, help="trailing SL = lowest low of N bars (0=off)")
+        parser.add_argument("--target-action", dest="target_action", choices=["exit", "hold"])
+        parser.add_argument("--per-stock", dest="per_stock", type=float, help="capital per stock (fixed sizing)")
         parser.add_argument("--tolerance", type=float, help="%% below 52W high still counted")
         parser.add_argument("--time-stop", dest="time_stop", type=int, help="exit after N days (0=off)")
         parser.add_argument("--start")

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 
 /** columns: [{ key, label, render?(row), align?, sortValue?(row) }] */
-export default function DataTable({ columns, rows, empty = 'No rows', initialSort, maxRows }) {
+export default function DataTable({ columns, rows, empty = 'No rows', initialSort, maxRows, onRowClick, isSelected }) {
   const [sort, setSort] = useState(initialSort || null)
   const [showAll, setShowAll] = useState(false)
 
@@ -38,7 +38,11 @@ export default function DataTable({ columns, rows, empty = 'No rows', initialSor
         </thead>
         <tbody>
           {visible.map((r, i) => (
-            <tr key={i}>
+            <tr
+              key={i}
+              onClick={onRowClick ? () => onRowClick(r) : undefined}
+              className={`${onRowClick ? 'clickable' : ''} ${isSelected?.(r) ? 'selected' : ''}`}
+            >
               {columns.map((c) => (
                 <td key={c.key} className={c.align === 'left' ? 'left' : ''}>
                   {c.render ? c.render(r) : r[c.key]}

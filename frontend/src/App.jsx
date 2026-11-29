@@ -3,19 +3,28 @@ import { api } from './api/client'
 import SettingsPanel from './components/SettingsPanel'
 import SignalsTable from './components/SignalsTable'
 import BacktestView from './components/BacktestView'
-import TradesView from './components/TradesView'
+import ReportView from './components/ReportView'
+import PortfolioView from './components/PortfolioView'
 
 const TABS = [
   { id: 'signals', label: 'Buy candidates' },
-  { id: 'backtest', label: 'Backtest results' },
-  { id: 'trades', label: 'All trades' },
+  { id: 'portfolio', label: 'Portfolio & trades' },
+  { id: 'report', label: 'Backtest report' },
+  { id: 'backtest', label: 'Should I trust it?' },
 ]
 
 export default function App() {
   const [settings, setSettings] = useState(null)
   const [result, setResult] = useState(null)
   const [upstox, setUpstox] = useState(null)
-  const [tab, setTab] = useState('signals')
+  const [tab, setTabState] = useState(() => {
+    const h = window.location.hash.slice(1)
+    return TABS.some((t) => t.id === h) ? h : 'signals'
+  })
+  const setTab = (id) => {
+    setTabState(id)
+    window.history.replaceState(null, '', `#${id}`)
+  }
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [pushSheets, setPushSheets] = useState(false)
@@ -34,8 +43,9 @@ export default function App() {
     setRunning(true)
     setError('')
     try {
-      const keys = ['capital', 'risk_per_trade_pct', 'stop_loss_pct', 'target_pct', 'max_position_pct',
-        'max_open_positions', 'near_high_tolerance_pct', 'lookback_days', 'cost_per_side_pct', 'time_stop_days',
+      const keys = ['capital', 'sizing_mode', 'capital_per_stock', 'target_action', 'trail_bars', 'timeframe',
+        'signal_price', 'lookback_bars', 'risk_per_trade_pct', 'stop_loss_pct', 'target_pct', 'max_position_pct',
+        'max_open_positions', 'near_high_tolerance_pct', 'cost_per_side_pct', 'time_stop_days',
         'backtest_start', 'backtest_end', 'data_source', 'same_bar_rule', 'symbols']
       const overrides = Object.fromEntries(keys.map((k) => [k, settings[k]]).filter(([, v]) => v !== ''))
       setResult(await api.run(overrides, pushSheets))
@@ -92,13 +102,18 @@ export default function App() {
               <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
                 {t.label}
                 {t.id === 'signals' && ` (${result.signals.length})`}
-                {t.id === 'trades' && ` (${result.backtest.trades.length})`}
+                {t.id === 'portfolio' && result.backtest.ledger && ` (${result.backtest.ledger.length})`}
               </button>
             ))}
           </nav>
           {tab === 'signals' && <SignalsTable result={result} />}
           {tab === 'backtest' && <BacktestView result={result} />}
-          {tab === 'trades' && <TradesView trades={result.backtest.trades} />}
+          {tab === 'report' && (result.backtest.report
+            ? <ReportView result={result} />
+            : <div className="panel muted">These results are from an older version. Press Run to refresh.</div>)}
+          {tab === 'portfolio' && (result.backtest.portfolio
+            ? <PortfolioView result={result} />
+            : <div className="panel muted">These results are from an older version. Press Run to refresh.</div>)}
         </>
       ) : (
         !running && <div className="panel muted">No results yet. Press “Run screen + backtest”.</div>
