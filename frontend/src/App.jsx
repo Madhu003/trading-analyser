@@ -3,7 +3,7 @@ import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
   LuBriefcase, LuChartCandlestick, LuCircleHelp, LuDatabase, LuFileChartColumn, LuLayoutDashboard, LuLoaderCircle,
-  LuLogIn, LuMoon, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuSun, LuWallet,
+  LuLogIn, LuMoon, LuPackage, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuSun, LuWallet,
 } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -22,6 +22,7 @@ import ReportView from './components/ReportView'
 import PortfolioView from './components/PortfolioView'
 import DashboardPage from './pages/DashboardPage'
 import OrdersPage from './pages/OrdersPage'
+import ToolPortfolioPage from './pages/ToolPortfolioPage'
 import HoldingsPage from './pages/HoldingsPage'
 import TallyPage from './pages/TallyPage'
 import SettingsPage from './pages/SettingsPage'
@@ -31,6 +32,7 @@ const GROUPS = [
   { label: 'Trade', pages: [
     { id: 'dashboard', label: 'Dashboard', icon: LuLayoutDashboard },
     { id: 'scanner', label: 'Buy candidates', icon: LuRadar, needsResult: true },
+    { id: 'tool', label: 'Tool portfolio', icon: LuPackage },
     { id: 'orders', label: 'Orders', icon: LuShoppingCart },
     { id: 'holdings', label: 'Holdings & positions', icon: LuBriefcase },
   ] },
@@ -204,6 +206,7 @@ export default function App() {
             <>
               {page === 'dashboard' && <DashboardPage result={result} onRun={run} running={running} />}
               {page === 'scanner' && <SignalsTable result={result} />}
+              {page === 'tool' && <ToolPortfolioPage />}
               {page === 'orders' && <OrdersPage />}
               {page === 'holdings' && <HoldingsPage />}
               {page === 'tally' && <TallyPage />}

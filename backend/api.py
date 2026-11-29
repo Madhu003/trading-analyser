@@ -12,7 +12,7 @@ TradingAPI wires HTTP routes to the backend services:
   GET  /api/upstox/status | login | callback        GET /api/quotes?symbols=A,B
   GET  /api/chart/{symbol}?tf=weekly|daily          candles + 52W high + trailing stop + trades
   GET  /api/orders                     order log + limits
-  GET  /api/positions                  Upstox holdings + today's delivery buys
+  GET  /api/tool/positions             the tool's own positions (kept apart from shares bought in Upstox), live P&L
   POST /api/orders/preview             plan + guardrail checks + one-time confirm token (nothing placed)
   POST /api/orders/place               place exactly the previewed order — requires the confirm token
   GET  /api/broker/overview | orders | gtt | holdings | positions | trades
@@ -156,7 +156,7 @@ class TradingAPI:
             ("GET", "/api/upstox/status", self.upstox_status), ("GET", "/api/upstox/login", self.upstox_login),
             ("GET", "/api/upstox/callback", self.upstox_callback), ("GET", "/api/quotes", self.quotes),
             ("GET", "/api/chart/{symbol}", self.chart),
-            ("GET", "/api/orders", self.orders), ("GET", "/api/positions", self.positions),
+            ("GET", "/api/orders", self.orders), ("GET", "/api/tool/positions", self.tool_positions),
             ("POST", "/api/orders/preview", self.order_preview), ("POST", "/api/orders/place", self.order_place),
             ("GET", "/api/broker/overview", self.broker_overview), ("GET", "/api/broker/orders", self.broker_orders),
             ("GET", "/api/broker/gtt", self.broker_gtt), ("GET", "/api/broker/holdings", self.broker_holdings),
@@ -251,11 +251,8 @@ class TradingAPI:
             "price_tolerance_pct": s.price_tolerance_pct, "duplicate_window_min": s.duplicate_window_min,
             "max_open_positions": s.max_open_positions}, "orders": OrderService(s).orders()}
 
-    def positions(self):
-        try:
-            return {"mode": "live", "positions": self.upstox_call(lambda: OrderService(self.settings()).positions())}
-        except RuntimeError as exc:
-            raise HTTPException(400, str(exc))
+    def tool_positions(self):
+        return self.upstox_call(lambda: self.broker().tool_positions())
 
     def order_preview(self, req: PreviewRequest):
         try:

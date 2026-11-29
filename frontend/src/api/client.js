@@ -19,7 +19,7 @@ export const api = {
   runs: () => request('/runs'),
   runById: (id) => request(`/results/${id}`),
   orders: () => request('/orders'),
-  positions: () => request('/positions'),
+  toolPositions: () => request('/tool/positions'),
   previewOrder: (order) => post('/orders/preview', order),
   placeOrder: (confirmToken) => post('/orders/place', { confirm_token: confirmToken }),
   broker: {

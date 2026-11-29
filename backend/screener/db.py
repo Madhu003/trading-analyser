@@ -11,6 +11,7 @@ Tables
   equity_curve    daily equity / benchmark / DD    │ (older runs pruned: keep_runs)
   monthly_returns, yearly, exit_breakdown, per_symbol ┘
   orders          every order sent to Upstox + the broker's latest status (sync)
+  tool_positions  positions opened from this app (kept apart from shares bought directly in Upstox)
   kv              small key/values (today's Upstox access token)
 
 Uses the standard library sqlite3 in WAL mode, so the API and a CLI/cron run can use
@@ -74,6 +75,14 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS orders_symbol_time ON orders (symbol, time);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS tool_positions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, qty INTEGER NOT NULL,
+    plan_price REAL, fill_price REAL, stop_loss REAL, target REAL,
+    gtt_id TEXT, entry_order_id TEXT, exit_order_id TEXT, buy_order_row INTEGER, sell_order_row INTEGER,
+    status TEXT NOT NULL, exit_price REAL, exit_reason TEXT, pnl REAL, note TEXT, outside_qty INTEGER,
+    created_at TEXT, opened_at TEXT, closed_at TEXT, updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS tool_positions_symbol ON tool_positions (symbol, status);
 """
 
 
@@ -127,6 +136,8 @@ class Database:
             for col in ("broker_status", "synced_at"):
                 if col not in have:
                     c.execute(f'ALTER TABLE orders ADD COLUMN "{col}" TEXT')
+            if "outside_qty" not in self._columns(c, "tool_positions"):
+                c.execute("ALTER TABLE tool_positions ADD COLUMN outside_qty INTEGER")
             if "requested_from" not in self._columns(c, "price_meta"):
                 c.execute("ALTER TABLE price_meta ADD COLUMN requested_from TEXT")
 
@@ -290,6 +301,7 @@ class Database:
                   "status", "order_id", "gtt_id", "message"]
 
     def add_order(self, row: dict) -> int:
+        """Returns the new order row id."""
         with self._lock, self.conn() as c:
             cur = c.execute(f"INSERT INTO orders ({', '.join(self.ORDER_COLS)}) VALUES "
                             f"({', '.join('?' * len(self.ORDER_COLS))})", [_clean(row.get(k)) for k in self.ORDER_COLS])
@@ -308,6 +320,29 @@ class Database:
         with self.conn() as c:
             return self._records(c, "SELECT * FROM orders ORDER BY time DESC, id DESC LIMIT ?", (limit,))
 
+    # ------------------------------------------------------------ tool positions
+    TOOL_COLS = ["symbol", "qty", "plan_price", "fill_price", "stop_loss", "target", "gtt_id", "entry_order_id",
+                 "exit_order_id", "buy_order_row", "sell_order_row", "status", "exit_price", "exit_reason", "pnl",
+                 "note", "outside_qty", "created_at", "opened_at", "closed_at", "updated_at"]
+
+    def add_tool_position(self, row: dict) -> int:
+        cols = [k for k in self.TOOL_COLS if k in row]
+        with self._lock, self.conn() as c:
+            cur = c.execute(f"INSERT INTO tool_positions ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                            [_clean(row[k]) for k in cols])
+            return cur.lastrowid
+
+    def update_tool_position(self, position_id: int, **fields):
+        fields = {k: v for k, v in fields.items() if k in self.TOOL_COLS}
+        if fields:
+            with self._lock, self.conn() as c:
+                c.execute(f"UPDATE tool_positions SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
+                          [*map(_clean, fields.values()), position_id])
+
+    def tool_positions(self) -> list[dict]:
+        with self.conn() as c:
+            return self._records(c, "SELECT * FROM tool_positions ORDER BY id DESC")
+
     # ------------------------------------------------------------ key / value
     def kv_get(self, key: str) -> tuple[str | None, str | None]:
         with self.conn() as c:
@@ -323,5 +358,6 @@ class Database:
         with self.conn() as c:
             count = lambda t: c.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] if self._columns(c, t) else 0  # noqa: E731
             return {"path": str(self.path), "size_mb": round(self.path.stat().st_size / 1e6, 2),
-                    "runs": count("runs"), "orders": count("orders"), "price_rows": count("prices"),
+                    "runs": count("runs"), "orders": count("orders"), "tool_positions": count("tool_positions"),
+                    "price_rows": count("prices"),
                     "universe": count("universe")}

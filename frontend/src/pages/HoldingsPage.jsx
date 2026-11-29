@@ -27,7 +27,7 @@ export default function HoldingsPage() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['broker'] })
   const sell = (symbol, qty) => (
     <Button size="xs" variant="outline" className="border-destructive/50 text-destructive hover:bg-destructive/10"
-      onClick={() => setOrder({ action: 'SELL', symbol, qty })}>Sell & clear GTT</Button>
+      onClick={() => setOrder({ action: 'SELL', symbol, qty })}>Sell tool’s shares</Button>
   )
 
   return (
@@ -47,19 +47,29 @@ export default function HoldingsPage() {
       ]} />
 
       {tab === 'holdings' && (
-        <Section title="Upstox holdings" info="Delivery shares in your demat (settled + T1). “tool” = bought from this app, with the stop-loss / target it placed.">
+        <Section title="Upstox holdings" term="tool_vs_yours"
+          description="Every share in your demat. “Tool” shares were bought from this app (with its stop-loss / target); “yours” were bought directly in Upstox and are never sold by the tool.">
           <DataTable rows={hs} empty={holdings.isLoading ? 'Loading…' : holdings.error ? holdings.error.message : 'No holdings.'} columns={[
             {
               key: 'symbol', label: 'Stock', align: 'left',
               render: (r) => (
                 <div className="min-w-40">
                   <div className="flex items-center gap-1.5 font-medium">{r.symbol}
-                    {r.from_tool && <ToneBadge tone="success">tool</ToneBadge>}{r.nifty100 && <ToneBadge>NIFTY 100</ToneBadge>}</div>
+                    {r.nifty100 && <ToneBadge>NIFTY 100</ToneBadge>}</div>
                   <div className="text-xs text-muted-foreground">{r.name}</div>
                 </div>
               ),
             },
             { key: 'qty', label: 'Qty', render: (r) => <>{r.qty}{r.t1_qty ? <span className="text-xs text-muted-foreground"> ({r.t1_qty} T1)</span> : ''}</> },
+            {
+              key: 'tool_qty', label: <Term term="tool_vs_yours">Tool / yours</Term>,
+              render: (r) => (
+                <span className="inline-flex gap-1">
+                  {r.tool_qty > 0 && <ToneBadge tone="success">tool {r.tool_qty}</ToneBadge>}
+                  {r.other_qty > 0 && <ToneBadge>yours {r.other_qty}</ToneBadge>}
+                </span>
+              ),
+            },
             { key: 'avg_price', label: 'Avg price', render: (r) => num(r.avg_price) },
             { key: 'last_price', label: <Term term="cmp">LTP</Term>, render: (r) => num(r.last_price) },
             { key: 'invested', label: 'Invested', render: (r) => inr(r.invested) },
@@ -69,7 +79,9 @@ export default function HoldingsPage() {
             { key: 'day_change_pct', label: 'Day', render: (r) => <span className={tone(r.day_change_pct)}>{pct(r.day_change_pct)}</span> },
             { key: 'stop_loss', label: <Term term="stop_loss">StopLoss</Term>, render: (r) => num(r.stop_loss) },
             { key: 'target', label: <Term term="target">Target</Term>, render: (r) => num(r.target) },
-            { key: 'sell', label: <Term term="clear">Order</Term>, sortable: false, render: (r) => (r.nifty100 ? sell(r.symbol, r.qty) : <span className="text-muted-foreground" title="Only NIFTY 100 stocks can be sold from this tool">—</span>) },
+            { key: 'sell', label: <Term term="clear">Order</Term>, sortable: false,
+              render: (r) => (r.tool_qty > 0 ? sell(r.symbol, r.tool_qty)
+                : <span className="text-muted-foreground" title="Not bought by this tool — sell it in Upstox">—</span>) },
           ]} />
         </Section>
       )}

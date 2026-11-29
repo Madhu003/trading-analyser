@@ -27,6 +27,7 @@ trading-analyser/
 │       ├── report.py      ← ConsoleReport, LedgerFormatter, ResultSerializer
 │       ├── pipeline.py    ← ScreenerPipeline (universe → prices → scan → backtest → DB)
 │       ├── orders.py      ← OrderService, OrderGuardrails, ConfirmationTokens, UpstoxOrderExecutor
+│       ├── tool_portfolio.py ← ToolPortfolio: positions opened by the app, kept apart from your own shares
 │       └── broker.py      ← Broker (order book, GTT, holdings, positions), Reconciler (tally)
 └── frontend/              ← React + Vite UI
 ```
@@ -105,6 +106,7 @@ Every piece of data lives in one SQLite file, `backend/db/trading.sqlite3` (giti
 | `universe` | NIFTY 100 list from NSE Indices, refreshed weekly |
 | `runs` + `signals`, `ledger`, `equity_curve`, `monthly_returns`, `yearly`, `exit_breakdown`, `per_symbol` | every screen + backtest run (last `keep_runs` kept) |
 | `orders` | every order sent to Upstox + its latest broker status |
+| `tool_positions` | positions opened from the app (qty, fill, GTT, status, P&L), separate from shares you bought in Upstox |
 | `kv` | today's Upstox login token |
 
 The UI reads the latest run from it; **Settings → Run history** opens any earlier run. Inspect it with any SQLite
@@ -124,6 +126,10 @@ with the one-time token from that preview (valid 2 minutes, single use).
 - Guardrails (server-side): NIFTY 100 only, order value ≤ `max_order_value`, stop < price < target, portfolio not full,
   not already held, no repeat within `duplicate_window_min`, live price within `price_tolerance_pct` of the plan,
   `max_orders_per_day`, market open, enough funds in the Upstox account. Limits can only be changed in `config.yaml`.
+- **Tool portfolio:** every position the app opens is tracked on its own — quantity, buy fill, stop-loss/target GTT and
+  status (PENDING → OPEN → EXITING → CLOSED, or CANCELLED), synced with Upstox every 30 s. If you also hold the same
+  stock bought directly in Upstox, Holdings shows the split (**tool N / yours M**); the tool's buy limits count only its
+  own positions, and **Sell** only ever sells the tool's shares.
 - **Orders** shows today's Upstox order book (pending / executed / rejected / cancelled), GTTs and this tool's order log;
   **Holdings & positions** shows the demat holdings, today's positions and trades; **Upstox check** tests every API and
   reconciles the tool's log with the account (missing GTTs, quantity mismatches, rejected orders).

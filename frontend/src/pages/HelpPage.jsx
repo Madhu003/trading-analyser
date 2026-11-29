@@ -18,7 +18,7 @@ const TITLES = {
   breakeven: 'Break-even win rate', profit_factor: 'Profit factor', payoff: 'Payoff ratio', sharpe: 'Sharpe ratio',
   ulcer: 'Ulcer index', recovery: 'Recovery factor', expectancy: 'Expectancy', trust_score: 'Trust score',
   survivorship: 'Survivorship bias', live: 'Real orders', guardrails: 'Order guardrails',
-  clear: 'Sell & clear GTT', database: 'Database (SQLite)',
+  clear: 'Sell & clear GTT', tool_position: 'Tool position', tool_status: 'Tool position status', tool_vs_yours: 'Tool vs your shares', database: 'Database (SQLite)',
 }
 
 export default function HelpPage() {

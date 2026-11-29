@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 
 from .db import Database
 from .settings import Settings
+from .tool_portfolio import ToolPortfolio
 from .universe import Stock, Universe
 from .upstox import UpstoxClient
 
@@ -123,20 +124,27 @@ class OrderGuardrails:
             return Check("Funds available", False, True, f"couldn't read funds: {exc.__class__.__name__}")
 
     def buy_checks(self, symbol: str, qty: int, price: float, value: float, stop: float, target: float,
-                   positions: list[dict]) -> list[Check]:
-        held = next((p for p in positions if p["symbol"] == symbol), None)
-        return [
+                   tool_active: list[dict], held_qty: dict[str, int]) -> list[Check]:
+        mine = next((p for p in tool_active if p["symbol"] == symbol), None)
+        outside = held_qty.get(symbol, 0) - (int(mine["qty"]) if mine and mine["status"] != "PENDING" else 0)
+        checks = [
             Check("Quantity", qty >= 1, True, f"{qty} shares"),
             Check("Order value cap", value <= self.s.max_order_value, True,
                   f"₹{value:,.2f} vs cap ₹{self.s.max_order_value:,.0f} (config.yaml max_order_value)"),
             Check("Stop below price", stop < price, True, f"stop ₹{stop:,.2f} < price ₹{price:,.2f}"),
             Check("Target above price", target > price, True, f"target ₹{target:,.2f} > price ₹{price:,.2f}"),
-            Check("Portfolio size", len(positions) < self.s.max_open_positions, True,
-                  f"{len(positions)} of {self.s.max_open_positions} positions open"),
-            Check("Not already held", held is None, True,
-                  f"you already hold {held['qty']} {symbol}" if held else f"no existing {symbol} position"),
+            Check("Tool portfolio size", len(tool_active) < self.s.max_open_positions, True,
+                  f"{len(tool_active)} of {self.s.max_open_positions} tool positions open (holdings bought outside the tool don't count)"),
+            Check("Not already in tool portfolio", mine is None, True,
+                  f"the tool already has a {mine['status'].lower()} {symbol} position of {mine['qty']}" if mine
+                  else f"no open {symbol} position from this tool"),
             self.funds(value),
         ]
+        if outside > 0:
+            checks.append(Check("Also held outside the tool", True, False,
+                                f"you hold {outside} {symbol} bought directly in Upstox — the tool tracks its "
+                                f"{qty} separately and will only ever sell its own shares"))
+        return checks
 
     def common(self, symbol: str) -> list[Check]:
         return [self.daily_limit(), self.no_duplicate(symbol), self.market_open()]
@@ -192,31 +200,19 @@ class OrderService:
         self.universe = Universe(settings, self.db)
         self.guardrails = OrderGuardrails(settings, self.db, self.client)
         self.executor = UpstoxOrderExecutor(self.client)
+        self.tool = ToolPortfolio(self.db)
 
     # ------------------------------------------------------------ log & positions
     def orders(self) -> list[dict]:
         return self.db.orders()
 
-    def _record(self, row: dict) -> None:
-        self.db.add_order({"time": now_ist().isoformat(timespec="seconds"), "mode": "live", **row})
+    def _record(self, row: dict) -> int:
+        return self.db.add_order({"time": now_ist().isoformat(timespec="seconds"), "mode": "live", **row})
 
-    def positions(self) -> list[dict]:
-        """Upstox holdings (incl. T1) + today's delivery buys, with the stop/target this tool placed."""
+    def held_qty(self) -> dict[str, int]:
         from .broker import Broker
 
-        plans = {}
-        for r in reversed(self.orders()):  # oldest first, latest wins
-            if r.get("action") == "BUY" and r.get("gtt_id"):
-                plans[r["symbol"]] = r
-        br = Broker(self.s)
-        out = {h["symbol"]: {**h, "source": "upstox"} for h in br.holdings()}
-        for p in br.positions():  # today's delivery buys show here until they settle
-            if p["product"] == "D" and (p["qty"] or 0) > 0 and p["symbol"] not in out:
-                plan = plans.get(p["symbol"], {})
-                out[p["symbol"]] = {"symbol": p["symbol"], "qty": p["qty"], "avg_price": p["avg_price"],
-                                    "last_price": p["last_price"], "pnl": p["pnl"], "stop_loss": plan.get("stop_loss"),
-                                    "target": plan.get("target"), "gtt_id": plan.get("gtt_id"), "source": "upstox"}
-        return list(out.values())
+        return Broker(self.s).held_qty()
 
     # ------------------------------------------------------------ preview
     def preview(self, action: str, symbol: str, qty: int | None = None, price: float | None = None,
@@ -239,11 +235,11 @@ class OrderService:
         if not live_price:
             raise OrderError("No price available — connect Upstox")
 
-        positions = self.positions()
+        held = self.held_qty()
         if action == "BUY":
-            plan, more = self._buy_plan(stock, int(qty or 0), live_price, stop_loss, target, positions)
+            plan, more = self._buy_plan(stock, int(qty or 0), live_price, stop_loss, target, held)
         else:
-            plan, more = self._sell_plan(stock, qty, live_price, positions)
+            plan, more = self._sell_plan(stock, qty, live_price, held)
         checks += more + self.guardrails.common(symbol)
         return self._finish(action, symbol, plan, checks)
 
@@ -256,30 +252,39 @@ class OrderService:
             log.info("[ORDERS] LTP failed: %s", exc)
             return None
 
-    def _buy_plan(self, stock: Stock, qty: int, price: float, stop_loss, target, positions):
+    def _buy_plan(self, stock: Stock, qty: int, price: float, stop_loss, target, held: dict[str, int]):
         value = round(qty * price, 2)
         stop_loss = round(float(stop_loss), 2) if stop_loss else round(price * (1 - self.s.stop_loss_pct / 100), 2)
         target = round(float(target), 2) if target else round(price * (1 + self.s.target_pct / 100), 2)
-        checks = self.guardrails.buy_checks(stock.symbol, qty, price, value, stop_loss, target, positions)
+        checks = self.guardrails.buy_checks(stock.symbol, qty, price, value, stop_loss, target, self.tool.active(), held)
         plan = {"qty": qty, "price": round(price, 2), "stop_loss": stop_loss, "target": target, "value": value,
                 "max_loss": round(qty * (stop_loss - price), 2), "potential_gain": round(qty * (target - price), 2),
                 "instrument_key": stock.upstox_key, "name": stock.name}
         return plan, checks
 
-    def _sell_plan(self, stock: Stock, qty, price: float, positions):
-        held = next((p for p in positions if p["symbol"] == stock.symbol), None)
-        hold_qty = int(held["qty"]) if held else 0
-        qty = int(qty or hold_qty)
+    def _sell_plan(self, stock: Stock, qty, price: float, held: dict[str, int]):
+        """Sells only the tool's own shares of this stock — never shares bought directly in Upstox."""
+        pos = self.tool.active_for(stock.symbol)
+        tool_qty = int(pos["qty"]) if pos and pos["status"] == "OPEN" else 0
+        in_demat = held.get(stock.symbol, 0)
+        qty = int(qty or tool_qty)
         checks = [
-            Check("Position exists", held is not None, True,
-                  f"holding {hold_qty} {stock.symbol}" if held else f"no {stock.symbol} holding"),
-            Check("Quantity", 1 <= qty <= hold_qty, True, f"sell {qty} of {hold_qty}"),
+            Check("Tool position open", tool_qty > 0, True,
+                  f"tool owns {tool_qty} {stock.symbol}" if tool_qty else
+                  (f"tool position is {pos['status'].lower()}" if pos else
+                   f"no {stock.symbol} position from this tool — sell shares bought elsewhere in Upstox")),
+            Check("Quantity", 1 <= qty <= tool_qty, True, f"sell {qty} of the tool's {tool_qty}"),
+            Check("Shares in demat", in_demat >= qty, True, f"{in_demat} {stock.symbol} in your demat"),
         ]
+        if in_demat > tool_qty:
+            checks.append(Check("Your other shares untouched", True, False,
+                                f"{in_demat - tool_qty} {stock.symbol} bought outside the tool stay as they are"))
         plan = {"qty": qty, "price": round(price, 2), "value": round(qty * price, 2),
-                "gtt_id": held.get("gtt_id") if held else None, "avg_price": held.get("avg_price") if held else None,
+                "gtt_id": pos.get("gtt_id") if pos else None, "position_id": pos.get("id") if pos else None,
+                "avg_price": (pos.get("fill_price") or pos.get("plan_price")) if pos else None,
                 "instrument_key": stock.upstox_key, "name": stock.name}
-        if held and held.get("avg_price"):
-            plan["pnl_estimate"] = round(qty * (price - float(held["avg_price"])), 2)
+        if plan["avg_price"]:
+            plan["pnl_estimate"] = round(qty * (price - float(plan["avg_price"])), 2)
         return plan, checks
 
     def _finish(self, action: str, symbol: str, plan: dict, checks: list[Check]) -> dict:
@@ -300,8 +305,8 @@ class OrderService:
                     f"STOPLOSS leg: sell all if price falls to ₹{plan['stop_loss']:,.2f}",
                     f"TARGET leg: sell all if price reaches ₹{plan['target']:,.2f}",
                     "Whichever exit triggers first cancels the other"]
-        return [f"Cancel GTT {plan.get('gtt_id') or '(none found for this stock)'}",
-                f"Market SELL {plan['qty']} (delivery) at ~₹{plan['price']:,.2f}"]
+        return [f"Cancel the tool's GTT {plan.get('gtt_id') or '(none found)'}",
+                f"Market SELL {plan['qty']} (delivery) at ~₹{plan['price']:,.2f} — only the tool's shares"]
 
     # ------------------------------------------------------------ place
     def place(self, token: str) -> dict:
@@ -316,5 +321,11 @@ class OrderService:
             row.update(status="FAILED", message=f"{exc.__class__.__name__}: {body or exc}"[:500])
             self._record(row)
             raise OrderError(f"Upstox rejected the order: {row['message']}") from exc
-        self._record(row)
+        order_row = self._record(row)
+        if action == "BUY":
+            row["tool_position_id"] = self.tool.opened(
+                symbol=symbol, qty=plan["qty"], price=plan["price"], stop_loss=plan["stop_loss"], target=plan["target"],
+                gtt_id=row.get("gtt_id"), buy_order_row=order_row)
+        elif plan.get("position_id"):
+            self.tool.selling(plan["position_id"], order_id=row.get("order_id"), sell_order_row=order_row)
         return {**row, "mode": "live"}

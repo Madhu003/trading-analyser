@@ -71,6 +71,9 @@ export const GLOSSARY = {
   // orders
   live: 'Real orders: Buy and Sell place real orders in your Upstox demat account — only after you confirm each one in the popup.',
   guardrails: 'Checks run on the server before any order: stock is in NIFTY 100, value under the cap, stop < price < target, portfolio not full, not already held, no duplicate in 10 min, price hasn’t moved >2%, daily order limit, market open.',
-  clear: 'Sell = cancel the stock’s GTT (stop-loss + target) and sell the whole holding at market.',
+  tool_position: 'A position opened from this app. The tool tracks its own quantity, buy fill, stop-loss/target GTT and status separately from shares you bought directly in Upstox — even in the same stock — and only ever sells its own shares.',
+  tool_status: 'PENDING = GTT placed, buy not filled yet · OPEN = bought, stop-loss/target active · EXITING = sell sent from the tool · CLOSED = stop-loss, target, sold from the tool, or sold outside the tool · CANCELLED = the buy never filled.',
+  tool_vs_yours: 'Tool = shares this app bought (and will manage). Yours = shares of the same stock you bought directly in Upstox — the tool never sells these.',
+  clear: 'Sell = cancel the tool position’s GTT (stop-loss + target) and market-sell only the tool’s shares — shares you bought directly in Upstox are never touched.',
   database: 'All data — prices, the NIFTY 100 list, every run, every order — is stored in one SQLite file in backend/db/. The app reads the latest run back from it.',
 }

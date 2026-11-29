@@ -20,6 +20,7 @@ export const keys = {
   upstox: ['upstox', 'status'],
   orders: ['orders'],
   broker: (what) => ['broker', what],
+  tool: ['tool', 'positions'],
   chart: (symbol, tf) => ['chart', symbol, tf],
 }
 
@@ -59,6 +60,8 @@ export const useBrokerPositions = () => useQuery({ queryKey: keys.broker('positi
 export const useBrokerTrades = () => useQuery({ queryKey: keys.broker('trades'), queryFn: api.broker.trades, ...live })
 export const useTally = () => useQuery({ queryKey: keys.broker('tally'), queryFn: api.broker.tally, staleTime: 0 })
 export const useOrderLog = () => useQuery({ queryKey: keys.orders, queryFn: api.orders })
+/** The tool's own positions (synced with Upstox on every fetch), with live P&L. */
+export const useToolPositions = () => useQuery({ queryKey: keys.tool, queryFn: api.toolPositions, ...live })
 
 export function useSyncMutation() {
   const qc = useQueryClient()
@@ -67,6 +70,7 @@ export function useSyncMutation() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.orders })
       qc.invalidateQueries({ queryKey: ['broker'] })
+      qc.invalidateQueries({ queryKey: ['tool'] })
     },
   })
 }
@@ -81,6 +85,7 @@ export function usePlaceOrder() {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: keys.orders })
       qc.invalidateQueries({ queryKey: ['broker'] })
+      qc.invalidateQueries({ queryKey: ['tool'] })
     },
   })
 }

@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 from .db import Database
 from .settings import Settings
+from .tool_portfolio import HOLDING, ToolPortfolio
 from .universe import Universe
 from .upstox import UpstoxClient
 
@@ -62,6 +63,7 @@ class Broker:
         self.db = Database.open(s.db_file)
         self.client = UpstoxClient(s)
         self.sdk, self.api = self.client.connect()  # raises if not logged in
+        self.tool = ToolPortfolio(self.db)
 
     # ------------------------------------------------------------- views
     def overview(self) -> dict:
@@ -77,6 +79,7 @@ class Broker:
 
     def order_book(self) -> list[dict]:
         rows = self.sdk.OrderApi(self.api).get_order_book(V).data or []
+        tool_ids = self.tool_order_ids()
         out = []
         for o in rows:
             out.append({
@@ -85,7 +88,7 @@ class Broker:
                 "price": o.price, "trigger_price": o.trigger_price, "avg_price": o.average_price,
                 "order_type": o.order_type, "product": o.product, "status": o.status,
                 "bucket": _bucket(o.status), "message": o.status_message, "tag": o.tag,
-                "from_tool": (o.tag or "") == "52wh",
+                "from_tool": (o.tag or "") == "52wh" or o.order_id in tool_ids,
             })
         return sorted(out, key=lambda r: str(r["time"]), reverse=True)
 
@@ -112,7 +115,8 @@ class Broker:
 
     def holdings(self) -> list[dict]:
         rows = self.sdk.PortfolioApi(self.api).get_holdings(V).data or []
-        tracked = self.tracked()
+        owned = self.tool.owned_qty()
+        plans = {p["symbol"]: p for p in self.tool.all() if p["status"] in HOLDING}
         nifty = {x.symbol for x in Universe(self.s, self.db).stocks()}
         out = []
         for h in rows:
@@ -120,15 +124,17 @@ class Broker:
             qty = int(h.quantity or 0) + int(h.t1_quantity or 0)
             if qty <= 0:
                 continue
-            plan = tracked.get(sym, {})
+            plan = plans.get(sym, {})
+            tool_qty = min(owned.get(sym, 0), qty)
             out.append({"symbol": sym, "name": h.company_name, "qty": qty, "t1_qty": h.t1_quantity or 0,
+                        "tool_qty": tool_qty, "other_qty": qty - tool_qty,
                         "avg_price": h.average_price, "last_price": h.last_price,
                         "invested": round((h.average_price or 0) * qty, 2),
                         "value": round((h.last_price or 0) * qty, 2), "pnl": h.pnl,
                         "pnl_pct": round((h.last_price / h.average_price - 1) * 100, 2) if h.average_price else None,
                         "day_change_pct": h.day_change_percentage, "nifty100": sym in nifty,
-                        "from_tool": sym in tracked, "stop_loss": plan.get("stop_loss"), "target": plan.get("target"),
-                        "gtt_id": plan.get("gtt_id")})
+                        "from_tool": tool_qty > 0, "stop_loss": plan.get("stop_loss"), "target": plan.get("target"),
+                        "gtt_id": plan.get("gtt_id"), "tool_position_id": plan.get("id")})
         return sorted(out, key=lambda r: -(r["value"] or 0))
 
     def positions(self) -> list[dict]:
@@ -148,18 +154,55 @@ class Broker:
     def live_log(self) -> list[dict]:
         return [o for o in self.db.orders() if o.get("mode") == "live"]
 
-    def tracked(self) -> dict[str, dict]:
-        """Symbols the tool bought live and hasn't sold, with their stop / target / GTT."""
-        book: dict[str, dict] = {}
-        for o in reversed(self.live_log()):  # oldest first
-            if o["status"] == "FAILED":
-                continue
-            if o["action"] == "BUY":
-                book[o["symbol"]] = {"qty": int(o["qty"] or 0), "stop_loss": o["stop_loss"], "target": o["target"],
-                                     "gtt_id": o["gtt_id"], "order_row": o["id"]}
-            elif o["action"] == "SELL":
-                book.pop(o["symbol"], None)
-        return book
+    def tool_order_ids(self) -> set[str]:
+        ids = set()
+        for p in self.tool.all():
+            for k in ("entry_order_id", "exit_order_id"):
+                ids.update(x for x in str(p.get(k) or "").split(",") if x)
+        for o in self.live_log():
+            ids.update(x for x in str(o.get("order_id") or "").split(",") if x)
+        return ids
+
+    def held_qty(self) -> dict[str, int]:
+        """Shares actually in the demat per symbol: holdings (incl. T1) + today's delivery buys."""
+        out: dict[str, int] = {}
+        for h in self.sdk.PortfolioApi(self.api).get_holdings(V).data or []:
+            out[_sym(h)] = out.get(_sym(h), 0) + int(h.quantity or 0) + int(h.t1_quantity or 0)
+        for p in self.positions():
+            if p["product"] == "D" and (p["qty"] or 0) > 0 and p["symbol"] not in out:
+                out[p["symbol"]] = int(p["qty"])
+        return out
+
+    def order_status(self, order_id: str) -> dict | None:
+        """Status / average fill of any order (not just today's book)."""
+        try:
+            d = self.sdk.OrderApi(self.api).get_order_status(order_id=order_id).data
+        except Exception:
+            return None
+        return {"status": d.status, "avg_price": d.average_price, "message": d.status_message} if d else None
+
+    def tool_positions(self, sync: bool = True) -> dict:
+        """The tool portfolio with live prices and P&L (synced with Upstox first)."""
+        changes = self.sync_tool_positions() if sync else []
+        rows = self.tool.all()
+        open_keys = {}
+        uni = {x.symbol: x for x in Universe(self.s, self.db).stocks()}
+        for p in rows:
+            if p["status"] in HOLDING and p["symbol"] in uni:
+                open_keys[uni[p["symbol"]].upstox_key] = p["symbol"]
+        ltp = self.client.ltp(list(open_keys)) if open_keys else {}
+        last = {open_keys[k]: v for k, v in ltp.items() if k in open_keys}
+        for p in rows:
+            p["name"] = uni[p["symbol"]].name if p["symbol"] in uni else ""
+            entry = p.get("fill_price") or p.get("plan_price")
+            p["invested"] = round(entry * p["qty"], 2) if entry else None
+            if p["status"] in HOLDING:
+                p["ltp"] = last.get(p["symbol"])
+                p["unrealized_pnl"] = round((p["ltp"] - entry) * p["qty"], 2) if p["ltp"] and entry else None
+        return {"positions": rows, "changes": changes}
+
+    def sync_tool_positions(self) -> list[dict]:
+        return self.tool.reconcile(self.gtt_orders(), self.held_qty(), self.order_status)
 
     def sync_orders(self) -> dict:
         """Write each live order's real broker status into our orders table."""
@@ -188,7 +231,8 @@ class Broker:
                 self.db.update_order(o["id"], broker_status=status,
                                      synced_at=datetime.now(IST).isoformat(timespec="seconds"))
                 updated += 1
-        return {"checked": len(self.live_log()), "updated": updated}
+        changes = self.sync_tool_positions()
+        return {"checked": len(self.live_log()), "updated": updated, "tool_position_changes": len(changes)}
 
 class Reconciler:
     """Connection checks + compare this tool's order log with the real Upstox account."""
@@ -241,42 +285,46 @@ class Reconciler:
             findings.append({"level": level, "item": item, "detail": detail})
 
         if holds is not None and gtts is not None:
+            b.sync_tool_positions()
             held = {h["symbol"]: h for h in holds}
             gtt_ids = {g["gtt_order_id"]: g for g in gtts}
-            tracked = b.tracked()
-            for sym, t in tracked.items():
-                h = held.get(sym)
+            tool_gtts = set()
+            for t in b.tool.active():
+                sym = t["symbol"]
                 ids = [x for x in str(t.get("gtt_id") or "").split(",") if x]
+                tool_gtts.update(ids)
                 g = next((gtt_ids[x] for x in ids if x in gtt_ids), None)
-                if not h:
-                    if g and g["state"] == "active":
-                        add("info", sym, "GTT placed but the buy hasn't filled yet (no holding).")
-                    else:
-                        add("error", sym, f"Our log says we hold {t['qty']} but Upstox shows no holding and no active GTT.")
+                total = held[sym]["qty"] if sym in held else 0
+                if t["status"] == "PENDING":
+                    add("info", sym, f"Tool buy of {t['qty']} waiting to fill (GTT {t.get('gtt_id')}).")
                     continue
-                if h["qty"] != t["qty"]:
-                    add("warn", sym, f"Quantity differs: our log {t['qty']} vs Upstox {h['qty']}.")
+                if total < t["qty"]:
+                    add("error", sym, f"Tool owns {t['qty']} but the demat has only {total} — shares were sold outside the tool?")
+                    continue
+                other = total - t["qty"]
+                split = f" (+{other} bought outside the tool, tracked separately)" if other else ""
                 if not g:
-                    add("error", sym, "Held, but its stop-loss/target GTT is missing at Upstox — the position is unprotected.")
+                    add("error", sym, f"Tool position of {t['qty']}{split} has no stop-loss/target GTT at Upstox — unprotected.")
                 elif g["state"] != "active":
-                    add("warn", sym, f"Held, but its GTT is {g['state']} — check the stop-loss/target.")
+                    add("warn", sym, f"Tool position of {t['qty']}{split}: its GTT is {g['state']} — check the stop-loss/target.")
                 else:
-                    add("ok", sym, f"Held {h['qty']} with active GTT {g['gtt_order_id']}.")
+                    add("ok", sym, f"Tool position of {t['qty']}{split} with active GTT {g['gtt_order_id']}.")
+            owned = b.tool.owned_qty()
             for sym, h in held.items():
-                if sym not in tracked:
-                    add("info", sym, f"Holding of {h['qty']} not bought through this tool"
-                                     f"{' (NIFTY 100)' if h['nifty100'] else ''}.")
+                other = h["qty"] - owned.get(sym, 0)
+                if other > 0 and sym not in owned:
+                    add("info", sym, f"Holding of {other} bought outside this tool{' (NIFTY 100)' if h['nifty100'] else ''}.")
             for g in gtts:
-                if g["state"] == "active" and g["symbol"] not in tracked:
+                if g["state"] == "active" and g["gtt_order_id"] not in tool_gtts:
                     add("info", g["symbol"], f"Active GTT {g['gtt_order_id']} not created by this tool.")
         if book is not None:
-            ours = {x for o in b.live_log() for x in str(o.get("order_id") or "").split(",") if x}
+            ours = b.tool_order_ids()
             for o in book:
                 if o["bucket"] == "rejected":
                     add("error", o["symbol"], f"Order {o['order_id']} rejected: {o['message']}")
                 elif o["bucket"] == "pending":
                     add("warn", o["symbol"], f"Order {o['order_id']} still pending ({o['status']}).")
-                if o["from_tool"] and o["order_id"] not in ours and o["side"] == "SELL":
+                if o["tag"] == "52wh" and o["order_id"] not in ours:
                     add("warn", o["symbol"], f"Tool-tagged order {o['order_id']} missing from our log.")
         for o in b.live_log():
             if o["status"] == "FAILED":
