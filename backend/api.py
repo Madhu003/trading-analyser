@@ -1,0 +1,121 @@
+"""
+FastAPI server for the React frontend.
+
+  uvicorn api:app --reload --port 8000      (docs at http://localhost:8000/docs)
+
+GET  /api/health
+GET  /api/settings             defaults from config.json (no secrets)
+POST /api/run                  run screen + backtest; body = any settings to override
+GET  /api/results/latest       last saved run (output/latest.json)
+GET  /api/upstox/status        is a valid token loaded?
+GET  /api/upstox/login         redirect to Upstox login
+GET  /api/upstox/callback      Upstox redirects here with ?code= ; saves token
+GET  /api/quotes?symbols=A,B   live LTP from Upstox
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+
+from screener import report
+from screener.pipeline import run
+from screener.settings import load_settings
+from screener.universe import load_universe
+from screener.upstox import UpstoxClient
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
+FRONTEND_URL = "http://localhost:5173"
+
+app = FastAPI(title="NIFTY 100 Breakout API", version="2.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[FRONTEND_URL, "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+_run_lock = threading.Lock()
+
+
+class RunRequest(BaseModel):
+    overrides: dict[str, Any] = {}
+    push_sheets: bool | None = None
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/settings")
+def settings():
+    return load_settings().public_dict()
+
+
+@app.post("/api/run")
+def run_pipeline(req: RunRequest):
+    if not _run_lock.acquire(blocking=False):
+        raise HTTPException(409, "A run is already in progress")
+    try:
+        result = run(req.overrides, push_sheets=req.push_sheets, verbose=False)
+        return report.to_jsonable(result)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+    finally:
+        _run_lock.release()
+
+
+@app.get("/api/results/latest")
+def latest():
+    path = load_settings().results_path / "latest.json"
+    if not path.exists():
+        raise HTTPException(404, "No run yet")
+    return json.loads(path.read_text())
+
+
+@app.get("/api/upstox/status")
+def upstox_status():
+    s = load_settings()
+    status = {"configured": bool(s.upstox_api_key and s.upstox_api_secret), "connected": False}
+    if s.has_upstox_token:
+        try:
+            status.update(connected=True, **UpstoxClient(s).profile())
+        except Exception as exc:
+            status["error"] = f"Token rejected ({exc.__class__.__name__}) — log in again"
+    return status
+
+
+@app.get("/api/upstox/login")
+def upstox_login():
+    try:
+        return RedirectResponse(UpstoxClient(load_settings()).login_url())
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/upstox/callback")
+def upstox_callback(code: str = Query(...)):
+    try:
+        UpstoxClient(load_settings()).exchange_code(code)
+    except Exception as exc:
+        raise HTTPException(400, f"Upstox token exchange failed: {exc}")
+    return RedirectResponse(f"{FRONTEND_URL}/?upstox=connected")
+
+
+@app.get("/api/quotes")
+def quotes(symbols: str):
+    s = load_settings({"symbols": symbols.split(",")})
+    stocks = load_universe(s)
+    try:
+        prices = UpstoxClient(s).ltp([x.upstox_key for x in stocks])
+    except RuntimeError as exc:
+        raise HTTPException(401, str(exc))
+    return {x.symbol: prices.get(x.upstox_key) for x in stocks}

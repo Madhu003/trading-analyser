@@ -1,7 +1,25 @@
-.venv/
-venv/
+# Python
 __pycache__/
 *.pyc
-cache/*.parquet
-output/*.json
+.venv/
+venv/
+
+# Secrets — never commit
 .env
+.env.*
+!.env.example
+backend/.upstox_token.json
+backend/google_credentials.json
+*service-account*.json
+
+# Runtime data
+backend/cache/
+backend/output/
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+.vscode/

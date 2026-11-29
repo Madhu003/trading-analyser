@@ -1,142 +1,97 @@
-# Trading Analyser
+# Trading Analyser — NIFTY 100 · 52-Week High Breakouts
 
-A local stock screening and backtesting pipeline for a **52-week breakout
-strategy**, with two competing risk-management frameworks (fixed % trailing
-stop vs. ATR-based trailing stop) and a LangChain agent on top for natural
-language querying.
+Finds NIFTY 100 stocks trading at their 52-week high, tells you **how many shares to buy**, where the
+**stop-loss (−30%)** and **target (+60%)** are, and backtests the same rules so you can judge whether
+to believe them. Every number is configurable. Results are shown in the terminal, the web UI,
+CSV/JSON files, and (optionally) your Google Sheet.
 
-**Every number is computed locally by pandas/numpy.** The LLM only decides
-*which* tickers/parameters to test and *how* to rank/filter the results —
-it never does arithmetic, and every number it reports is validated against
-the raw backtest output before being shown to you.
+```
+trading-analyser/
+├── dev.sh                 ← start backend + frontend in one go
+├── backend/
+│   ├── config.json        ← all strategy settings
+│   ├── .env.example       ← Upstox + Google secrets (copy to .env)
+│   ├── main.py            ← CLI: run / login / quote
+│   ├── api.py             ← FastAPI for the UI
+│   ├── data/nifty100.csv  ← offline snapshot of NIFTY 100 (symbol + ISIN)
+│   └── screener/
+│       ├── settings.py    ← config.json + .env + per-run overrides
+│       ├── universe.py    ← live NIFTY 100 list from NSE Indices
+│       ├── upstox.py      ← Upstox SDK: login, candles, LTP (add orders here later)
+│       ├── data.py        ← Upstox → Yahoo Finance fallback, daily parquet cache
+│       ├── strategy.py    ← 52W-high signal + position sizing
+│       ├── backtest.py    ← portfolio backtest, metrics, "should you trust it?"
+│       ├── sheets.py      ← Google Sheets export (gspread)
+│       ├── report.py      ← console tables + CSV/JSON
+│       └── pipeline.py    ← runs everything
+└── frontend/              ← React + Vite UI
+```
 
-## What it does
-
-1. **Data ingestion** — downloads daily OHLCV price history via `yfinance`,
-   cached locally as parquet so repeat runs don't re-hit the network.
-2. **Signal** — flags a breakout whenever today's close exceeds the rolling
-   252-trading-day (52-week) high.
-3. **Risk management** — simulates each breakout trade twice: once exited by
-   a fixed 5% trailing stop, once by an ATR-based (3x ATR) trailing
-   "chandelier" stop — so you can directly compare which risk framework
-   performs better per ticker.
-4. **Execution** — a custom event-driven backtest engine (pandas/numpy):
-   next-bar-open entries (no lookahead), gap-safe stop fills, stops that only
-   ratchet upward, long-only, one open position at a time.
-5. **Output** — Total Return %, Win Rate %, Profit Factor, Max Drawdown %,
-   and trade count per ticker per stop type, written to `output/results.json`.
-6. **AI layer** — a LangChain agent (`agent.py`) that can be asked in plain
-   English to screen a watchlist and rank/filter the results, with every
-   returned number cross-checked against the raw JSON before being trusted.
-
-## Project layout
-
-| File | Purpose |
-| --- | --- |
-| `constants.py` | Static ~500-stock NSE ticker universe (`NIFTY_500`) — a curated snapshot, not a live index feed |
-| `config.py` | Which ticker list to use, date range, stop-loss %, ATR params — **edit this to change what gets screened** |
-| `data_loader.py` | `yfinance` fetch + local parquet cache |
-| `signals.py` | Breakout signal + ATR calculation (pure pandas/numpy) |
-| `backtest.py` | Event-driven simulator for both stop-loss variants |
-| `metrics.py` | Total Return / Win Rate / Profit Factor / Max Drawdown |
-| `main.py` | Plain CLI: runs the full pipeline, writes `output/results.json` |
-| `tools.py` | LangChain `@tool` wrappers around the pipeline (used by `agent.py`) |
-| `agent.py` | LangChain agent: natural-language screening + validated output |
-| `ai_filter_prompt.md` | Design notes on the agent's guardrails against hallucination |
-| `output/results.json` | Latest backtest results (generated, not committed) |
-| `cache/*.parquet` | Cached price data per ticker (generated, not committed) |
-
-## Setup
+## Run it
 
 ```bash
-cd trading-analyser
-python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+./dev.sh          # first run installs everything; then open http://localhost:5173
 ```
 
-If you want to use the AI agent (`agent.py`), also set your Anthropic API key:
+Or run the CLI without the UI:
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
+cd backend
+.venv/bin/python main.py                          # config.json settings
+.venv/bin/python main.py --sl 25 --target 50      # override for one run
+.venv/bin/python main.py --symbols TCS INFY --start 2015-01-01
+.venv/bin/python main.py --sheets                 # also write to Google Sheets
 ```
 
-## Usage
+## Strategy rules
 
-### Option A — Plain CLI (no LLM, deterministic pipeline only)
+| Rule | Default | Setting |
+|---|---|---|
+| Signal | Close within 1% of the prior 252-day high, first day only | `NEAR_HIGH_TOLERANCE_PCT`, `LOOKBACK_DAYS` |
+| Entry | Next day's open | – |
+| Quantity | risk 2% of equity ÷ (price × 30%), max 10% of equity in one stock | `RISK_PER_TRADE_PCT`, `MAX_POSITION_PCT` |
+| Stop / target | −30% / +60% from entry | `STOP_LOSS_PCT`, `TARGET_PCT` |
+| Portfolio | one shared pot, at most 15 open positions | `CAPITAL`, `MAX_OPEN_POSITIONS` |
+| Costs | 0.1% per buy and per sell | `COST_PER_SIDE_PCT` |
+| Same-day SL & target | assume stop first | `SAME_BAR_RULE` |
 
-Runs the full ticker universe from `config.py`:
+The backtest walks every stock on one shared calendar with one cash balance, so you can't
+fund trades you couldn't afford. It's compared with equal-weight buy & hold of the same
+stocks, and the **Should you trust it?** score checks sample size, profit factor, win rate
+vs break-even, beating buy & hold, drawdown, and how much of the profit is still unrealized.
 
-```bash
-python main.py
+## Upstox
+
+1. Create an app at <https://account.upstox.com/developer/apps> with redirect URL
+   `http://localhost:8000/api/upstox/callback`.
+2. `cp backend/.env.example backend/.env` and fill in `UPSTOX_API_KEY` / `UPSTOX_API_SECRET`.
+3. Log in each morning (tokens expire ~3:30 AM IST): click **Connect Upstox** in the UI, or run
+   `.venv/bin/python main.py login`.
+
+When connected, `DATA_SOURCE: "auto"` pulls history from Upstox, and today's buy list is priced with live LTP.
+Upstox candles aren't split-adjusted, so `data.py` detects standard split/bonus ratios and adjusts them.
+Without a token it uses Yahoo Finance (already adjusted).
+
+## Google Sheets
+
+1. In Google Cloud, enable the Sheets and Drive APIs, then create a service account and download its JSON key
+   to `backend/google_credentials.json`.
+2. Share your sheet with the service-account email as Editor.
+3. Set `"GOOGLE_SHEET_WRITE": true` in `config.json` (or tick the box in the UI / pass `--sheets`).
+
+Each run rewrites the tabs `Buy_Signals, Summary, Trust_Check, Trades, Open_Positions, Yearly, Equity_Curve, Settings`
+and adds a row to `Run_Log`, so you keep a history of runs.
+
+## Automating later
+
+`main.py` exits non-zero on failure and writes `backend/output/latest.json`, so it can run from cron:
+
+```cron
+# 4:15 PM IST, weekdays, after the close
+45 10 * * 1-5  cd /path/to/backend && .venv/bin/python main.py --sheets >> output/cron.log 2>&1
 ```
 
-Override the universe or risk parameters without touching `config.py`:
+Order placement would go in `screener/upstox.py` (`OrderApi`), which already holds the authenticated client.
 
-```bash
-python main.py --tickers RELIANCE.NS TCS.NS INFY.NS \
-    --start 2019-01-01 --end 2026-07-17 \
-    --percent-stop 0.07 --atr-mult 2.5 --capital 100000
-```
-
-Force a fresh download instead of using the cache:
-
-```bash
-python main.py --refresh
-```
-
-Results are written to `output/results.json`:
-
-```json
-{
-  "run_params": { "start_date": "...", "percent_stop": 0.05, "...": "..." },
-  "results": [
-    {
-      "ticker": "RELIANCE.NS",
-      "stop_type": "percent",
-      "num_trades": 10,
-      "total_return_pct": 11.16,
-      "win_rate_pct": 40.0,
-      "profit_factor": 1.69,
-      "max_drawdown_pct": -17.91
-    }
-  ]
-}
-```
-
-### Option B — AI agent (natural language screening)
-
-```bash
-python agent.py "Screen RELIANCE.NS, TCS.NS, INFY.NS, HDFCBANK.NS from \
-2019-01-01 to today with a 5% trailing stop and a 3x ATR stop. Give me the \
-top 3 by total_return_pct, excluding anything with fewer than 5 trades or a \
-max_drawdown_pct worse than -25%."
-```
-
-The agent will call the local backtest tools, write `output/results.json`
-as an audit trail, then return a structured JSON answer. Every numeric field
-it returns is verified against that file before being printed — if the
-model ever reports a number that doesn't match the raw backtest output, the
-script raises an error instead of showing you a wrong answer.
-
-## Customizing
-
-- **Change the ticker universe**: edit `TICKERS` in `config.py` (swap in
-  full Nifty 50, S&P 500, or your own watchlist — NSE tickers need a `.NS`
-  suffix for `yfinance`).
-- **Change stop-loss settings**: edit `RiskConfig` in `config.py`
-  (`percent_trailing_stop`, `atr_period`, `atr_multiplier`), or pass CLI
-  flags to `main.py` for one-off experiments.
-- **Change the breakout lookback**: edit `StrategyConfig.breakout_lookback`
-  in `config.py` (default 252 trading days = 52 weeks).
-
-## Notes on design choices
-
-- **No vectorbt/backtrader**: the ATR trailing stop needs to re-widen or
-  tighten every bar as ATR changes, which doesn't map cleanly onto
-  vectorbt's entry-fixed `sl_stop`/`tsl_stop`, and backtrader's API overhead
-  isn't worth it for a single strategy. The custom pandas/numpy engine in
-  `backtest.py` is ~150 lines and fully auditable.
-- **`profit_factor: null`** means it's mathematically undefined (zero
-  losing trades) — this is reported as `null`, never guessed at, by both
-  the Python metrics code and the AI agent's guardrails.
+> Caveats: the backtest uses today's NIFTY 100 list, so stocks that dropped out of the index are missing
+> (survivorship bias). Results are not investment advice. Paper-trade first.
