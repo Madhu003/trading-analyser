@@ -4,13 +4,18 @@ FastAPI server for the React frontend.
   uvicorn api:app --reload --port 8000      (docs at http://localhost:8000/docs)
 
 GET  /api/health
-GET  /api/settings             defaults from config.json (no secrets)
+GET  /api/settings             defaults from config.yaml (no secrets)
 POST /api/run                  run screen + backtest; body = any settings to override
-GET  /api/results/latest       last saved run (output/latest.json)
+GET  /api/results/latest       latest run (read from the Google Sheet)
+GET  /api/storage/status       is the Google Sheet connected?
 GET  /api/upstox/status        is a valid token loaded?
 GET  /api/upstox/login         redirect to Upstox login
 GET  /api/upstox/callback      Upstox redirects here with ?code= ; saves token
 GET  /api/quotes?symbols=A,B   live LTP from Upstox
+GET  /api/orders               order log (Google Sheet "Orders" tab) + mode/limits
+GET  /api/positions            live Upstox holdings, or paper positions from the order log
+POST /api/orders/preview       plan + guardrail checks + one-time confirm token (no order placed)
+POST /api/orders/place         place exactly the previewed order — requires the confirm token
 GET  /api/chart/{symbol}       daily candles + 52W high + this stock's trades from the last run
 """
 from __future__ import annotations
@@ -27,10 +32,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
-from screener import report
 from screener.pipeline import run
 from screener.data import load_prices
 from screener.settings import load_settings
+from screener.store import StoreError, connect, service_account_email
 from screener.strategy import add_indicators, to_timeframe
 from screener.universe import load_universe
 from screener.upstox import UpstoxClient
@@ -50,7 +55,19 @@ _run_lock = threading.Lock()
 
 class RunRequest(BaseModel):
     overrides: dict[str, Any] = {}
-    push_sheets: bool | None = None
+
+
+_latest: dict[str, Any] = {}  # in-memory copy of the latest run; the sheet is the source of truth
+
+
+def latest_result() -> dict | None:
+    if "result" not in _latest:
+        try:
+            _latest["result"] = connect(load_settings()).load_latest()
+        except StoreError as exc:
+            logging.info("latest run not loaded from sheet: %s", exc)
+            return None
+    return _latest.get("result")
 
 
 @app.get("/api/health")
@@ -68,8 +85,9 @@ def run_pipeline(req: RunRequest):
     if not _run_lock.acquire(blocking=False):
         raise HTTPException(409, "A run is already in progress")
     try:
-        result = run(req.overrides, push_sheets=req.push_sheets, verbose=False)
-        return report.to_jsonable(result)
+        result = run(req.overrides, verbose=False)
+        _latest["result"] = result
+        return result
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except RuntimeError as exc:
@@ -83,10 +101,23 @@ def run_pipeline(req: RunRequest):
 
 @app.get("/api/results/latest")
 def latest():
-    path = load_settings().results_path / "latest.json"
-    if not path.exists():
-        raise HTTPException(404, "No run yet")
-    return json.loads(path.read_text())
+    result = latest_result()
+    if not result:
+        raise HTTPException(404, "No run saved yet")
+    return result
+
+
+@app.get("/api/storage/status")
+def storage_status():
+    s = load_settings()
+    status = {"sheet_url": f"https://docs.google.com/spreadsheets/d/{s.google_sheet_id}" if s.google_sheet_id else None,
+              "save_to_sheet": s.save_to_sheet, "service_account": service_account_email(s), "connected": False}
+    try:
+        connect(s)
+        status["connected"] = True
+    except StoreError as exc:
+        status["error"] = str(exc)
+    return status
 
 
 @app.get("/api/upstox/status")
@@ -133,10 +164,7 @@ def quotes(symbols: str):
 def chart(symbol: str, tf: str | None = None):
     """Candles for one stock, using the same data source and settings as the last run."""
     symbol = symbol.upper()
-    last = {}
-    path = load_settings().results_path / "latest.json"
-    if path.exists():
-        last = json.loads(path.read_text())
+    last = latest_result() or {}
     overrides = {k: v for k, v in last.get("settings", {}).items() if k not in ("symbols", "upstox_connected", "end_date")}
     if last.get("data_source"):
         overrides["data_source"] = last["data_source"]
@@ -171,3 +199,64 @@ def chart(symbol: str, tf: str | None = None):
     return {"symbol": symbol, "name": stocks[0].name, "source": source, "candles": candles,
             "high52": high52, "trail": trail, "trail_bars": s.trail_bars, "timeframe": tf,
             "trades": trades, "signal": signal}
+
+
+# ───────────────────────────────────────────── orders (never automatic)
+class PreviewRequest(BaseModel):
+    action: str                     # BUY | SELL
+    symbol: str
+    qty: int | None = None
+    price: float | None = None
+    stop_loss: float | None = None
+    target: float | None = None
+
+
+class PlaceRequest(BaseModel):
+    confirm_token: str
+
+
+def _orders():
+    from screener.orders import OrderService
+
+    return OrderService(load_settings())
+
+
+@app.get("/api/orders")
+def orders():
+    svc = _orders()
+    s = svc.s
+    return {"mode": s.trading_mode, "limits": {
+        "max_order_value": s.max_order_value, "max_orders_per_day": s.max_orders_per_day,
+        "price_tolerance_pct": s.price_tolerance_pct, "duplicate_window_min": s.duplicate_window_min,
+        "max_open_positions": s.max_open_positions}, "saved_to_sheet": svc.store is not None,
+        "orders": svc.orders()}
+
+
+@app.get("/api/positions")
+def positions():
+    from screener.orders import OrderError
+
+    try:
+        return {"mode": load_settings().trading_mode, "positions": _orders().positions()}
+    except (OrderError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/orders/preview")
+def order_preview(req: PreviewRequest):
+    from screener.orders import OrderError
+
+    try:
+        return _orders().preview(req.action, req.symbol, req.qty, req.price, req.stop_loss, req.target)
+    except (OrderError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/orders/place")
+def order_place(req: PlaceRequest):
+    from screener.orders import OrderError
+
+    try:
+        return _orders().place(req.confirm_token)
+    except OrderError as exc:
+        raise HTTPException(400, str(exc))

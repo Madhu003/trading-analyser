@@ -1,6 +1,15 @@
+import { LuPrinter } from 'react-icons/lu'
 import MonthlyChart from '../charts/MonthlyChart'
 import EquityChart from '../charts/EquityChart'
 import { num } from '../format'
+import Info from './Info'
+
+const STAT_TERMS = {
+  'Exposure %': 'exposure', 'Net Risk Adjusted Return %': 'rar', 'Annual Return %': 'cagr', 'Risk Adjusted Return %': 'rar',
+  'Total transaction costs': 'cost', 'Avg. Bars Held': 'bars_held', 'Max. system drawdown': 'drawdown',
+  'Max. system % drawdown': 'drawdown', 'Recovery Factor': 'recovery', 'Profit Factor': 'profit_factor',
+  'Payoff Ratio': 'payoff', 'Sharpe Ratio of trades': 'sharpe', 'Ulcer Index': 'ulcer', 'Avg. Profit/Loss': 'expectancy',
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Year']
 
@@ -41,7 +50,7 @@ export default function ReportView({ result }) {
               costs {s.cost_per_side_pct}%/side
             </p>
           </div>
-          <button onClick={() => window.print()}>Print / Save PDF</button>
+          <button onClick={() => window.print()}><LuPrinter aria-hidden /> Print / Save PDF</button>
         </div>
 
         <table className="stats">
@@ -51,11 +60,11 @@ export default function ReportView({ result }) {
             ))}
           </tbody>
         </table>
-        <p className="muted small">Open trades at the end of the test are valued at CMP and included, as AmiBroker does. Bars = {s.timeframe === 'weekly' ? 'weeks' : 'trading days'}.</p>
+        <p className="muted small"><Info term="survivorship" /> Open trades at the end of the test are valued at CMP and included, as AmiBroker does. Bars = {s.timeframe === 'weekly' ? 'weeks' : 'trading days'}.</p>
       </section>
 
       <section className="panel">
-        <h2>Equity &amp; drawdown</h2>
+        <h2>Equity &amp; drawdown <Info term="drawdown" /></h2>
         <EquityChart curve={bt.equity_curve} />
       </section>
 
@@ -95,7 +104,7 @@ function Section({ sec, first }) {
       </tr>
       {sec.rows.map((r) => (
         <tr key={r.label}>
-          <td className="left">{r.label}</td>
+          <td className="left">{r.label}{STAT_TERMS[r.label] && <Info term={STAT_TERMS[r.label]} />}</td>
           <td className={r.tone}>{fmt(r)}</td>
         </tr>
       ))}

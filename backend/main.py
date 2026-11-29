@@ -1,14 +1,14 @@
 """
 NIFTY 100 52-week-high screener + backtester — command line.
 
-  python main.py                         # run with config.json
+  python main.py                         # run with config.yaml
   python main.py --sl 25 --target 50     # override any knob for this run
   python main.py --symbols TCS INFY RELIANCE --start 2015-01-01
-  python main.py --source yfinance --sheets
+  python main.py --source yfinance --no-save   # don't write to the Google Sheet
   python main.py login                   # get today's Upstox access token
   python main.py quote RELIANCE TCS      # live LTP from Upstox
 
-Good for cron / automation: exits non-zero on failure, writes output/latest.json.
+Good for cron / automation: exits non-zero on failure; every run is saved to the Google Sheet.
 """
 from __future__ import annotations
 
@@ -35,10 +35,11 @@ def cmd_run(a):
     overrides = {field: getattr(a, flag) for flag, field in FLAGS.items() if getattr(a, flag) is not None}
     if a.dummy:
         overrides["data_source"] = "dummy"
-    result = run(overrides, push_sheets=True if a.sheets else None)
-    print(f"\n  Files: {result['files']['json']}  (+ CSVs in the same folder)")
+    result = run(overrides, save=False if a.no_save else None)
     if result.get("sheet_url"):
-        print(f"  Sheet: {result['sheet_url']}")
+        print(f"\n  Saved to Google Sheet: {result['sheet_url']}")
+    elif result.get("storage_error"):
+        print(f"\n  Not saved: {result['storage_error']}")
 
 
 def cmd_login(_):
@@ -91,7 +92,7 @@ def main():
         parser.add_argument("--end")
         parser.add_argument("--source", choices=["auto", "upstox", "yfinance", "dummy"])
         parser.add_argument("--symbols", nargs="+")
-        parser.add_argument("--sheets", action="store_true", help="push results to Google Sheets")
+        parser.add_argument("--no-save", dest="no_save", action="store_true", help="don't save to the Google Sheet")
         parser.add_argument("--dummy", action="store_true", help="fake data, for testing the pipeline")
     sub.add_parser("login", help="Upstox login -> save today's access token")
     q = sub.add_parser("quote", help="Upstox LTP for symbols")

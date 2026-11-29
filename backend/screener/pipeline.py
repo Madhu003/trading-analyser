@@ -17,7 +17,8 @@ log = logging.getLogger("screener")
 
 
 def run(overrides: dict[str, Any] | None = None, settings: Settings | None = None,
-        push_sheets: bool | None = None, verbose: bool = True) -> dict:
+        save: bool | None = None, verbose: bool = True) -> dict:
+    """Returns a JSON-able result. Saved to the Google Sheet when configured (save_to_sheet)."""
     s = settings or load_settings(overrides)
     if verbose:
         report.print_settings(s)
@@ -32,7 +33,7 @@ def run(overrides: dict[str, Any] | None = None, settings: Settings | None = Non
     tf_bars = add_indicators(to_timeframe(prices, s.timeframe), s)
 
     live = {}
-    if s.use_live_ltp and s.has_upstox_token:
+    if s.use_live_ltp and s.has_upstox_token and source != "dummy":
         try:
             by_key = UpstoxClient(s).ltp([x.upstox_key for x in stocks])
             live = {x.symbol: by_key[x.upstox_key] for x in stocks if x.upstox_key in by_key}
@@ -53,20 +54,24 @@ def run(overrides: dict[str, Any] | None = None, settings: Settings | None = Non
         "data_source": source,
         "live_prices": bool(live),
         "settings": s.public_dict(),
-        "signals": current_signals(tf_bars, s, names, live),
+        "market_date": prices["Date"].max().date().isoformat(),
+        "signals": current_signals(prices, tf_bars, s, names, live),
         "backtest": run_backtest(prices, tf_bars, s, live),
     }
 
     if verbose:
         report.print_result(result)
-    result["files"] = report.save(result, s)
+    result = report.to_jsonable(result)
 
-    if push_sheets if push_sheets is not None else s.google_sheet_write:
+    if save if save is not None else s.save_to_sheet:
+        from .store import StoreError, connect
+
         try:
-            from .sheets import push_to_sheets
-
-            result["sheet_url"] = push_to_sheets(result, s)
+            result["sheet_url"] = connect(s).save_run(result)
+        except StoreError as exc:
+            log.warning("[SHEET] not saved: %s", exc)
+            result["storage_error"] = str(exc)
         except Exception as exc:
-            log.error("[SHEETS] upload failed: %s", exc)
-            result["sheet_error"] = str(exc)
+            log.error("[SHEET] save failed: %s", exc)
+            result["storage_error"] = f"{exc.__class__.__name__}: {exc}"
     return result

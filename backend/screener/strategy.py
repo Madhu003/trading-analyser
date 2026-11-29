@@ -79,44 +79,63 @@ def position_size(price: float, equity: float, s: Settings) -> dict:
     }
 
 
-def current_signals(bars: pd.DataFrame, s: Settings, names: dict[str, tuple[str, str]],
-                    live_prices: dict[str, float] | None = None) -> pd.DataFrame:
+DAILY_52W_BARS = 252  # trading days in 52 weeks
+
+
+def current_signals(daily: pd.DataFrame, tf_bars: pd.DataFrame, s: Settings,
+                    names: dict[str, tuple[str, str]], live_prices: dict[str, float] | None = None) -> pd.DataFrame:
     """
-    Stocks making a new 52-week high on their latest (possibly still-forming) bar — the
-    Friday-3PM scan — with quantity, initial SL, trailing SL, effective stop and target.
+    Stocks whose price hit a new 52-week high on the latest trading day (today, or the last
+    working day when the market is closed): that day's High >= highest High of the previous
+    252 trading days. With a live Upstox price, LTP above the prior high also counts (today, intraday).
+
+    The buy plan uses the strategy settings: qty, initial SL, trailing SL (lowest low of the last
+    TRAIL_BARS strategy bars), effective StopLoss and target.
     """
-    latest = bars.groupby("Symbol").tail(1)
-    newest = latest["Date"].max()
-    latest = latest[latest["Date"] >= newest - pd.Timedelta(days=5)]  # skip suspended / stale
+    d = daily.sort_values(["Symbol", "Date"])
+    prior = d.groupby("Symbol")["High"].transform(
+        lambda x: x.shift(1).rolling(DAILY_52W_BARS, min_periods=DAILY_52W_BARS).max())
+    d = d.assign(Prior52WHigh=prior)
+    market_day = d["Date"].max()                       # latest trading day in the data
+    last = d.groupby("Symbol").tail(1)
+    last = last[last["Date"] == market_day]            # stale / suspended stocks drop out
+    trail = tf_bars.groupby("Symbol")["TrailLow"].last() if "TrailLow" in tf_bars else pd.Series(dtype=float)
+    # how many of the last 5 sessions also made a new high (momentum context)
+    d["_hit"] = (d["High"] >= d["Prior52WHigh"]).astype(int)
+    recent_hits = d.groupby("Symbol")["_hit"].apply(lambda x: int(x.tail(5).sum()))
+
     rows = []
-    for _, r in latest.iterrows():
+    for _, r in last.iterrows():
         if pd.isna(r["Prior52WHigh"]):
             continue
         live = (live_prices or {}).get(r["Symbol"])
-        price = live or r["Close"]
-        bar_high = max(r["High"], live or 0)
-        probe = bar_high if s.signal_price == "high" else price
-        if probe < r["Prior52WHigh"] * (1 - s.near_high_tolerance_pct / 100):
+        hit_bar = r["High"] >= r["Prior52WHigh"]
+        hit_live = live is not None and live >= r["Prior52WHigh"]
+        if not (hit_bar or hit_live):
             continue
+        price = live or r["Close"]
         p = position_size(price, s.capital, s)
-        tsl = r["TrailLow"] if s.trail_bars > 0 and r["TrailLow"] == r["TrailLow"] else None
+        tl = trail.get(r["Symbol"])
+        tsl = round(float(tl), 2) if s.trail_bars > 0 and tl == tl and tl is not None and tl < price else None
         stop = max(p["stop"], tsl or 0)
         name, industry = names.get(r["Symbol"], ("", ""))
         rows.append({
             "symbol": r["Symbol"],
             "name": name,
             "industry": industry,
-            "as_of": r["Date"].date().isoformat(),
+            "hit_date": market_day.date().isoformat(),
+            "hit_on": "live" if hit_live and not hit_bar else "day_high",
             "price": round(price, 2),
             "price_source": "upstox_ltp" if live else "last_close",
-            "prior_52w_high": round(r["Prior52WHigh"], 2),
+            "day_high": round(float(r["High"]), 2),
+            "prior_52w_high": round(float(r["Prior52WHigh"]), 2),
             "pct_vs_52w_high": round((price / r["Prior52WHigh"] - 1) * 100, 2),
-            "days_in_zone": int(r["DaysInZone"]) if r["Signal"] else 1,
-            "fresh_breakout": bool(r["Fresh"]) or not r["Signal"],
+            "hits_last_5_days": int(recent_hits.get(r["Symbol"], 0)),
+            "fresh_breakout": int(recent_hits.get(r["Symbol"], 0)) <= 1,
             "qty": p["qty"],
             "investment": p["investment"],
             "initial_sl": p["stop"],
-            "tsl": round(tsl, 2) if tsl else None,
+            "tsl": tsl,
             "stop_loss": round(stop, 2),
             "target": p["target"],
             "max_loss": round(p["qty"] * (stop - price), 2),

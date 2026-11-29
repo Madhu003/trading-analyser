@@ -1,0 +1,58 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  NIFTY 100 · 52-week-high breakout — configuration
+#
+#  The LearnApp "Basics of Trading" weekly system by default. Every key can be
+#  overridden per run from the CLI (python main.py --help) or the web UI.
+#  Percentages are percent numbers (30 = 30%). Secrets go in .env, never here.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Money & position sizing ──────────────────────────────────────────────────
+capital: 100000              # starting capital (₹)
+sizing_mode: fixed_amount    # fixed_amount: capital_per_stock each | risk_pct: risk % of equity
+capital_per_stock: 5000      # qty = floor(5000 / price)
+risk_per_trade_pct: 2.0      # only for sizing_mode: risk_pct
+max_position_pct: 10.0       # only for sizing_mode: risk_pct — cap one stock at 10% of equity
+max_open_positions: 20       # portfolio size
+cost_per_side_pct: 0.1       # brokerage + STT + slippage on each buy and sell (0 = ignore)
+
+# ── Entry ────────────────────────────────────────────────────────────────────
+timeframe: weekly            # weekly (scan Friday ~3 PM, buy at the close) | daily (buy next open)
+lookback_bars: 52            # 52 weekly bars = 52-week high (use 252 with daily)
+signal_price: high           # high: the bar's High crosses the prior range | close: closes above it
+near_high_tolerance_pct: 0.0 # 0 = must make a new high; 1 = within 1% also counts
+
+# ── Exit ─────────────────────────────────────────────────────────────────────
+stop_loss_pct: 30.0          # initial stop = entry − 30%
+trail_bars: 10               # trailing stop = lowest Low of the last 10 bars (0 = off), raised each bar
+target_pct: 60.0             # target = entry + 60%
+target_action: exit          # exit: sell at target (GTT OCO) | hold: keep holding, trailing stop only
+same_bar_rule: stop_first    # stop and target touched the same day: stop_first (safer) | target_first
+time_stop_days: 0            # exit after N calendar days (0 = off)
+
+# ── Backtest window ──────────────────────────────────────────────────────────
+backtest_start: "2018-01-01"
+backtest_end: ""             # empty = today
+
+# ── Market data ──────────────────────────────────────────────────────────────
+data_source: auto            # auto (Upstox if logged in, else Yahoo) | upstox | yfinance | dummy
+allow_dummy_fallback: false  # true = fall back to fake prices (testing only)
+use_live_ltp: true           # price today's buy list with live Upstox LTP
+symbols: []                  # [] = whole NIFTY 100, or e.g. [TCS, INFY, RELIANCE]
+
+# ── Orders (Upstox) — guardrails ─────────────────────────────────────────────
+# Orders are NEVER placed automatically. Each one needs a confirmation popup in the UI.
+# These keys can only be changed here (the UI / API can't override them).
+trading_mode: paper          # paper: simulated fills, logged to the sheet | live: real Upstox orders
+max_order_value: 6000        # hard cap for a single buy (₹)
+max_orders_per_day: 10
+price_tolerance_pct: 2.0     # block if the live price moved more than this from the plan
+duplicate_window_min: 10     # block a repeat order for the same stock within N minutes
+
+# ── Storage: Google Sheet as the database ───────────────────────────────────
+# Every run is saved here and the UI reads the latest run back from it.
+# Credentials: service-account JSON key, path set by GOOGLE_CREDENTIALS_FILE in .env.
+google_sheet_id: 1wnLOZOECcV9eh3FT8MskOKy5A3LSExpKnVmNUTU9ePs
+save_to_sheet: true          # false = keep results in memory only
+
+# ── Local cache (gitignored, safe to delete) ─────────────────────────────────
+cache_dir: cache             # downloaded daily prices (parquet), refreshed once a day

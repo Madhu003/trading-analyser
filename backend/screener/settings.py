@@ -1,5 +1,5 @@
 """
-Settings: config.json  <-  .env / environment  <-  per-run overrides (CLI / API).
+Settings: config.yaml  <-  .env / environment  <-  per-run overrides (CLI / API).
 
 Every strategy knob is a field here, so the CLI, the API and the UI all share
 one definition. Percentages are written as percent numbers (30 = 30%).
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-CONFIG_FILE = BACKEND_DIR / "config.json"
+CONFIG_FILE = BACKEND_DIR / "config.yaml"
 TOKEN_FILE = BACKEND_DIR / ".upstox_token.json"
 
 try:  # optional: python-dotenv
@@ -58,13 +58,19 @@ class Settings:
     use_live_ltp: bool = True            # price today's signals with Upstox LTP
     symbols: list[str] = field(default_factory=list)  # [] = full NIFTY 100
 
-    # --- google sheets ---
-    google_sheet_write: bool = False
+    # --- order guardrails (orders are only ever placed after a confirmation popup) ---
+    trading_mode: str = "paper"          # paper: simulated, logged to the sheet | live: real Upstox orders
+    max_order_value: float = 6000        # hard cap on one buy (₹)
+    max_orders_per_day: int = 10
+    price_tolerance_pct: float = 2.0     # live price may differ from the plan by at most this
+    duplicate_window_min: int = 10       # block a repeat order for the same stock within N minutes
+
+    # --- storage: Google Sheet is the database ---
     google_sheet_id: str = ""
+    save_to_sheet: bool = True
 
     # --- paths ---
     cache_dir: str = "cache"
-    results_dir: str = "output"
 
     # --- secrets (from env, never serialised to the UI) ---
     upstox_api_key: str = ""
@@ -74,6 +80,9 @@ class Settings:
     google_credentials_file: str = "google_credentials.json"
 
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
+    # only changeable by editing config.yaml — never from the UI / API / CLI overrides
+    CONFIG_ONLY = ("trading_mode", "max_order_value", "max_orders_per_day", "price_tolerance_pct",
+                   "duplicate_window_min")
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -83,11 +92,6 @@ class Settings:
     @property
     def cache_path(self) -> Path:
         p = Path(self.cache_dir)
-        return p if p.is_absolute() else BACKEND_DIR / p
-
-    @property
-    def results_path(self) -> Path:
-        p = Path(self.results_dir)
         return p if p.is_absolute() else BACKEND_DIR / p
 
     @property
@@ -131,6 +135,8 @@ class Settings:
             errs.append("sizing_mode must be fixed_amount or risk_pct")
         if self.sizing_mode == "fixed_amount" and not 0 < self.capital_per_stock <= self.capital:
             errs.append("capital_per_stock must be > 0 and <= capital")
+        if self.trading_mode not in ("paper", "live"):
+            errs.append("trading_mode must be paper or live")
         if self.target_action not in ("hold", "exit"):
             errs.append("target_action must be exit or hold")
         if self.same_bar_rule not in ("stop_first", "target_first"):
@@ -167,7 +173,9 @@ def load_settings(overrides: dict[str, Any] | None = None, config_file: Path = C
     values: dict[str, Any] = {}
 
     if config_file.exists():
-        raw = json.loads(config_file.read_text())
+        import yaml
+
+        raw = yaml.safe_load(config_file.read_text()) or {}
         for k, v in raw.items():
             key = k.lower()
             if key in names:
@@ -188,12 +196,11 @@ def load_settings(overrides: dict[str, Any] | None = None, config_file: Path = C
         values["upstox_access_token"] = _read_saved_token()
 
     for k, v in (overrides or {}).items():
-        if k in names and k not in Settings.SECRET_FIELDS and v is not None:
+        if k in names and k not in Settings.SECRET_FIELDS and k not in Settings.CONFIG_ONLY and v is not None:
             values[k] = v
 
     s = Settings(**values)
     s.symbols = [x.strip().upper().removesuffix(".NS") for x in s.symbols if str(x).strip()]
     s.validate()
     s.cache_path.mkdir(parents=True, exist_ok=True)
-    s.results_path.mkdir(parents=True, exist_ok=True)
     return s

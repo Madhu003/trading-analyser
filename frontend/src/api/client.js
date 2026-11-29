@@ -8,11 +8,17 @@ async function request(path, options = {}) {
   return body
 }
 
+const post = (path, data) => request(path, { method: 'POST', body: JSON.stringify(data) })
+
 export const api = {
   settings: () => request('/settings'),
   latest: () => request('/results/latest'),
-  run: (overrides, pushSheets) =>
-    request('/run', { method: 'POST', body: JSON.stringify({ overrides, push_sheets: pushSheets }) }),
+  run: (overrides) => post('/run', { overrides }),
   upstoxStatus: () => request('/upstox/status'),
+  storageStatus: () => request('/storage/status'),
+  orders: () => request('/orders'),
+  positions: () => request('/positions'),
+  previewOrder: (order) => post('/orders/preview', order),
+  placeOrder: (confirmToken) => post('/orders/place', { confirm_token: confirmToken }),
   upstoxLoginUrl: '/api/upstox/login',
 }

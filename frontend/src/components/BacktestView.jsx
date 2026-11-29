@@ -3,13 +3,14 @@ import { useState } from 'react'
 import EquityChart from '../charts/EquityChart'
 import StockChart from '../charts/StockChart'
 import { inr, num, pct, tone } from '../format'
+import Info from './Info'
 
 const ICON = { pass: '✅', warn: '⚠️', fail: '❌' }
 
-function Kpi({ label, value, sub, cls }) {
+function Kpi({ label, value, sub, cls, term }) {
   return (
     <div className="kpi">
-      <div className="kpi-label">{label}</div>
+      <div className="kpi-label">{label}{term && <Info term={term} />}</div>
       <div className={`kpi-value ${cls || ''}`}>{value}</div>
       {sub && <div className="kpi-sub">{sub}</div>}
     </div>
@@ -29,7 +30,7 @@ export default function BacktestView({ result }) {
         <div className="verdict-head">
           <div className="score">{t.score}<span>/100</span></div>
           <div>
-            <h2>Should you trust it? {t.verdict}</h2>
+            <h2>Should you trust it? {t.verdict} <Info term="trust_score" /></h2>
             <p className="muted">
               {m.start} → {m.end} ({m.years} yrs) · {m.closed_trades} closed trades · data: {result.data_source}
             </p>
@@ -48,21 +49,21 @@ export default function BacktestView({ result }) {
       </section>
 
       <section className="kpis">
-        <Kpi label="Final equity" value={inr(m.final_equity)} sub={`from ${inr(m.initial_capital)}`} />
-        <Kpi label="CAGR" value={pct(m.cagr_pct)} cls={m.cagr_pct >= m.benchmark_cagr_pct ? 'pos' : 'neg'} sub={`buy & hold ${pct(m.benchmark_cagr_pct)}`} />
-        <Kpi label="Max drawdown" value={pct(m.max_drawdown_pct)} cls="neg" sub={`buy & hold ${pct(m.benchmark_max_drawdown_pct)}`} />
-        <Kpi label="Win rate" value={`${num(m.win_rate_pct)}%`} sub={`break-even ${m.breakeven_win_rate_pct}%`} cls={m.win_rate_pct > m.breakeven_win_rate_pct ? 'pos' : 'neg'} />
-        <Kpi label="Profit factor" value={num(m.profit_factor)} sub="₹ won per ₹ lost" />
-        <Kpi label="Sharpe" value={num(m.sharpe)} />
-        <Kpi label="Avg win / loss" value={`${inr(m.avg_win)} / ${inr(m.avg_loss)}`} />
-        <Kpi label="Avg hold" value={`${m.avg_hold_days} days`} sub={`${m.avg_invested_pct}% capital invested on avg`} />
-        <Kpi label="Realized P&L" value={inr(m.realized_pnl)} cls={tone(m.realized_pnl)} />
-        <Kpi label="Unrealized P&L" value={inr(m.unrealized_pnl)} cls={tone(m.unrealized_pnl)} sub={`${m.open_positions} open positions`} />
+        <Kpi term="portfolio_value" label="Final equity" value={inr(m.final_equity)} sub={`from ${inr(m.initial_capital)}`} />
+        <Kpi term="cagr" label="CAGR" value={pct(m.cagr_pct)} cls={m.cagr_pct >= m.benchmark_cagr_pct ? 'pos' : 'neg'} sub={`buy & hold ${pct(m.benchmark_cagr_pct)}`} />
+        <Kpi term="drawdown" label="Max drawdown" value={pct(m.max_drawdown_pct)} cls="neg" sub={`buy & hold ${pct(m.benchmark_max_drawdown_pct)}`} />
+        <Kpi term="win_rate" label="Win rate" value={`${num(m.win_rate_pct)}%`} sub={`break-even ${m.breakeven_win_rate_pct}%`} cls={m.win_rate_pct > m.breakeven_win_rate_pct ? 'pos' : 'neg'} />
+        <Kpi term="profit_factor" label="Profit factor" value={num(m.profit_factor)} sub="₹ won per ₹ lost" />
+        <Kpi term="sharpe" label="Sharpe" value={num(m.sharpe)} />
+        <Kpi term="payoff" label="Avg win / loss" value={`${inr(m.avg_win)} / ${inr(m.avg_loss)}`} />
+        <Kpi term="bars_held" label="Avg hold" value={`${m.avg_hold_days} days`} sub={`${m.avg_invested_pct}% capital invested on avg`} />
+        <Kpi term="net_pnl" label="Realized P&L" value={inr(m.realized_pnl)} cls={tone(m.realized_pnl)} />
+        <Kpi term="market_value" label="Unrealized P&L" value={inr(m.unrealized_pnl)} cls={tone(m.unrealized_pnl)} sub={`${m.open_positions} open positions`} />
         <Kpi label="Signals" value={m.signals_total} sub={`${m.skipped_no_slot} skipped (slots full)`} />
       </section>
 
       <section className="panel">
-        <h2>Equity curve</h2>
+        <h2>Equity curve <Info term="buy_hold" /></h2>
         <EquityChart curve={bt.equity_curve} />
       </section>
 

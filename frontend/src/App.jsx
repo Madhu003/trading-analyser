@@ -1,123 +1,159 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  LuChartCandlestick, LuCircleHelp, LuExternalLink, LuFileChartColumn, LuLayoutDashboard, LuLogIn, LuMenu,
+  LuPlay, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuWallet, LuX,
+} from 'react-icons/lu'
 import { api } from './api/client'
-import SettingsPanel from './components/SettingsPanel'
+import Info from './components/Info'
 import SignalsTable from './components/SignalsTable'
 import BacktestView from './components/BacktestView'
 import ReportView from './components/ReportView'
 import PortfolioView from './components/PortfolioView'
+import DashboardPage from './pages/DashboardPage'
+import OrdersPage from './pages/OrdersPage'
+import SettingsPage from './pages/SettingsPage'
+import HelpPage from './pages/HelpPage'
 
-const TABS = [
-  { id: 'signals', label: 'Buy candidates' },
-  { id: 'portfolio', label: 'Portfolio & trades' },
-  { id: 'report', label: 'Backtest report' },
-  { id: 'backtest', label: 'Should I trust it?' },
+const PAGES = [
+  { id: 'dashboard', label: 'Dashboard', icon: LuLayoutDashboard },
+  { id: 'scanner', label: 'Buy candidates', icon: LuRadar, needsResult: true },
+  { id: 'orders', label: 'Orders & positions', icon: LuShoppingCart },
+  { id: 'portfolio', label: 'Backtest trades', icon: LuWallet, needsResult: true },
+  { id: 'report', label: 'Backtest report', icon: LuFileChartColumn, needsResult: true },
+  { id: 'trust', label: 'Should I trust it?', icon: LuShieldCheck, needsResult: true },
+  { id: 'settings', label: 'Settings', icon: LuSettings },
+  { id: 'help', label: 'Glossary', icon: LuCircleHelp },
 ]
 
+const RUN_KEYS = ['capital', 'sizing_mode', 'capital_per_stock', 'target_action', 'trail_bars', 'timeframe',
+  'signal_price', 'lookback_bars', 'risk_per_trade_pct', 'stop_loss_pct', 'target_pct', 'max_position_pct',
+  'max_open_positions', 'near_high_tolerance_pct', 'cost_per_side_pct', 'time_stop_days',
+  'backtest_start', 'backtest_end', 'data_source', 'same_bar_rule', 'symbols']
+
+const pageFromHash = () => {
+  const id = window.location.hash.replace(/^#\/?/, '')
+  return PAGES.some((p) => p.id === id) ? id : 'dashboard'
+}
+
 export default function App() {
+  const [page, setPage] = useState(pageFromHash)
+  const [navOpen, setNavOpen] = useState(false)
   const [settings, setSettings] = useState(null)
   const [result, setResult] = useState(null)
   const [upstox, setUpstox] = useState(null)
-  const [tab, setTabState] = useState(() => {
-    const h = window.location.hash.slice(1)
-    return TABS.some((t) => t.id === h) ? h : 'signals'
-  })
-  const setTab = (id) => {
-    setTabState(id)
-    window.history.replaceState(null, '', `#${id}`)
-  }
+  const [storage, setStorage] = useState(null)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
-  const [pushSheets, setPushSheets] = useState(false)
-  const [showSettings, setShowSettings] = useState(true)
 
   useEffect(() => {
-    api.settings().then((s) => {
-      setSettings(s)
-      setPushSheets(!!s.google_sheet_write)
-    }).catch((e) => setError(`Backend not reachable: ${e.message}. Start it with: uvicorn api:app --reload --port 8000`))
-    api.latest().then(setResult).catch(() => {})
-    api.upstoxStatus().then(setUpstox).catch(() => {})
+    const onHash = () => { setPage(pageFromHash()); setNavOpen(false) }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  const run = async () => {
+  useEffect(() => {
+    api.settings().then(setSettings)
+      .catch((e) => setError(`Backend not reachable: ${e.message}. Start it with ./dev.sh`))
+    api.latest().then(setResult).catch(() => {})
+    api.upstoxStatus().then(setUpstox).catch(() => {})
+    api.storageStatus().then(setStorage).catch(() => {})
+  }, [])
+
+  const run = useCallback(async () => {
+    if (!settings) return
     setRunning(true)
     setError('')
     try {
-      const keys = ['capital', 'sizing_mode', 'capital_per_stock', 'target_action', 'trail_bars', 'timeframe',
-        'signal_price', 'lookback_bars', 'risk_per_trade_pct', 'stop_loss_pct', 'target_pct', 'max_position_pct',
-        'max_open_positions', 'near_high_tolerance_pct', 'cost_per_side_pct', 'time_stop_days',
-        'backtest_start', 'backtest_end', 'data_source', 'same_bar_rule', 'symbols']
-      const overrides = Object.fromEntries(keys.map((k) => [k, settings[k]]).filter(([, v]) => v !== ''))
-      setResult(await api.run(overrides, pushSheets))
+      const overrides = Object.fromEntries(RUN_KEYS.map((k) => [k, settings[k]]).filter(([, v]) => v !== ''))
+      setResult(await api.run(overrides))
     } catch (e) {
       setError(e.message)
     } finally {
       setRunning(false)
     }
-  }
+  }, [settings])
+
+  const current = PAGES.find((p) => p.id === page)
+  const needsRun = current.needsResult && !result
 
   return (
-    <div className="app">
-      <header className="top">
-        <div>
-          <h1>NIFTY 100 · 52-Week High Breakouts</h1>
-          <p className="muted">Screen today’s breakouts, size the trade, and check the backtest before you believe it.</p>
-        </div>
-        <div className="status">
-          {upstox?.connected ? (
-            <span className="badge pos">Upstox: {upstox.user_name}</span>
-          ) : (
-            <a className="btn" href={api.upstoxLoginUrl} title={upstox?.configured ? '' : 'Set UPSTOX_API_KEY / SECRET in backend/.env first'}>
-              Connect Upstox
-            </a>
-          )}
-          <button className="btn" onClick={() => setShowSettings((v) => !v)}>
-            {showSettings ? 'Hide settings' : 'Settings'}
-          </button>
-        </div>
-      </header>
-
-      {error && <div className="alert neg">{error}</div>}
-      {upstox?.error && <div className="alert warn">{upstox.error}</div>}
-
-      {showSettings && (
-        <SettingsPanel values={settings} onChange={setSettings} onRun={run} running={running}
-          pushSheets={pushSheets} setPushSheets={setPushSheets} />
-      )}
-
-      {running && <div className="alert">Running… the first run downloads ~9 years of prices for 100 stocks (about 30s). Later runs use the cache.</div>}
-
-      {result ? (
-        <>
-          {result.data_source === 'dummy' && (
-            <div className="alert neg">These results use FAKE data. Don’t make decisions from them.</div>
-          )}
-          <div className="meta muted">
-            Last run {result.run_at.replace('T', ' ')} · prices from {result.data_source}
-            {result.sheet_url && <> · <a href={result.sheet_url} target="_blank" rel="noreferrer">Open Google Sheet</a></>}
-            {result.sheet_error && <span className="neg"> · Sheets failed: {result.sheet_error}</span>}
+    <div className="shell">
+      <aside className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Main menu">
+        <div className="brand">
+          <LuChartCandlestick aria-hidden />
+          <div>
+            <strong>52W Breakouts</strong>
+            <span className="muted small">NIFTY 100 · LearnApp system</span>
           </div>
-          <nav className="tabs">
-            {TABS.map((t) => (
-              <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
-                {t.label}
-                {t.id === 'signals' && ` (${result.signals.length})`}
-                {t.id === 'portfolio' && result.backtest.ledger && ` (${result.backtest.ledger.length})`}
-              </button>
-            ))}
-          </nav>
-          {tab === 'signals' && <SignalsTable result={result} />}
-          {tab === 'backtest' && <BacktestView result={result} />}
-          {tab === 'report' && (result.backtest.report
-            ? <ReportView result={result} />
-            : <div className="panel muted">These results are from an older version. Press Run to refresh.</div>)}
-          {tab === 'portfolio' && (result.backtest.portfolio
-            ? <PortfolioView result={result} />
-            : <div className="panel muted">These results are from an older version. Press Run to refresh.</div>)}
-        </>
-      ) : (
-        !running && <div className="panel muted">No results yet. Press “Run screen + backtest”.</div>
-      )}
+          <button className="icon-btn nav-close" onClick={() => setNavOpen(false)} aria-label="Close menu"><LuX /></button>
+        </div>
+        <nav>
+          {PAGES.map(({ id, label, icon: Icon }) => (
+            <a key={id} href={`#/${id}`} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined}>
+              <Icon aria-hidden /> <span>{label}</span>
+              {id === 'scanner' && result && <span className="count">{result.signals.length}</span>}
+            </a>
+          ))}
+        </nav>
+        <div className="side-foot small">
+          <div className={`mode ${settings?.trading_mode === 'live' ? 'live' : ''}`}>
+            {settings?.trading_mode === 'live' ? 'LIVE trading' : 'Paper trading'} <Info term={settings?.trading_mode === 'live' ? 'live' : 'paper'} />
+          </div>
+        </div>
+      </aside>
+      {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} aria-hidden />}
+
+      <div className="main">
+        <header className="topbar">
+          <button className="icon-btn nav-open" onClick={() => setNavOpen(true)} aria-label="Open menu"><LuMenu /></button>
+          <h1>{current.label}</h1>
+          <div className="status">
+            {storage && (storage.connected
+              ? <a className="chip pos" href={storage.sheet_url} target="_blank" rel="noreferrer">Sheet <LuExternalLink aria-hidden /></a>
+              : <a className="chip warn" href="#/settings" title={storage.error}>Sheet not connected</a>)}
+            {upstox?.connected
+              ? <span className="chip pos">Upstox: {upstox.user_name}</span>
+              : <a className="chip" href={api.upstoxLoginUrl}><LuLogIn aria-hidden /> Connect Upstox</a>}
+            <button className="primary" onClick={run} disabled={running || !settings}>
+              <LuPlay aria-hidden /> {running ? 'Running…' : 'Run scan + backtest'}
+            </button>
+          </div>
+        </header>
+
+        <div className="content">
+          {error && <div className="alert neg">{error}</div>}
+          {upstox?.error && <div className="alert warn">{upstox.error}</div>}
+          {running && <div className="alert">Running… the first run downloads ~9 years of prices for 100 stocks (about 30 s).</div>}
+          {result && (
+            <div className="meta muted small">
+              Last run {String(result.run_at).replace('T', ' ')} · prices from {result.data_source}
+              {result.sheet_url && <> · <a href={result.sheet_url} target="_blank" rel="noreferrer">saved to Google Sheet</a></>}
+              {result.storage_error && <span className="warn"> · not saved: {result.storage_error}</span>}
+            </div>
+          )}
+          {result?.data_source === 'dummy' && <div className="alert neg">These results use FAKE data. Don’t make decisions from them.</div>}
+
+          {needsRun ? (
+            <section className="panel empty-state">
+              <p className="muted">No results yet.</p>
+              <button className="primary" onClick={run} disabled={running}><LuPlay aria-hidden /> Run scan + backtest</button>
+            </section>
+          ) : (
+            <>
+              {page === 'dashboard' && <DashboardPage result={result} onRun={run} running={running} />}
+              {page === 'scanner' && <SignalsTable result={result} />}
+              {page === 'orders' && <OrdersPage />}
+              {page === 'portfolio' && <PortfolioView result={result} />}
+              {page === 'report' && <ReportView result={result} />}
+              {page === 'trust' && <BacktestView result={result} />}
+              {page === 'settings' && (
+                <SettingsPage settings={settings} setSettings={setSettings} onRun={run} running={running} upstox={upstox} />
+              )}
+              {page === 'help' && <HelpPage />}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

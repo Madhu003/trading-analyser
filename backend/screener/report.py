@@ -23,12 +23,14 @@ def ledger_headers(settings: dict) -> dict:
         "initial_sl": f"Initial SL ({settings['stop_loss_pct']:g}%)", "tsl": "TSL", "stop_loss": "StopLoss",
         "target": f"Target ({settings['target_pct']:g}%)", "exit_price": "Exit Price", "qty": "Quantity",
         "invested": "Invested Value", "charges": "Charges", "pnl": "PNL", "ret_pct": "%Ret", "remarks": "Remarks",
+        "bars_held": "Bars held", "status": "Status",
     }
 
 
 def sheet_ledger(ledger: pd.DataFrame, settings: dict) -> pd.DataFrame:
     h = ledger_headers(settings)
-    out = ledger[list(h)].rename(columns=h).copy()
+    keys = [k for k in h if k not in ("bars_held", "status")]
+    out = ledger[keys].rename(columns=h).copy()
     out["%Ret"] = out["%Ret"].map(lambda v: f"{v:.2f}%")
     return out
 
@@ -86,9 +88,9 @@ def print_settings(s: Settings):
 
 def print_result(r: dict):
     sig = r["signals"]
-    banner(f"BUY CANDIDATES — new 52-week high this {'week' if r['settings']['timeframe'] == 'weekly' else 'day'}  ({len(sig)} stocks, data: {r['data_source']})")
+    banner(f"BUY CANDIDATES — hit a new 52-week high on {r['market_date']}  ({len(sig)} stocks, data: {r['data_source']})")
     if not sig.empty:
-        cols = ["symbol", "price", "prior_52w_high", "pct_vs_52w_high", "fresh_breakout",
+        cols = ["symbol", "price", "day_high", "prior_52w_high", "hits_last_5_days",
                 "qty", "investment", "initial_sl", "tsl", "stop_loss", "target", "max_loss", "potential_gain"]
         table(sig[cols], 100)
     else:
@@ -191,25 +193,3 @@ def to_jsonable(r: dict) -> dict:
             return [conv(x) for x in v]
         return v
     return conv(r)
-
-
-def save(r: dict, s: Settings) -> dict:
-    out = s.results_path
-    files = {}
-    bt = r["backtest"]
-    sheet_ledger(bt["ledger"], r["settings"]).to_csv(out / "portfolio_ledger.csv", index=False)
-    pd.DataFrame(portfolio_rows(bt["portfolio"]), columns=["Metric", "Value"]).to_csv(out / "portfolio_summary.csv", index=False)
-    files["ledger"] = str(out / "portfolio_ledger.csv")
-    for name, df in [("buy_signals", r["signals"]), ("trades", bt["trades"]), ("open_positions", bt["open_positions"]),
-                     ("equity_curve", bt["equity_curve"]), ("yearly", bt["yearly"]), ("per_symbol", bt["per_symbol"]),
-                     ("monthly_returns", bt["monthly"])]:
-        p = out / f"{name}.csv"
-        df.to_csv(p, index=False)
-        files[name] = str(p)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    payload = json.dumps(to_jsonable(r), indent=1, default=str)
-    (out / "latest.json").write_text(payload)
-    (out / "history").mkdir(exist_ok=True)
-    (out / "history" / f"run_{stamp}.json").write_text(payload)
-    files["json"] = str(out / "latest.json")
-    return files

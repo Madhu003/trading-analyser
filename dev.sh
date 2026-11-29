@@ -15,6 +15,12 @@ if [ ! -d "$FRONT/node_modules" ]; then
   echo "▶ Installing frontend deps…"
   (cd "$FRONT" && npm install)
 fi
+for port in 8000 5173; do
+  if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "✖ Port $port is already in use — is the app already running? (open http://localhost:5173)"
+    exit 1
+  fi
+done
 [ -f "$BACK/.env" ] || echo "ℹ No backend/.env — copy backend/.env.example to use Upstox / Google Sheets."
 
 # Stop only what this script started (uvicorn + reload worker, npm + vite, sed),
