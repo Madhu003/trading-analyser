@@ -1,20 +1,20 @@
-import DataTable from './DataTable'
 import { useState } from 'react'
+import { LuBan, LuCircleCheck, LuTriangleAlert } from 'react-icons/lu'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Progress } from '@/components/ui/progress'
 import EquityChart from '../charts/EquityChart'
 import StockChart from '../charts/StockChart'
-import { inr, num, pct, tone } from '../format'
+import DataTable from './DataTable'
 import Info from './Info'
+import Section from './Section'
+import Stat from './Stat'
+import { RemarkBadge } from './badges'
+import { inr, num, pct, tone } from '../format'
 
-const ICON = { pass: '✅', warn: '⚠️', fail: '❌' }
-
-function Kpi({ label, value, sub, cls, term }) {
-  return (
-    <div className="kpi">
-      <div className="kpi-label">{label}{term && <Info term={term} />}</div>
-      <div className={`kpi-value ${cls || ''}`}>{value}</div>
-      {sub && <div className="kpi-sub">{sub}</div>}
-    </div>
-  )
+const CHECK = {
+  pass: { icon: LuCircleCheck, cls: 'text-success' },
+  warn: { icon: LuTriangleAlert, cls: 'text-warning' },
+  fail: { icon: LuBan, cls: 'text-destructive' },
 }
 
 export default function BacktestView({ result }) {
@@ -22,98 +22,77 @@ export default function BacktestView({ result }) {
   const m = bt.summary
   const t = bt.trust
   const [stock, setStock] = useState(null)
-  const verdictCls = t.score >= 75 && !t.checks.some((c) => c.status === 'fail') ? 'pos' : t.score >= 50 ? 'warn' : 'neg'
+  const good = t.score >= 75 && !t.checks.some((c) => c.status === 'fail')
 
   return (
-    <>
-      <section className={`panel verdict ${verdictCls}`}>
-        <div className="verdict-head">
-          <div className="score">{t.score}<span>/100</span></div>
-          <div>
-            <h2>Should you trust it? {t.verdict} <Info term="trust_score" /></h2>
-            <p className="muted">
-              {m.start} → {m.end} ({m.years} yrs) · {m.closed_trades} closed trades · data: {result.data_source}
-            </p>
-          </div>
+    <div className="space-y-4">
+      <Section title={`Should you trust it? ${t.verdict}`} term="trust_score"
+        description={`${m.start} → ${m.end} (${m.years} yrs) · ${m.closed_trades} closed trades · data: ${result.data_source}`}>
+        <div className="mb-4 flex items-center gap-4">
+          <div className="text-4xl font-bold tabular-nums">{t.score}<span className="text-base text-muted-foreground">/100</span></div>
+          <Progress value={t.score} className={`h-2 flex-1 ${good ? '[&>div]:bg-success' : t.score >= 50 ? '[&>div]:bg-warning' : '[&>div]:bg-destructive'}`} />
         </div>
-        <ul className="checks">
-          {t.checks.map((c) => (
-            <li key={c.check}>
-              <span>{ICON[c.status]}</span> <strong>{c.check}</strong> — {c.detail}
-            </li>
-          ))}
+        <ul className="space-y-2 text-sm">
+          {t.checks.map((c) => {
+            const { icon: Icon, cls } = CHECK[c.status]
+            return (
+              <li key={c.check} className="flex items-start gap-2">
+                <Icon className={`mt-0.5 size-4 shrink-0 ${cls}`} aria-label={c.status} />
+                <span><span className="font-medium">{c.check}</span> <span className="text-muted-foreground">— {c.detail}</span></span>
+              </li>
+            )
+          })}
         </ul>
-        <ul className="caveats">
-          {t.caveats.map((c) => <li key={c}>{c}</li>)}
-        </ul>
-      </section>
+        <Alert className="mt-4">
+          <AlertTitle>Caveats</AlertTitle>
+          <AlertDescription><ul className="ml-4 list-disc space-y-1">{t.caveats.map((c) => <li key={c}>{c}</li>)}</ul></AlertDescription>
+        </Alert>
+      </Section>
 
-      <section className="kpis">
-        <Kpi term="portfolio_value" label="Final equity" value={inr(m.final_equity)} sub={`from ${inr(m.initial_capital)}`} />
-        <Kpi term="cagr" label="CAGR" value={pct(m.cagr_pct)} cls={m.cagr_pct >= m.benchmark_cagr_pct ? 'pos' : 'neg'} sub={`buy & hold ${pct(m.benchmark_cagr_pct)}`} />
-        <Kpi term="drawdown" label="Max drawdown" value={pct(m.max_drawdown_pct)} cls="neg" sub={`buy & hold ${pct(m.benchmark_max_drawdown_pct)}`} />
-        <Kpi term="win_rate" label="Win rate" value={`${num(m.win_rate_pct)}%`} sub={`break-even ${m.breakeven_win_rate_pct}%`} cls={m.win_rate_pct > m.breakeven_win_rate_pct ? 'pos' : 'neg'} />
-        <Kpi term="profit_factor" label="Profit factor" value={num(m.profit_factor)} sub="₹ won per ₹ lost" />
-        <Kpi term="sharpe" label="Sharpe" value={num(m.sharpe)} />
-        <Kpi term="payoff" label="Avg win / loss" value={`${inr(m.avg_win)} / ${inr(m.avg_loss)}`} />
-        <Kpi term="bars_held" label="Avg hold" value={`${m.avg_hold_days} days`} sub={`${m.avg_invested_pct}% capital invested on avg`} />
-        <Kpi term="net_pnl" label="Realized P&L" value={inr(m.realized_pnl)} cls={tone(m.realized_pnl)} />
-        <Kpi term="market_value" label="Unrealized P&L" value={inr(m.unrealized_pnl)} cls={tone(m.unrealized_pnl)} sub={`${m.open_positions} open positions`} />
-        <Kpi label="Signals" value={m.signals_total} sub={`${m.skipped_no_slot} skipped (slots full)`} />
-      </section>
-
-      <section className="panel">
-        <h2>Equity curve <Info term="buy_hold" /></h2>
-        <EquityChart curve={bt.equity_curve} />
-      </section>
-
-      <div className="two-col">
-        <section className="panel">
-          <h2>Year by year</h2>
-          <DataTable
-            rows={bt.yearly}
-            columns={[
-              { key: 'year', label: 'Year', align: 'left' },
-              { key: 'strategy_pct', label: 'Strategy', render: (r) => <span className={tone(r.strategy_pct)}>{pct(r.strategy_pct)}</span> },
-              { key: 'benchmark_pct', label: 'Buy & hold', render: (r) => <span className={tone(r.benchmark_pct)}>{pct(r.benchmark_pct)}</span> },
-              { key: 'max_drawdown_pct', label: 'Max DD', render: (r) => pct(r.max_drawdown_pct) },
-            ]}
-          />
-        </section>
-        <section className="panel">
-          <h2>How trades ended (incl. open)</h2>
-          <DataTable
-            rows={bt.exit_breakdown}
-            columns={[
-              { key: 'remarks', label: 'Remarks', align: 'left' },
-              { key: 'count', label: 'Trades' },
-              { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{inr(r.total_pnl)}</span> },
-              { key: 'avg_pnl', label: 'Avg P&L', render: (r) => inr(r.avg_pnl) },
-              { key: 'avg_ret_pct', label: 'Avg %', render: (r) => pct(r.avg_ret_pct) },
-              { key: 'avg_days', label: 'Avg days' },
-            ]}
-          />
-        </section>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="CAGR" term="cagr" value={pct(m.cagr_pct)} valueClass={m.cagr_pct >= m.benchmark_cagr_pct ? 'text-success' : 'text-destructive'} note={`Buy & hold ${pct(m.benchmark_cagr_pct)}`} />
+        <Stat label="Max drawdown" term="drawdown" value={pct(m.max_drawdown_pct)} valueClass="text-destructive" note={`Buy & hold ${pct(m.benchmark_max_drawdown_pct)}`} />
+        <Stat label="Win rate" term="win_rate" value={`${num(m.win_rate_pct)}%`} valueClass={m.win_rate_pct > m.breakeven_win_rate_pct ? 'text-success' : 'text-destructive'} note={`Break-even ${m.breakeven_win_rate_pct}%`} />
+        <Stat label="Profit factor" term="profit_factor" value={num(m.profit_factor)} note={`Sharpe ${num(m.sharpe)}`} />
+        <Stat label="Final equity" term="portfolio_value" value={inr(m.final_equity)} note={`From ${inr(m.initial_capital)}`} />
+        <Stat label="Avg win / loss" term="payoff" value={`${inr(m.avg_win)} / ${inr(m.avg_loss)}`} />
+        <Stat label="Avg hold" term="bars_held" value={`${m.avg_hold_days} days`} note={`${m.avg_invested_pct}% of capital invested on average`} />
+        <Stat label="Signals" value={m.signals_total} note={`${m.skipped_no_slot} skipped (slots full) · ${m.skipped_no_cash} no cash`} />
       </div>
 
-      <section className="panel">
-        <h2>By stock <span className="muted small">(click for chart)</span></h2>
-        <DataTable
-          rows={bt.per_symbol}
-          maxRows={15}
-          onRowClick={(r) => setStock(r.symbol)}
-          isSelected={(r) => r.symbol === stock}
-          columns={[
-            { key: 'symbol', label: 'Stock', align: 'left' },
-            { key: 'trades', label: 'Trades' },
+      <Section title="Equity curve" term="buy_hold"><EquityChart curve={bt.equity_curve} /></Section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Section title="Year by year">
+          <DataTable rows={bt.yearly} pageSize={50} columns={[
+            { key: 'year', label: 'Year', align: 'left' },
+            { key: 'strategy_pct', label: 'Strategy', render: (r) => <span className={tone(r.strategy_pct)}>{pct(r.strategy_pct)}</span> },
+            { key: 'benchmark_pct', label: 'Buy & hold', render: (r) => <span className={tone(r.benchmark_pct)}>{pct(r.benchmark_pct)}</span> },
+            { key: 'max_drawdown_pct', label: 'Max DD', render: (r) => pct(r.max_drawdown_pct) },
+          ]} />
+        </Section>
+        <Section title="How trades ended (incl. open)" term="remarks">
+          <DataTable rows={bt.exit_breakdown} columns={[
+            { key: 'remarks', label: 'Remarks', align: 'left', render: (r) => <RemarkBadge remark={r.remarks} /> },
+            { key: 'count', label: 'Trades' },
             { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{inr(r.total_pnl)}</span> },
-            { key: 'win_rate_pct', label: 'Win %', render: (r) => `${r.win_rate_pct}%` },
-            { key: 'best', label: 'Best', render: (r) => inr(r.best) },
-            { key: 'worst', label: 'Worst', render: (r) => inr(r.worst) },
-          ]}
-        />
-      </section>
+            { key: 'avg_ret_pct', label: 'Avg %', render: (r) => pct(r.avg_ret_pct) },
+            { key: 'avg_days', label: 'Avg days' },
+          ]} />
+        </Section>
+      </div>
+
+      <Section title="By stock" description="Click a stock to see its chart with every backtest trade.">
+        <DataTable rows={bt.per_symbol} pageSize={15} onRowClick={(r) => setStock(r.symbol)} isSelected={(r) => r.symbol === stock} columns={[
+          { key: 'symbol', label: 'Stock', align: 'left', render: (r) => <span className="font-medium">{r.symbol}</span> },
+          { key: 'trades', label: 'Trades' },
+          { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{inr(r.total_pnl)}</span> },
+          { key: 'win_rate_pct', label: 'Win %', render: (r) => `${r.win_rate_pct}%` },
+          { key: 'best', label: 'Best', render: (r) => inr(r.best) },
+          { key: 'worst', label: 'Worst', render: (r) => inr(r.worst) },
+        ]} />
+      </Section>
       {stock && <StockChart symbol={stock} defaultTf={result.settings.timeframe} onClose={() => setStock(null)} />}
-    </>
+    </div>
   )
 }

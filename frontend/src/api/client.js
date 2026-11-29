@@ -32,5 +32,6 @@ export const api = {
     sync: () => post('/broker/sync', {}),
     tally: () => request('/broker/tally'),
   },
+  chart: (symbol, tf) => request(`/chart/${encodeURIComponent(symbol)}?tf=${tf}`),
   upstoxLoginUrl: '/api/upstox/login',
 }

@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useTheme } from 'next-themes'
+import { toast } from 'sonner'
 import {
-  LuChartCandlestick, LuCircleHelp, LuDatabase, LuFileChartColumn, LuLayoutDashboard, LuLogIn, LuMenu,
-  LuBriefcase, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuWallet, LuX,
+  LuBriefcase, LuChartCandlestick, LuCircleHelp, LuDatabase, LuFileChartColumn, LuLayoutDashboard, LuLoaderCircle,
+  LuLogIn, LuMoon, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuSun, LuWallet,
 } from 'react-icons/lu'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
+  SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail,
+  SidebarTrigger,
+} from '@/components/ui/sidebar'
 import { api } from './api/client'
-import Info from './components/Info'
+import { useRun, useRunMutation, useSettings, useStorage, useUpstoxStatus } from './api/queries'
 import SignalsTable from './components/SignalsTable'
 import BacktestView from './components/BacktestView'
 import ReportView from './components/ReportView'
@@ -16,18 +27,25 @@ import TallyPage from './pages/TallyPage'
 import SettingsPage from './pages/SettingsPage'
 import HelpPage from './pages/HelpPage'
 
-const PAGES = [
-  { id: 'dashboard', label: 'Dashboard', icon: LuLayoutDashboard },
-  { id: 'scanner', label: 'Buy candidates', icon: LuRadar, needsResult: true },
-  { id: 'orders', label: 'Orders', icon: LuShoppingCart },
-  { id: 'holdings', label: 'Holdings & positions', icon: LuBriefcase },
-  { id: 'tally', label: 'Upstox check', icon: LuPlugZap },
-  { id: 'portfolio', label: 'Backtest trades', icon: LuWallet, needsResult: true },
-  { id: 'report', label: 'Backtest report', icon: LuFileChartColumn, needsResult: true },
-  { id: 'trust', label: 'Should I trust it?', icon: LuShieldCheck, needsResult: true },
-  { id: 'settings', label: 'Settings', icon: LuSettings },
-  { id: 'help', label: 'Glossary', icon: LuCircleHelp },
+const GROUPS = [
+  { label: 'Trade', pages: [
+    { id: 'dashboard', label: 'Dashboard', icon: LuLayoutDashboard },
+    { id: 'scanner', label: 'Buy candidates', icon: LuRadar, needsResult: true },
+    { id: 'orders', label: 'Orders', icon: LuShoppingCart },
+    { id: 'holdings', label: 'Holdings & positions', icon: LuBriefcase },
+  ] },
+  { label: 'Backtest', pages: [
+    { id: 'portfolio', label: 'Backtest trades', icon: LuWallet, needsResult: true },
+    { id: 'report', label: 'Backtest report', icon: LuFileChartColumn, needsResult: true },
+    { id: 'trust', label: 'Should I trust it?', icon: LuShieldCheck, needsResult: true },
+  ] },
+  { label: 'System', pages: [
+    { id: 'tally', label: 'Upstox check', icon: LuPlugZap },
+    { id: 'settings', label: 'Settings', icon: LuSettings },
+    { id: 'help', label: 'Glossary', icon: LuCircleHelp },
+  ] },
 ]
+const PAGES = GROUPS.flatMap((g) => g.pages)
 
 const RUN_KEYS = ['capital', 'sizing_mode', 'capital_per_stock', 'target_action', 'trail_bars', 'timeframe',
   'signal_price', 'lookback_bars', 'risk_per_trade_pct', 'stop_loss_pct', 'target_pct', 'max_position_pct',
@@ -39,108 +57,149 @@ const pageFromHash = () => {
   return PAGES.some((p) => p.id === id) ? id : 'dashboard'
 }
 
+function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme()
+  const dark = resolvedTheme !== 'light'
+  return (
+    <SidebarMenuButton onClick={() => setTheme(dark ? 'light' : 'dark')} tooltip={dark ? 'Light mode' : 'Dark mode'}>
+      {dark ? <LuSun /> : <LuMoon />}<span>{dark ? 'Light mode' : 'Dark mode'}</span>
+    </SidebarMenuButton>
+  )
+}
+
+function AppSidebar({ page, result, storage }) {
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild>
+              <a href="#/dashboard">
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                  <LuChartCandlestick className="size-4" />
+                </div>
+                <div className="grid flex-1 text-left leading-tight">
+                  <span className="truncate font-semibold">52W Breakouts</span>
+                  <span className="truncate text-xs text-muted-foreground">NIFTY 100 · Upstox</span>
+                </div>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        {GROUPS.map((g) => (
+          <SidebarGroup key={g.label}>
+            <SidebarGroupLabel>{g.label}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {g.pages.map(({ id, label, icon: Icon }) => (
+                  <SidebarMenuItem key={id}>
+                    <SidebarMenuButton asChild isActive={page === id} tooltip={label}>
+                      <a href={`#/${id}`}><Icon /><span>{label}</span></a>
+                    </SidebarMenuButton>
+                    {id === 'scanner' && result && <SidebarMenuBadge>{result.signals.length}</SidebarMenuBadge>}
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          {storage && (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip={`${storage.runs} runs · ${storage.size_mb} MB`}>
+                <a href="#/settings"><LuDatabase /><span>{storage.runs} runs · {storage.size_mb} MB</span></a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
+          <SidebarMenuItem><ThemeToggle /></SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
+
 export default function App() {
   const [page, setPage] = useState(pageFromHash)
-  const [navOpen, setNavOpen] = useState(false)
-  const [settings, setSettings] = useState(null)
-  const [result, setResult] = useState(null)
-  const [upstox, setUpstox] = useState(null)
-  const [storage, setStorage] = useState(null)
-  const [running, setRunning] = useState(false)
-  const [error, setError] = useState('')
+  const [runId, setRunId] = useState(null)          // null = latest run
+  const settingsQ = useSettings()
+  const [settings, setSettings] = useState(null)    // editable copy for the next run
+  const runQ = useRun(runId)
+  const result = runQ.data || null
+  const upstox = useUpstoxStatus().data
+  const storage = useStorage().data
+  const runM = useRunMutation()
+  const running = runM.isPending
+  const error = settingsQ.error ? `Backend not reachable: ${settingsQ.error.message}. Start it with ./dev.sh` : runM.error?.message
 
   useEffect(() => {
-    const onHash = () => { setPage(pageFromHash()); setNavOpen(false) }
+    if (settingsQ.data && !settings) setSettings(settingsQ.data)
+  }, [settingsQ.data, settings])
+
+  useEffect(() => {
+    const onHash = () => setPage(pageFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  useEffect(() => {
-    api.settings().then(setSettings)
-      .catch((e) => setError(`Backend not reachable: ${e.message}. Start it with ./dev.sh`))
-    api.latest().then(setResult).catch(() => {})
-    api.upstoxStatus().then(setUpstox).catch(() => {})
-    api.storageStatus().then(setStorage).catch(() => {})
-  }, [])
-
-  const run = useCallback(async () => {
+  const run = useCallback(() => {
     if (!settings) return
-    setRunning(true)
-    setError('')
-    try {
-      const overrides = Object.fromEntries(RUN_KEYS.map((k) => [k, settings[k]]).filter(([, v]) => v !== ''))
-      setResult(await api.run(overrides))
-      api.storageStatus().then(setStorage).catch(() => {})
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setRunning(false)
-    }
-  }, [settings])
+    const id = toast.loading('Running scan + backtest…', { description: 'The first run of the day downloads prices from Upstox (~30 s).' })
+    const overrides = Object.fromEntries(RUN_KEYS.map((k) => [k, settings[k]]).filter(([, v]) => v !== ''))
+    runM.mutate(overrides, {
+      onSuccess: (r) => {
+        setRunId(null)
+        toast.success(`Run #${r.run_id ?? ''} done`, { id, description: `${r.signals.length} buy candidates · ${r.backtest.ledger.length} backtest trades` })
+      },
+      onError: (e) => toast.error('Run failed', { id, description: e.message }),
+    })
+  }, [settings, runM])
 
   const current = PAGES.find((p) => p.id === page)
   const needsRun = current.needsResult && !result
 
   return (
-    <div className="shell">
-      <aside className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Main menu">
-        <div className="brand">
-          <LuChartCandlestick aria-hidden />
-          <div>
-            <strong>52W Breakouts</strong>
-            <span className="muted small">NIFTY 100 · LearnApp system</span>
-          </div>
-          <button className="icon-btn nav-close" onClick={() => setNavOpen(false)} aria-label="Close menu"><LuX /></button>
-        </div>
-        <nav>
-          {PAGES.map(({ id, label, icon: Icon }) => (
-            <a key={id} href={`#/${id}`} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined}>
-              <Icon aria-hidden /> <span>{label}</span>
-              {id === 'scanner' && result && <span className="count">{result.signals.length}</span>}
-            </a>
-          ))}
-        </nav>
-        <div className="side-foot small">
-          <div className="mode live">
-            Real Upstox orders <Info term="live" />
-          </div>
-        </div>
-      </aside>
-      {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} aria-hidden />}
-
-      <div className="main">
-        <header className="topbar">
-          <button className="icon-btn nav-open" onClick={() => setNavOpen(true)} aria-label="Open menu"><LuMenu /></button>
-          <h1>{current.label}</h1>
-          <div className="status">
-            {storage && <a className="chip" href="#/settings" title={storage.path}><LuDatabase aria-hidden /> {storage.runs} runs · {storage.size_mb} MB</a>}
+    <SidebarProvider>
+      <AppSidebar page={page} result={result} storage={storage} />
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
+          <h1 className="truncate text-base font-semibold">{current.label}</h1>
+          <div className="ml-auto flex items-center gap-2">
             {upstox?.connected
-              ? <span className="chip pos">Upstox: {upstox.user_name}</span>
-              : <a className="chip" href={api.upstoxLoginUrl}><LuLogIn aria-hidden /> Connect Upstox</a>}
-            <button className="primary" onClick={run} disabled={running || !settings}>
-              <LuPlay aria-hidden /> {running ? 'Running…' : 'Run scan + backtest'}
-            </button>
+              ? <Badge variant="outline" className="hidden gap-1.5 sm:inline-flex"><span className="size-1.5 rounded-full bg-success" />Upstox · {upstox.user_name}</Badge>
+              : <Button variant="outline" size="sm" asChild><a href={api.upstoxLoginUrl}><LuLogIn /> Connect Upstox</a></Button>}
+            <Button size="sm" onClick={run} disabled={running || !settings}>
+              {running ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />}
+              <span className="hidden sm:inline">{running ? 'Running…' : 'Run scan + backtest'}</span>
+            </Button>
           </div>
         </header>
 
-        <div className="content">
-          {error && <div className="alert neg">{error}</div>}
-          {upstox?.error && <div className="alert warn">{upstox.error}</div>}
-          {running && <div className="alert">Running… the first run downloads ~9 years of prices for 100 stocks (about 30 s).</div>}
+        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 md:p-6">
+          {error && <Alert variant="destructive"><AlertTitle>Something went wrong</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+          {upstox?.error && <Alert><AlertTitle>Upstox</AlertTitle><AlertDescription>{upstox.error}</AlertDescription></Alert>}
           {result && (
-            <div className="meta muted small">
+            <p className="text-xs text-muted-foreground">
               Last run {String(result.run_at).replace('T', ' ')} · prices from {result.data_source}
-              {result.run_id && <> · run #{result.run_id} saved in backend/db</>}
-              {result.storage_error && <span className="warn"> · not saved: {result.storage_error}</span>}
-            </div>
+              {result.run_id && <> · run #{result.run_id} saved</>}
+              {result.storage_error && <span className="text-warning"> · not saved: {result.storage_error}</span>}
+            </p>
           )}
-          {result?.data_source === 'dummy' && <div className="alert neg">These results use FAKE data. Don’t make decisions from them.</div>}
+          {result?.data_source === 'dummy' && (
+            <Alert variant="destructive"><AlertTitle>Test data</AlertTitle><AlertDescription>These results use fake prices. Don’t make decisions from them.</AlertDescription></Alert>
+          )}
 
           {needsRun ? (
-            <section className="panel empty-state">
-              <p className="muted">No results yet.</p>
-              <button className="primary" onClick={run} disabled={running}><LuPlay aria-hidden /> Run scan + backtest</button>
-            </section>
+            <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-8">
+              <p className="text-muted-foreground">No results yet.</p>
+              <Button onClick={run} disabled={running}><LuPlay /> Run scan + backtest</Button>
+            </div>
           ) : (
             <>
               {page === 'dashboard' && <DashboardPage result={result} onRun={run} running={running} />}
@@ -153,13 +212,13 @@ export default function App() {
               {page === 'trust' && <BacktestView result={result} />}
               {page === 'settings' && (
                 <SettingsPage settings={settings} setSettings={setSettings} onRun={run} running={running} upstox={upstox}
-                  currentRunId={result?.run_id} onOpenRun={setResult} />
+                  currentRunId={result?.run_id} onOpenRun={setRunId} />
               )}
               {page === 'help' && <HelpPage />}
             </>
           )}
-        </div>
-      </div>
-    </div>
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
   )
 }

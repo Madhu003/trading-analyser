@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { GLOSSARY } from '../glossary'
 
 const TITLES = {
@@ -26,15 +28,19 @@ export default function HelpPage() {
     .filter(([t, v]) => !q || `${t} ${v}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a[0].localeCompare(b[0]))
   return (
-    <section className="panel">
-      <h2>Glossary</h2>
-      <p className="muted small">Every ⓘ in the app explains one of these terms.</p>
-      <input placeholder="Search terms…" value={q} onChange={(e) => setQ(e.target.value)} className="search" />
-      <dl className="glossary">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">Every ⓘ in the app explains one of these terms.</p>
+        <Input placeholder="Search terms…" value={q} onChange={(e) => setQ(e.target.value)} className="h-8 w-64" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {items.map(([t, v]) => (
-          <div key={t}><dt>{t}</dt><dd>{v}</dd></div>
+          <Card key={t} className="gap-1 py-4">
+            <CardHeader className="px-4"><CardTitle className="text-sm">{t}</CardTitle></CardHeader>
+            <CardContent className="px-4"><CardDescription className="text-xs leading-relaxed">{v}</CardDescription></CardContent>
+          </Card>
         ))}
-      </dl>
-    </section>
+      </div>
+    </div>
   )
 }

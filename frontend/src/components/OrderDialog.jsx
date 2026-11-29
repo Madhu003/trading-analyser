@@ -1,166 +1,165 @@
-import { useEffect, useRef, useState } from 'react'
-import { LuBan, LuCircleCheck, LuTriangleAlert, LuX } from 'react-icons/lu'
-import { api } from '../api/client'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { LuBan, LuCircleCheck, LuLoaderCircle, LuRefreshCw, LuTriangleAlert } from 'react-icons/lu'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
+import { usePlaceOrder, usePreviewOrder } from '../api/queries'
 import Info from './Info'
 import { inr, num } from '../format'
 
+function Field({ label, children, className = '', term }) {
+  return (
+    <div className="rounded-lg border bg-muted/30 px-3 py-2">
+      <div className="flex items-center text-xs text-muted-foreground">{label}{term && <Info term={term} />}</div>
+      <div className={`font-semibold tabular-nums ${className}`}>{children}</div>
+    </div>
+  )
+}
+
 /**
- * Confirmation popup for a BUY (entry + stop-loss + target in one GTT) or a SELL (clear).
- * Nothing is sent to the broker until the user ticks the acknowledgement and presses Confirm;
- * the server additionally requires the one-time token from the preview.
+ * Confirmation for a real Upstox order: BUY (entry + stop-loss + target in one GTT) or SELL (clear).
+ * Nothing is sent until the user ticks the acknowledgement, types the symbol and presses Confirm;
+ * the server also requires the one-time token from the preview.
  */
-export default function OrderDialog({ order, onClose, onDone }) {
+export default function OrderDialog({ order, onClose }) {
   const [qty, setQty] = useState(order.qty ?? '')
-  const [preview, setPreview] = useState(null)
-  const [error, setError] = useState('')
   const [ack, setAck] = useState(false)
   const [typed, setTyped] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState(null)
   const [secondsLeft, setSecondsLeft] = useState(0)
-  const dialogRef = useRef(null)
+  const preview = usePreviewOrder()
+  const place = usePlaceOrder()
 
-  const load = async (q) => {
-    setBusy(true)
-    setError('')
+  const check = (q) => {
     setAck(false)
     setTyped('')
-    try {
-      const p = await api.previewOrder({ ...order, qty: q === '' ? null : Number(q) })
-      setPreview(p)
-      setSecondsLeft(p.expires_in || 0)
-    } catch (e) {
-      setError(e.message)
-      setPreview(null)
-    } finally {
-      setBusy(false)
-    }
+    preview.mutate({ ...order, qty: q === '' ? null : Number(q) }, { onSuccess: (p) => setSecondsLeft(p.expires_in || 0) })
   }
-
-  useEffect(() => { load(qty) }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { dialogRef.current?.showModal?.() }, [])
+  useEffect(() => { check(qty) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!secondsLeft) return undefined
     const t = setTimeout(() => setSecondsLeft((v) => v - 1), 1000)
     return () => clearTimeout(t)
   }, [secondsLeft])
 
-  const live = true // every order is a real Upstox order
-  const canConfirm = preview?.confirm_token && ack && secondsLeft > 0 && !busy && (!live || typed.trim().toUpperCase() === order.symbol)
-
-  const confirm = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      const res = await api.placeOrder(preview.confirm_token)
-      setDone(res)
-      onDone?.(res)
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const p = preview?.plan || {}
+  const pv = preview.data
+  const p = pv?.plan || {}
   const buy = order.action === 'BUY'
+  const done = place.data
+  const canConfirm = pv?.confirm_token && ack && secondsLeft > 0 && !place.isPending && typed.trim().toUpperCase() === order.symbol
+
+  const confirm = () => place.mutate(pv.confirm_token, {
+    onSuccess: (r) => toast.success(`${buy ? 'Buy' : 'Sell'} ${order.symbol} sent to Upstox`, { description: `${r.status}${r.gtt_id ? ` · GTT ${r.gtt_id}` : ''}` }),
+    onError: (e) => toast.error('Order failed', { description: e.message }),
+  })
 
   return (
-    <dialog ref={dialogRef} className="dialog" onCancel={onClose} aria-labelledby="order-title">
-      <div className="dialog-head">
-        <h2 id="order-title">
-          {buy ? 'Buy' : 'Sell'} {order.symbol}
-          <span className="badge neg">REAL ORDER — Upstox</span>
-          <Info term="live" />
-        </h2>
-        <button className="icon-btn" onClick={onClose} aria-label="Close"><LuX /></button>
-      </div>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {buy ? 'Buy' : 'Sell'} {order.symbol}
+            <Badge variant="destructive">Real order · Upstox</Badge><Info term="live" />
+          </DialogTitle>
+          <DialogDescription>{p.name || 'Review every detail — this places a real order in your Upstox demat account.'}</DialogDescription>
+        </DialogHeader>
 
-      {done ? (
-        <div className="dialog-body">
-          <div className={`alert ${done.status === 'FAILED' ? 'neg' : 'pos'}`}>
-            Order sent to Upstox — status <strong>{done.status}</strong>
-            {done.gtt_id && <> · GTT {done.gtt_id}</>}{done.order_id && <> · order {done.order_id}</>}
-            <div className="small muted">{done.message}</div>
-          </div>
-          <div className="dialog-foot"><button className="primary" onClick={onClose}>Done</button></div>
-        </div>
-      ) : (
-        <div className="dialog-body">
-          {p.name && <p className="muted">{p.name}</p>}
-
-          <div className="order-grid">
-            <label>
-              <span>Quantity</span>
-              <div className="row">
-                <input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} />
-                <button onClick={() => load(qty)} disabled={busy}>Re-check</button>
+        {done ? (
+          <Alert>
+            <LuCircleCheck className="text-success" />
+            <AlertTitle>Order sent to Upstox — {done.status}</AlertTitle>
+            <AlertDescription>{done.message}{done.gtt_id && <> · GTT {done.gtt_id}</>}{done.order_id && <> · order {done.order_id}</>}</AlertDescription>
+          </Alert>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="col-span-2 space-y-1 sm:col-span-1">
+                <Label htmlFor="qty" className="text-xs text-muted-foreground">Quantity</Label>
+                <div className="flex gap-1.5">
+                  <Input id="qty" type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} className="h-8" />
+                  <Button variant="outline" size="icon-sm" onClick={() => check(qty)} disabled={preview.isPending} aria-label="Re-check">
+                    <LuRefreshCw className={preview.isPending ? 'animate-spin' : ''} />
+                  </Button>
+                </div>
               </div>
-            </label>
-            <div><span className="muted small">Price (live/last)</span><strong>{inr(p.price)}</strong></div>
-            <div><span className="muted small">Order value</span><strong>{inr(p.value)}</strong></div>
-            {buy && <>
-              <div><span className="muted small">StopLoss <Info term="stop_loss" /></span><strong className="neg">{num(p.stop_loss)}</strong></div>
-              <div><span className="muted small">Target <Info term="target" /></span><strong className="pos">{num(p.target)}</strong></div>
-              <div><span className="muted small">Max loss</span><strong className="neg">{inr(p.max_loss)}</strong></div>
-              <div><span className="muted small">If target hit</span><strong className="pos">{inr(p.potential_gain)}</strong></div>
-            </>}
-            {!buy && p.avg_price != null && <>
-              <div><span className="muted small">Avg buy price</span><strong>{num(p.avg_price)}</strong></div>
-              <div><span className="muted small">Estimated P&amp;L</span><strong className={p.pnl_estimate >= 0 ? 'pos' : 'neg'}>{inr(p.pnl_estimate)}</strong></div>
-            </>}
-          </div>
-
-          {preview?.steps?.length > 0 && (
-            <>
-              <h3>What will happen <Info term={buy ? 'gtt' : 'clear'} /></h3>
-              <ol className="steps">{preview.steps.map((s) => <li key={s}>{s}</li>)}</ol>
-            </>
-          )}
-
-          {preview && (
-            <>
-              <h3>Guardrail checks <Info term="guardrails" /></h3>
-              <ul className="checks">
-                {preview.checks.map((c) => (
-                  <li key={c.check} className={c.ok ? '' : c.blocking ? 'neg' : 'warn'}>
-                    {c.ok ? <LuCircleCheck className="pos" aria-label="passed" /> : c.blocking
-                      ? <LuBan className="neg" aria-label="blocked" /> : <LuTriangleAlert className="warn" aria-label="warning" />} <strong>{c.check}</strong> — {c.detail}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          {error && <div className="alert neg">{error}</div>}
-          {preview?.blocked_by?.length > 0 && (
-            <div className="alert neg">Blocked by: {preview.blocked_by.join(', ')}. Fix these to continue.</div>
-          )}
-
-          {preview?.confirm_token && (
-            <div className="confirm-box">
-              <label className="check">
-                <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-                I have reviewed the quantity, price, stop-loss and target above{live ? ' and understand this places a REAL order with my money' : ''}.
-              </label>
-              {live && (
-                <label>
-                  <span className="small">Type <strong>{order.symbol}</strong> to confirm</span>
-                  <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
-                </label>
-              )}
-              <p className="small muted">This confirmation expires in {secondsLeft}s{secondsLeft <= 0 ? ' — press Re-check' : ''}.</p>
+              <Field label="Price (live)" term="cmp">{inr(p.price)}</Field>
+              <Field label="Order value">{inr(p.value)}</Field>
+              {buy && <>
+                <Field label="StopLoss" term="stop_loss" className="text-destructive">{num(p.stop_loss)}</Field>
+                <Field label="Target" term="target" className="text-success">{num(p.target)}</Field>
+                <Field label="Max loss" term="max_loss" className="text-destructive">{inr(p.max_loss)}</Field>
+                <Field label="If target hit" term="potential_gain" className="text-success">{inr(p.potential_gain)}</Field>
+              </>}
+              {!buy && p.avg_price != null && <>
+                <Field label="Avg buy price">{num(p.avg_price)}</Field>
+                <Field label="Estimated P&L" className={p.pnl_estimate >= 0 ? 'text-success' : 'text-destructive'}>{inr(p.pnl_estimate)}</Field>
+              </>}
             </div>
-          )}
 
-          <div className="dialog-foot">
-            <button onClick={onClose}>Cancel</button>
-            <button className={live ? 'danger' : 'primary'} disabled={!canConfirm} onClick={confirm}>
-              {busy ? 'Working…' : `Confirm ${buy ? 'buy' : 'sell'} on Upstox`}
-            </button>
+            {pv?.steps?.length > 0 && (
+              <div>
+                <h3 className="mb-1 flex items-center text-sm font-medium">What will happen<Info term={buy ? 'gtt' : 'clear'} /></h3>
+                <ol className="ml-5 list-decimal space-y-0.5 text-sm text-muted-foreground">{pv.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+              </div>
+            )}
+
+            {pv && (
+              <div>
+                <h3 className="mb-1 flex items-center text-sm font-medium">Guardrail checks<Info term="guardrails" /></h3>
+                <ul className="space-y-1 text-sm">
+                  {pv.checks.map((c) => (
+                    <li key={c.check} className="flex items-start gap-2">
+                      {c.ok ? <LuCircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-label="passed" />
+                        : c.blocking ? <LuBan className="mt-0.5 size-4 shrink-0 text-destructive" aria-label="blocked" />
+                          : <LuTriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-label="warning" />}
+                      <span><span className="font-medium">{c.check}</span> <span className="text-muted-foreground">— {c.detail}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {preview.isPending && !pv && <p className="flex items-center gap-2 text-sm text-muted-foreground"><LuLoaderCircle className="animate-spin" /> Checking with Upstox…</p>}
+            {(preview.error || place.error) && <Alert variant="destructive"><AlertDescription>{(preview.error || place.error).message}</AlertDescription></Alert>}
+            {pv?.blocked_by?.length > 0 && (
+              <Alert variant="destructive"><AlertTitle>Blocked</AlertTitle><AlertDescription>{pv.blocked_by.join(', ')} — fix these to continue.</AlertDescription></Alert>
+            )}
+
+            {pv?.confirm_token && (
+              <>
+                <Separator />
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2">
+                    <Checkbox id="ack" checked={ack} onCheckedChange={(v) => setAck(!!v)} className="mt-0.5" />
+                    <Label htmlFor="ack" className="font-normal leading-snug">
+                      I reviewed the quantity, price, stop-loss and target, and understand this places a REAL order with my money.
+                    </Label>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="sym" className="text-xs text-muted-foreground">Type <strong className="text-foreground">{order.symbol}</strong> to confirm</Label>
+                    <Input id="sym" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className="h-8" />
+                  </div>
+                  <p className="text-xs text-muted-foreground">Confirmation expires in {Math.max(secondsLeft, 0)}s{secondsLeft <= 0 ? ' — press re-check' : ''}.</p>
+                </div>
+              </>
+            )}
           </div>
-        </div>
-      )}
-    </dialog>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{done ? 'Close' : 'Cancel'}</Button>
+          {!done && (
+            <Button variant="destructive" disabled={!canConfirm} onClick={confirm}>
+              {place.isPending && <LuLoaderCircle className="animate-spin" />} Confirm {buy ? 'buy' : 'sell'} on Upstox
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -1,114 +1,111 @@
-import { LuPlay } from 'react-icons/lu'
+import { LuLoaderCircle, LuPlay } from 'react-icons/lu'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 import Info from './Info'
-const FIELDS = [
-  { key: 'capital', label: 'Starting capital (₹)', term: 'starting_capital', step: 10000 },
-  { key: 'capital_per_stock', label: 'Capital per stock (₹)', term: 'capital_per_stock', step: 1000, show: (v) => v.sizing_mode === 'fixed_amount' },
-  { key: 'risk_per_trade_pct', label: 'Risk / trade %', term: 'risk_pct', step: 0.5, show: (v) => v.sizing_mode === 'risk_pct' },
-  { key: 'max_position_pct', label: 'Max in one stock %', term: 'sizing', step: 1, show: (v) => v.sizing_mode === 'risk_pct' },
-  { key: 'stop_loss_pct', label: 'Initial stop loss %', term: 'initial_sl', step: 1 },
-  { key: 'target_pct', label: 'Target %', term: 'target', step: 1 },
-  { key: 'trail_bars', label: 'Trailing SL: lowest low of N bars (0=off)', term: 'tsl', step: 1 },
-  { key: 'max_open_positions', label: 'Max open positions', term: 'max_positions', step: 1 },
-  { key: 'lookback_bars', label: '52W lookback (bars)', term: 'lookback', step: 1 },
-  { key: 'near_high_tolerance_pct', label: 'Also count within % of high', term: 'tolerance', step: 0.5 },
-  { key: 'cost_per_side_pct', label: 'Cost per side %', term: 'cost', step: 0.05 },
-  { key: 'time_stop_days', label: 'Time stop (days, 0=off)', term: 'time_stop', step: 30 },
-]
+
+const NUMBERS = {
+  'Money & sizing': [
+    { key: 'capital', label: 'Starting capital (₹)', term: 'starting_capital', step: 10000 },
+    { key: 'capital_per_stock', label: 'Capital per stock (₹)', term: 'capital_per_stock', step: 1000, show: (v) => v.sizing_mode === 'fixed_amount' },
+    { key: 'risk_per_trade_pct', label: 'Risk per trade %', term: 'risk_pct', step: 0.5, show: (v) => v.sizing_mode === 'risk_pct' },
+    { key: 'max_position_pct', label: 'Max in one stock %', term: 'sizing', step: 1, show: (v) => v.sizing_mode === 'risk_pct' },
+    { key: 'max_open_positions', label: 'Max open positions', term: 'max_positions', step: 1 },
+    { key: 'cost_per_side_pct', label: 'Cost per side %', term: 'cost', step: 0.05 },
+  ],
+  'Entry & exit': [
+    { key: 'stop_loss_pct', label: 'Initial stop loss %', term: 'initial_sl', step: 1 },
+    { key: 'target_pct', label: 'Target %', term: 'target', step: 1 },
+    { key: 'trail_bars', label: 'Trailing SL bars (0 = off)', term: 'tsl', step: 1 },
+    { key: 'lookback_bars', label: '52W lookback (bars)', term: 'lookback', step: 1 },
+    { key: 'near_high_tolerance_pct', label: 'Within % of high', term: 'tolerance', step: 0.5 },
+    { key: 'time_stop_days', label: 'Time stop days (0 = off)', term: 'time_stop', step: 30 },
+  ],
+}
+
+function Field({ label, term, children, className = '' }) {
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      <Label className="flex items-center text-xs font-normal text-muted-foreground">{label}<Info term={term} /></Label>
+      {children}
+    </div>
+  )
+}
+
+function Choice({ label, term, value, onChange, options }) {
+  return (
+    <Field label={label} term={term}>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+        <SelectContent>{options.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+      </Select>
+    </Field>
+  )
+}
 
 export default function SettingsPanel({ values, onChange, onRun, running }) {
   if (!values) return null
   const set = (k, v) => onChange({ ...values, [k]: v })
+  const grid = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
 
   return (
-    <form
-      className="panel settings"
-      onSubmit={(e) => {
-        e.preventDefault()
-        onRun()
-      }}
-    >
-      <h2>Strategy settings</h2>
-      <div className="grid-fields">
-        <label>
-          <span>Quantity sizing <Info term="sizing" /></span>
-          <select value={values.sizing_mode} onChange={(e) => set('sizing_mode', e.target.value)}>
-            <option value="fixed_amount">Fixed ₹ per stock</option>
-            <option value="risk_pct">% of capital at risk</option>
-          </select>
-        </label>
-        <label>
-          <span>Timeframe <Info term="timeframe" /></span>
-          <select
-            value={values.timeframe}
-            onChange={(e) => onChange({ ...values, timeframe: e.target.value, lookback_bars: e.target.value === 'weekly' ? 52 : 252 })}
-          >
-            <option value="weekly">Weekly — scan Friday 3 PM</option>
-            <option value="daily">Daily</option>
-          </select>
-        </label>
-        <label>
-          <span>New high means <Info term="signal_price" /></span>
-          <select value={values.signal_price} onChange={(e) => set('signal_price', e.target.value)}>
-            <option value="high">Bar's high crosses prior 52W range</option>
-            <option value="close">Bar closes above prior 52W high</option>
-          </select>
-        </label>
-        <label>
-          <span>When target is hit <Info term="target_action" /></span>
-          <select value={values.target_action} onChange={(e) => set('target_action', e.target.value)}>
-            <option value="exit">Sell at target (GTT OCO)</option>
-            <option value="hold">Keep holding, trailing SL only</option>
-          </select>
-        </label>
-        {FIELDS.filter((f) => !f.show || f.show(values)).map((f) => (
-          <label key={f.key}>
-            <span>{f.label} <Info term={f.term} /></span>
-            <input
-              type="number"
-              step={f.step}
-              value={values[f.key] ?? ''}
-              onChange={(e) => set(f.key, e.target.value === '' ? '' : Number(e.target.value))}
-            />
-          </label>
+    <Card>
+      <CardHeader>
+        <CardTitle>Strategy settings</CardTitle>
+        <CardDescription>Defaults come from <code>backend/config.yaml</code>; changes here apply to the next run only.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <div className={grid}>
+          <Choice label="Quantity sizing" term="sizing" value={values.sizing_mode} onChange={(v) => set('sizing_mode', v)}
+            options={[['fixed_amount', 'Fixed ₹ per stock'], ['risk_pct', '% of capital at risk']]} />
+          <Choice label="Timeframe" term="timeframe" value={values.timeframe}
+            onChange={(v) => onChange({ ...values, timeframe: v, lookback_bars: v === 'weekly' ? 52 : 252 })}
+            options={[['weekly', 'Weekly — scan Friday 3 PM'], ['daily', 'Daily']]} />
+          <Choice label="New high means" term="signal_price" value={values.signal_price} onChange={(v) => set('signal_price', v)}
+            options={[['high', "Bar's high crosses prior range"], ['close', 'Bar closes above prior high']]} />
+          <Choice label="When target is hit" term="target_action" value={values.target_action} onChange={(v) => set('target_action', v)}
+            options={[['exit', 'Sell at target (GTT OCO)'], ['hold', 'Keep holding, trailing SL only']]} />
+        </div>
+        {Object.entries(NUMBERS).map(([group, fields]) => (
+          <div key={group} className="space-y-3">
+            <Separator />
+            <h3 className="text-sm font-medium">{group}</h3>
+            <div className={grid}>
+              {fields.filter((f) => !f.show || f.show(values)).map((f) => (
+                <Field key={f.key} label={f.label} term={f.term}>
+                  <Input type="number" step={f.step} value={values[f.key] ?? ''}
+                    onChange={(e) => set(f.key, e.target.value === '' ? '' : Number(e.target.value))} />
+                </Field>
+              ))}
+            </div>
+          </div>
         ))}
-        <label>
-          <span>Backtest from</span>
-          <input type="date" value={values.backtest_start} onChange={(e) => set('backtest_start', e.target.value)} />
-        </label>
-        <label>
-          <span>Backtest to (blank = today)</span>
-          <input type="date" value={values.backtest_end} onChange={(e) => set('backtest_end', e.target.value)} />
-        </label>
-        <label>
-          <span>Price data</span>
-          <select value={values.data_source} onChange={(e) => set('data_source', e.target.value)}>
-            <option value="upstox">Upstox</option>
-            <option value="dummy">Fake data (testing)</option>
-          </select>
-        </label>
-        <label>
-          <span>If SL &amp; target hit same day <Info term="same_bar" /></span>
-          <select value={values.same_bar_rule} onChange={(e) => set('same_bar_rule', e.target.value)}>
-            <option value="stop_first">Assume stop first (safer)</option>
-            <option value="target_first">Assume target first</option>
-          </select>
-        </label>
-        <label className="wide">
-          <span>Only these symbols (comma separated, blank = all NIFTY 100) <Info term="universe" /></span>
-          <input
-            type="text"
-            value={(values.symbols || []).join(', ')}
-            placeholder="e.g. TCS, INFY, RELIANCE"
-            onChange={(e) => set('symbols', e.target.value.split(',').map((x) => x.trim()).filter(Boolean))}
-          />
-        </label>
-      </div>
-      <div className="run-row">
-        <p className="muted small">Every run is saved in the SQLite database (backend/db). Buy/Sell place real Upstox orders after confirmation; order limits live in config.yaml.</p>
-        <button type="submit" className="primary" disabled={running}>
-          <LuPlay aria-hidden /> {running ? 'Running…' : 'Run scan + backtest'}
-        </button>
-      </div>
-    </form>
+        <div className="space-y-3">
+          <Separator />
+          <h3 className="text-sm font-medium">Backtest & data</h3>
+          <div className={grid}>
+            <Field label="Backtest from"><Input type="date" value={values.backtest_start} onChange={(e) => set('backtest_start', e.target.value)} /></Field>
+            <Field label="Backtest to (blank = today)"><Input type="date" value={values.backtest_end} onChange={(e) => set('backtest_end', e.target.value)} /></Field>
+            <Choice label="If SL & target hit same day" term="same_bar" value={values.same_bar_rule} onChange={(v) => set('same_bar_rule', v)}
+              options={[['stop_first', 'Assume stop first (safer)'], ['target_first', 'Assume target first']]} />
+            <Choice label="Price data" value={values.data_source} onChange={(v) => set('data_source', v)}
+              options={[['upstox', 'Upstox'], ['dummy', 'Fake data (testing)']]} />
+            <Field label="Only these symbols (blank = all NIFTY 100)" term="universe" className="sm:col-span-2 lg:col-span-3 xl:col-span-4">
+              <Input value={(values.symbols || []).join(', ')} placeholder="e.g. TCS, INFY, RELIANCE"
+                onChange={(e) => set('symbols', e.target.value.split(',').map((x) => x.trim()).filter(Boolean))} />
+            </Field>
+          </div>
+        </div>
+      </CardContent>
+      <CardFooter className="flex flex-wrap justify-between gap-2 border-t">
+        <p className="text-xs text-muted-foreground">Every run is saved in the SQLite database. Order limits live in config.yaml.</p>
+        <Button onClick={onRun} disabled={running}>
+          {running ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} {running ? 'Running…' : 'Run scan + backtest'}
+        </Button>
+      </CardFooter>
+    </Card>
   )
 }

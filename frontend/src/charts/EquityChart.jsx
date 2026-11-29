@@ -1,31 +1,24 @@
 import { useRef, useState } from 'react'
 import { AreaSeries, LineSeries, LineStyle } from 'lightweight-charts'
-import { COLORS, inrPrice, useChart } from './useChart'
+import { inrPrice, useChart } from './useChart'
 import { inr, pct } from '../format'
 
 /** Strategy equity vs buy & hold (top pane) and drawdown % (bottom pane). */
-export default function EquityChart({ curve }) {
+export default function EquityChart({ curve, height = 'h-[420px]' }) {
   const ref = useRef(null)
   const [hover, setHover] = useState(null)
 
-  useChart(ref, (chart) => {
+  useChart(ref, (chart, c) => {
+    const money = { type: 'custom', formatter: inrPrice }
+    const percent = { type: 'custom', formatter: (v) => `${v.toFixed(1)}%` }
     const eq = chart.addSeries(AreaSeries, {
-      lineColor: COLORS.accent, topColor: 'rgba(56,189,248,0.35)', bottomColor: 'rgba(56,189,248,0.02)',
-      lineWidth: 2, priceFormat: { type: 'custom', formatter: inrPrice }, title: 'Strategy',
+      lineColor: c.accent, topColor: `${c.accent}55`, bottomColor: `${c.accent}05`, lineWidth: 2, priceFormat: money, title: 'Strategy',
     })
-    const bench = chart.addSeries(LineSeries, {
-      color: COLORS.bench, lineWidth: 1, lineStyle: LineStyle.Dashed,
-      priceFormat: { type: 'custom', formatter: inrPrice }, title: 'Buy & hold',
-    })
+    const bench = chart.addSeries(LineSeries, { color: c.bench, lineWidth: 1, lineStyle: LineStyle.Dashed, priceFormat: money, title: 'Buy & hold' })
     const dd = chart.addSeries(AreaSeries, {
-      lineColor: COLORS.down, topColor: 'rgba(248,113,113,0.05)', bottomColor: 'rgba(248,113,113,0.4)',
-      lineWidth: 1, invertFilledArea: false, priceFormat: { type: 'custom', formatter: (v) => `${v.toFixed(1)}%` },
-      title: 'Drawdown',
+      lineColor: c.down, topColor: `${c.down}10`, bottomColor: `${c.down}66`, lineWidth: 1, priceFormat: percent, title: 'Drawdown',
     }, 1)
-    const bdd = chart.addSeries(LineSeries, {
-      color: COLORS.bench, lineWidth: 1, lineStyle: LineStyle.Dotted,
-      priceFormat: { type: 'custom', formatter: (v) => `${v.toFixed(1)}%` }, lastValueVisible: false,
-    }, 1)
+    const bdd = chart.addSeries(LineSeries, { color: c.bench, lineWidth: 1, lineStyle: LineStyle.Dotted, priceFormat: percent, lastValueVisible: false }, 1)
 
     eq.setData(curve.map((p) => ({ time: p.date, value: p.equity })))
     bench.setData(curve.filter((p) => p.benchmark != null).map((p) => ({ time: p.date, value: p.benchmark })))
@@ -47,14 +40,14 @@ export default function EquityChart({ curve }) {
 
   const p = hover || curve[curve.length - 1]
   return (
-    <div>
-      <div className="legend">
-        <span><i className="sw strat" /> Strategy {p && inr(p.equity)}</span>
-        <span><i className="sw bench" /> Buy &amp; hold {p && inr(p.benchmark)}</span>
-        <span className="neg">Drawdown {p && pct(p.drawdown_pct)}</span>
-        {p && <span className="muted">{p.date} · {p.open_positions} open positions · {Math.round(p.invested_pct)}% invested</span>}
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        <span className="flex items-center gap-1.5"><i className="h-0.5 w-3 bg-blue-400" /> Strategy {p && inr(p.equity)}</span>
+        <span className="flex items-center gap-1.5"><i className="h-0.5 w-3 bg-violet-400" /> Buy &amp; hold {p && inr(p.benchmark)}</span>
+        <span className="text-destructive">Drawdown {p && pct(p.drawdown_pct)}</span>
+        {p && <span className="text-muted-foreground">{p.date} · {p.open_positions} open · {Math.round(p.invested_pct)}% invested</span>}
       </div>
-      <div ref={ref} className="lw lw-tall" />
+      <div ref={ref} className={`w-full ${height}`} />
     </div>
   )
 }

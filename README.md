@@ -73,6 +73,10 @@ it on the chart), **Backtest report** (AmiBroker-style statistics, equity & draw
 **Should I trust it?**, **Settings** and a **Glossary**. Every term has an ⓘ tooltip. Charts use TradingView
 Lightweight Charts; icons are react-icons (Lucide).
 
+**Frontend stack:** React + Vite, [shadcn/ui](https://ui.shadcn.com) components on Tailwind CSS v4 (dark mode by
+default, toggle in the sidebar), TanStack Query for every API call (caching, auto-refresh of the order book, mutations
+that refresh what they change) and TanStack Table v9 for sortable, paginated tables.
+
 The backtest walks every stock on one shared calendar with one cash balance, so you can't
 fund trades you couldn't afford. It's compared with equal-weight buy & hold of the same
 stocks, and the **Should you trust it?** score checks sample size, profit factor, win rate
