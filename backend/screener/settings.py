@@ -6,7 +6,6 @@ one definition. Percentages are written as percent numbers (30 = 30%).
 """
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date
@@ -15,7 +14,6 @@ from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 CONFIG_FILE = BACKEND_DIR / "config.yaml"
-TOKEN_FILE = BACKEND_DIR / ".upstox_token.json"
 
 try:  # optional: python-dotenv
     from dotenv import load_dotenv
@@ -53,35 +51,32 @@ class Settings:
     backtest_end: str = ""               # "" = today
 
     # --- data ---
-    data_source: str = "auto"            # auto | upstox | yfinance | dummy
+    data_source: str = "upstox"          # upstox (real data) | dummy (tests only)
     allow_dummy_fallback: bool = False
     use_live_ltp: bool = True            # price today's signals with Upstox LTP
     symbols: list[str] = field(default_factory=list)  # [] = full NIFTY 100
 
-    # --- order guardrails (orders are only ever placed after a confirmation popup) ---
-    trading_mode: str = "paper"          # paper: simulated, logged to the sheet | live: real Upstox orders
+    # --- order guardrails (real Upstox orders, only ever placed after a confirmation popup) ---
     max_order_value: float = 6000        # hard cap on one buy (₹)
     max_orders_per_day: int = 10
     price_tolerance_pct: float = 2.0     # live price may differ from the plan by at most this
     duplicate_window_min: int = 10       # block a repeat order for the same stock within N minutes
 
-    # --- storage: Google Sheet is the database ---
-    google_sheet_id: str = ""
-    save_to_sheet: bool = True
+    # --- storage: SQLite database in backend/db/ ---
+    db_path: str = "db/trading.sqlite3"
+    save_runs: bool = True
+    keep_runs: int = 30                  # older runs are deleted (0 = keep all)
 
-    # --- paths ---
-    cache_dir: str = "cache"
 
     # --- secrets (from env, never serialised to the UI) ---
     upstox_api_key: str = ""
     upstox_api_secret: str = ""
     upstox_redirect_uri: str = "http://localhost:8000/api/upstox/callback"
     upstox_access_token: str = ""
-    google_credentials_file: str = "google_credentials.json"
 
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
     # only changeable by editing config.yaml — never from the UI / API / CLI overrides
-    CONFIG_ONLY = ("trading_mode", "max_order_value", "max_orders_per_day", "price_tolerance_pct",
+    CONFIG_ONLY = ("max_order_value", "max_orders_per_day", "price_tolerance_pct",
                    "duplicate_window_min")
 
     # ------------------------------------------------------------------ helpers
@@ -90,13 +85,8 @@ class Settings:
         return self.backtest_end or date.today().isoformat()
 
     @property
-    def cache_path(self) -> Path:
-        p = Path(self.cache_dir)
-        return p if p.is_absolute() else BACKEND_DIR / p
-
-    @property
-    def credentials_path(self) -> Path:
-        p = Path(self.google_credentials_file)
+    def db_file(self) -> Path:
+        p = Path(self.db_path)
         return p if p.is_absolute() else BACKEND_DIR / p
 
     @property
@@ -104,11 +94,10 @@ class Settings:
         return bool(self.upstox_access_token)
 
     def public_dict(self) -> dict[str, Any]:
-        """Settings safe to send to the browser / write to Sheets."""
+        """Settings safe to send to the browser / store with a run."""
         d = asdict(self)
         for k in self.SECRET_FIELDS:
             d.pop(k, None)
-        d.pop("google_credentials_file", None)
         d["upstox_connected"] = self.has_upstox_token
         d["end_date"] = self.end_date
         return d
@@ -135,72 +124,63 @@ class Settings:
             errs.append("sizing_mode must be fixed_amount or risk_pct")
         if self.sizing_mode == "fixed_amount" and not 0 < self.capital_per_stock <= self.capital:
             errs.append("capital_per_stock must be > 0 and <= capital")
-        if self.trading_mode not in ("paper", "live"):
-            errs.append("trading_mode must be paper or live")
         if self.target_action not in ("hold", "exit"):
             errs.append("target_action must be exit or hold")
         if self.same_bar_rule not in ("stop_first", "target_first"):
             errs.append("same_bar_rule must be stop_first or target_first")
-        if self.data_source not in ("auto", "upstox", "yfinance", "dummy"):
-            errs.append("data_source must be auto | upstox | yfinance | dummy")
+        if self.data_source not in ("upstox", "dummy"):
+            errs.append("data_source must be upstox (dummy is for tests only)")
         if errs:
             raise ValueError("; ".join(errs))
 
 
-def _read_saved_token() -> str:
-    """Token saved by the login flow; ignored if it was issued on an earlier day."""
-    if not TOKEN_FILE.exists():
-        return ""
-    try:
-        data = json.loads(TOKEN_FILE.read_text())
-        if data.get("date") == date.today().isoformat():
-            return data.get("access_token", "")
-    except (json.JSONDecodeError, OSError):
-        pass
-    return ""
-
-
-def save_token(access_token: str) -> None:
-    TOKEN_FILE.write_text(json.dumps({"access_token": access_token, "date": date.today().isoformat()}))
-    try:
-        TOKEN_FILE.chmod(0o600)
-    except OSError:
-        pass
-
-
-def load_settings(overrides: dict[str, Any] | None = None, config_file: Path = CONFIG_FILE) -> Settings:
-    names = {f.name for f in fields(Settings)}
-    values: dict[str, Any] = {}
-
-    if config_file.exists():
-        import yaml
-
-        raw = yaml.safe_load(config_file.read_text()) or {}
-        for k, v in raw.items():
-            key = k.lower()
-            if key in names:
-                values[key] = v
-
-    env_map = {
+    # ------------------------------------------------------------------ loading
+    ENV_MAP = {
         "upstox_api_key": "UPSTOX_API_KEY",
         "upstox_api_secret": "UPSTOX_API_SECRET",
         "upstox_redirect_uri": "UPSTOX_REDIRECT_URI",
         "upstox_access_token": "UPSTOX_ACCESS_TOKEN",
-        "google_credentials_file": "GOOGLE_CREDENTIALS_FILE",
-        "google_sheet_id": "GOOGLE_SHEET_ID",
     }
-    for key, env in env_map.items():
-        if os.getenv(env):
-            values[key] = os.environ[env]
-    if not values.get("upstox_access_token"):
-        values["upstox_access_token"] = _read_saved_token()
 
-    for k, v in (overrides or {}).items():
-        if k in names and k not in Settings.SECRET_FIELDS and k not in Settings.CONFIG_ONLY and v is not None:
-            values[k] = v
+    @classmethod
+    def load(cls, overrides: dict[str, Any] | None = None, config_file: Path = CONFIG_FILE) -> "Settings":
+        """config.yaml  <-  environment / .env  <-  per-run overrides (secrets and CONFIG_ONLY keys excluded)."""
+        names = {f.name for f in fields(cls)}
+        values: dict[str, Any] = {}
+        if config_file.exists():
+            import yaml
 
-    s = Settings(**values)
-    s.symbols = [x.strip().upper().removesuffix(".NS") for x in s.symbols if str(x).strip()]
-    s.validate()
-    s.cache_path.mkdir(parents=True, exist_ok=True)
-    return s
+            raw = yaml.safe_load(config_file.read_text()) or {}
+            values.update({k.lower(): v for k, v in raw.items() if k.lower() in names})
+        values.update({key: os.environ[env] for key, env in cls.ENV_MAP.items() if os.getenv(env)})
+        for k, v in (overrides or {}).items():
+            if k in names and k not in cls.SECRET_FIELDS and k not in cls.CONFIG_ONLY and v is not None:
+                values[k] = v
+        s = cls(**values)
+        s.symbols = [x.strip().upper().removesuffix(".NS") for x in s.symbols if str(x).strip()]
+        s.validate()
+        if not s.upstox_access_token:
+            s.upstox_access_token = TokenStore(s.db_file).read()
+        return s
+
+
+class TokenStore:
+    """Today's Upstox access token, kept in the database (kv table)."""
+
+    KEY = "upstox_access_token"
+
+    def __init__(self, db_file: Path):
+        self.db_file = db_file
+
+    def _db(self):
+        from .db import Database
+
+        return Database.open(self.db_file)
+
+    def read(self) -> str:
+        """The saved token, or "" if it was issued on an earlier day (Upstox tokens expire daily)."""
+        value, updated = self._db().kv_get(self.KEY)
+        return value if value and updated and updated[:10] == date.today().isoformat() else ""
+
+    def save(self, token: str) -> None:
+        self._db().kv_set(self.KEY, token)

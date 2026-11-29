@@ -34,25 +34,23 @@ backtest_start: "2018-01-01"
 backtest_end: ""             # empty = today
 
 # ── Market data ──────────────────────────────────────────────────────────────
-data_source: auto            # auto (Upstox if logged in, else Yahoo) | upstox | yfinance | dummy
-allow_dummy_fallback: false  # true = fall back to fake prices (testing only)
+data_source: upstox          # all prices, history and live quotes come from the Upstox SDK
+allow_dummy_fallback: false  # tests only
 use_live_ltp: true           # price today's buy list with live Upstox LTP
 symbols: []                  # [] = whole NIFTY 100, or e.g. [TCS, INFY, RELIANCE]
 
 # ── Orders (Upstox) — guardrails ─────────────────────────────────────────────
-# Orders are NEVER placed automatically. Each one needs a confirmation popup in the UI.
-# These keys can only be changed here (the UI / API can't override them).
-trading_mode: paper          # paper: simulated fills, logged to the sheet | live: real Upstox orders
+# Buy / Sell in the app place REAL orders in your Upstox demat account, but never
+# automatically: each one needs a confirmation popup. These limits can only be
+# changed here (the UI / API can't override them).
 max_order_value: 6000        # hard cap for a single buy (₹)
 max_orders_per_day: 10
 price_tolerance_pct: 2.0     # block if the live price moved more than this from the plan
 duplicate_window_min: 10     # block a repeat order for the same stock within N minutes
 
-# ── Storage: Google Sheet as the database ───────────────────────────────────
-# Every run is saved here and the UI reads the latest run back from it.
-# Credentials: service-account JSON key, path set by GOOGLE_CREDENTIALS_FILE in .env.
-google_sheet_id: 1wnLOZOECcV9eh3FT8MskOKy5A3LSExpKnVmNUTU9ePs
-save_to_sheet: true          # false = keep results in memory only
-
-# ── Local cache (gitignored, safe to delete) ─────────────────────────────────
-cache_dir: cache             # downloaded daily prices (parquet), refreshed once a day
+# ── Storage: SQLite database ─────────────────────────────────────────────────
+# All data lives in one file: prices, NIFTY 100 list, every run, every order, the
+# Upstox login token. The folder is gitignored. Open it with any SQLite viewer.
+db_path: db/trading.sqlite3  # relative to backend/
+save_runs: true              # false = don't store runs (results only in the response)
+keep_runs: 30                # delete older runs automatically (0 = keep all)

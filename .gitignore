@@ -8,13 +8,15 @@ venv/
 .env
 .env.*
 !.env.example
-backend/.upstox_token.json
-backend/google_credentials.json
 *service-account*.json
 
-# Runtime data
+# Runtime data — the SQLite database (all app data) stays local
+backend/db/*
+!backend/db/README.md
+# legacy folders from older versions
 backend/cache/
 backend/output/
+backend/.upstox_token.json
 
 # Node / frontend
 frontend/node_modules/

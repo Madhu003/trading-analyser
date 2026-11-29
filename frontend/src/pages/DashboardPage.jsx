@@ -17,7 +17,7 @@ export default function DashboardPage({ result, onRun, running }) {
     return (
       <section className="panel empty-state">
         <h2>No run yet</h2>
-        <p className="muted">Run the scan and backtest to fill the dashboard. Results are saved to your Google Sheet.</p>
+        <p className="muted">Run the scan and backtest to fill the dashboard. Results are saved in the database (backend/db).</p>
         <button className="primary" onClick={onRun} disabled={running}><LuPlay aria-hidden /> {running ? 'Running…' : 'Run now'}</button>
       </section>
     )

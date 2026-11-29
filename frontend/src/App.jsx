@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  LuChartCandlestick, LuCircleHelp, LuExternalLink, LuFileChartColumn, LuLayoutDashboard, LuLogIn, LuMenu,
-  LuPlay, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuWallet, LuX,
+  LuChartCandlestick, LuCircleHelp, LuDatabase, LuFileChartColumn, LuLayoutDashboard, LuLogIn, LuMenu,
+  LuBriefcase, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuWallet, LuX,
 } from 'react-icons/lu'
 import { api } from './api/client'
 import Info from './components/Info'
@@ -11,13 +11,17 @@ import ReportView from './components/ReportView'
 import PortfolioView from './components/PortfolioView'
 import DashboardPage from './pages/DashboardPage'
 import OrdersPage from './pages/OrdersPage'
+import HoldingsPage from './pages/HoldingsPage'
+import TallyPage from './pages/TallyPage'
 import SettingsPage from './pages/SettingsPage'
 import HelpPage from './pages/HelpPage'
 
 const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: LuLayoutDashboard },
   { id: 'scanner', label: 'Buy candidates', icon: LuRadar, needsResult: true },
-  { id: 'orders', label: 'Orders & positions', icon: LuShoppingCart },
+  { id: 'orders', label: 'Orders', icon: LuShoppingCart },
+  { id: 'holdings', label: 'Holdings & positions', icon: LuBriefcase },
+  { id: 'tally', label: 'Upstox check', icon: LuPlugZap },
   { id: 'portfolio', label: 'Backtest trades', icon: LuWallet, needsResult: true },
   { id: 'report', label: 'Backtest report', icon: LuFileChartColumn, needsResult: true },
   { id: 'trust', label: 'Should I trust it?', icon: LuShieldCheck, needsResult: true },
@@ -66,6 +70,7 @@ export default function App() {
     try {
       const overrides = Object.fromEntries(RUN_KEYS.map((k) => [k, settings[k]]).filter(([, v]) => v !== ''))
       setResult(await api.run(overrides))
+      api.storageStatus().then(setStorage).catch(() => {})
     } catch (e) {
       setError(e.message)
     } finally {
@@ -96,8 +101,8 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot small">
-          <div className={`mode ${settings?.trading_mode === 'live' ? 'live' : ''}`}>
-            {settings?.trading_mode === 'live' ? 'LIVE trading' : 'Paper trading'} <Info term={settings?.trading_mode === 'live' ? 'live' : 'paper'} />
+          <div className="mode live">
+            Real Upstox orders <Info term="live" />
           </div>
         </div>
       </aside>
@@ -108,9 +113,7 @@ export default function App() {
           <button className="icon-btn nav-open" onClick={() => setNavOpen(true)} aria-label="Open menu"><LuMenu /></button>
           <h1>{current.label}</h1>
           <div className="status">
-            {storage && (storage.connected
-              ? <a className="chip pos" href={storage.sheet_url} target="_blank" rel="noreferrer">Sheet <LuExternalLink aria-hidden /></a>
-              : <a className="chip warn" href="#/settings" title={storage.error}>Sheet not connected</a>)}
+            {storage && <a className="chip" href="#/settings" title={storage.path}><LuDatabase aria-hidden /> {storage.runs} runs · {storage.size_mb} MB</a>}
             {upstox?.connected
               ? <span className="chip pos">Upstox: {upstox.user_name}</span>
               : <a className="chip" href={api.upstoxLoginUrl}><LuLogIn aria-hidden /> Connect Upstox</a>}
@@ -127,7 +130,7 @@ export default function App() {
           {result && (
             <div className="meta muted small">
               Last run {String(result.run_at).replace('T', ' ')} · prices from {result.data_source}
-              {result.sheet_url && <> · <a href={result.sheet_url} target="_blank" rel="noreferrer">saved to Google Sheet</a></>}
+              {result.run_id && <> · run #{result.run_id} saved in backend/db</>}
               {result.storage_error && <span className="warn"> · not saved: {result.storage_error}</span>}
             </div>
           )}
@@ -143,11 +146,14 @@ export default function App() {
               {page === 'dashboard' && <DashboardPage result={result} onRun={run} running={running} />}
               {page === 'scanner' && <SignalsTable result={result} />}
               {page === 'orders' && <OrdersPage />}
+              {page === 'holdings' && <HoldingsPage />}
+              {page === 'tally' && <TallyPage />}
               {page === 'portfolio' && <PortfolioView result={result} />}
               {page === 'report' && <ReportView result={result} />}
               {page === 'trust' && <BacktestView result={result} />}
               {page === 'settings' && (
-                <SettingsPage settings={settings} setSettings={setSettings} onRun={run} running={running} upstox={upstox} />
+                <SettingsPage settings={settings} setSettings={setSettings} onRun={run} running={running} upstox={upstox}
+                  currentRunId={result?.run_id} onOpenRun={setResult} />
               )}
               {page === 'help' && <HelpPage />}
             </>

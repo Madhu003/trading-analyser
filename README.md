@@ -2,28 +2,32 @@
 
 Finds NIFTY 100 stocks trading at their 52-week high, tells you **how many shares to buy**, where the
 **stop-loss (−30%)** and **target (+60%)** are, and backtests the same rules so you can judge whether
-to believe them. Every number is configurable. Results are shown in the terminal, the web UI,
-CSV/JSON files, and (optionally) your Google Sheet.
+to believe them. Every number is configurable. Results are shown in the terminal and the web UI, and
+everything is stored in a local SQLite database in `backend/db/`.
 
 ```
 trading-analyser/
 ├── dev.sh                 ← start backend + frontend in one go
 ├── backend/
 │   ├── config.yaml        ← all settings (commented)
-│   ├── .env.example       ← Upstox + Google secrets (copy to .env)
-│   ├── main.py            ← CLI: run / login / quote
-│   ├── api.py             ← FastAPI for the UI
-│   └── screener/
-│       ├── settings.py    ← config.yaml + .env + per-run overrides
-│       ├── universe.py    ← live NIFTY 100 list from NSE Indices
-│       ├── upstox.py      ← Upstox SDK: login, candles, LTP (add orders here later)
-│       ├── data.py        ← Upstox → Yahoo Finance fallback, daily parquet cache
-│       ├── strategy.py    ← 52W-high signal + position sizing
-│       ├── backtest.py    ← portfolio backtest, metrics, "should you trust it?"
-│       ├── store.py       ← Google Sheet = database (runs, universe, orders)
-│       ├── orders.py      ← Upstox orders with guardrails (preview → confirm → place)
-│       ├── report.py      ← console tables
-│       └── pipeline.py    ← runs everything
+│   ├── db/                ← SQLite database: ALL app data (gitignored)
+│   ├── .env.example       ← Upstox API secrets (copy to .env)
+│   ├── main.py            ← CommandLine: run / login / quote
+│   ├── api.py             ← TradingAPI (FastAPI routes for the UI)
+│   ├── tests/test_db.py   ← database + pipeline round-trip tests
+│   └── screener/          ← object-oriented core (one responsibility per class)
+│       ├── settings.py    ← Settings.load() (config.yaml + .env + overrides), TokenStore
+│       ├── db.py          ← Database (SQLite: prices, universe, runs, orders, token)
+│       ├── universe.py    ← Stock, Universe (NIFTY 100 from NSE Indices → Upstox keys)
+│       ├── upstox.py      ← UpstoxClient (login, candles, LTP, market status)
+│       ├── data.py        ← MarketData, UpstoxPriceSource, SplitAdjuster
+│       ├── strategy.py    ← BreakoutStrategy (weekly bars, 52W signal, today's scan), PositionSizer
+│       ├── backtest.py    ← Backtester, Portfolio, Position
+│       ├── analytics.py   ← TradeLedger, PerformanceAnalyzer, StatisticsReport, TrustEvaluator
+│       ├── report.py      ← ConsoleReport, LedgerFormatter, ResultSerializer
+│       ├── pipeline.py    ← ScreenerPipeline (universe → prices → scan → backtest → DB)
+│       ├── orders.py      ← OrderService, OrderGuardrails, ConfirmationTokens, UpstoxOrderExecutor
+│       └── broker.py      ← Broker (order book, GTT, holdings, positions), Reconciler (tally)
 └── frontend/              ← React + Vite UI
 ```
 
@@ -40,7 +44,7 @@ cd backend
 .venv/bin/python main.py                          # config.yaml settings
 .venv/bin/python main.py --sl 25 --target 50      # override for one run
 .venv/bin/python main.py --symbols TCS INFY --start 2015-01-01
-.venv/bin/python main.py --no-save                # don't write to the Google Sheet
+.venv/bin/python main.py --no-save                # don't save the run to the database
 ```
 
 ## Strategy rules
@@ -82,51 +86,54 @@ vs break-even, beating buy & hold, drawdown, and how much of the profit is still
 3. Log in each morning (tokens expire ~3:30 AM IST): click **Connect Upstox** in the UI, or run
    `.venv/bin/python main.py login`.
 
-When connected, `DATA_SOURCE: "auto"` pulls history from Upstox, and today's buy list is priced with live LTP.
-Upstox candles aren't split-adjusted, so `data.py` detects standard split/bonus ratios and adjusts them.
-Without a token it uses Yahoo Finance (already adjusted).
+All market data comes from the Upstox SDK only: price history, the buy list's live prices (LTP), market status,
+holdings and orders. Upstox candles aren't split-adjusted, so `SplitAdjuster` detects standard split/bonus ratios and
+adjusts them (dividends aren't adjusted). The NIFTY 100 *membership list* comes from NSE Indices, because Upstox has no
+index-constituents API; the instrument keys are built from its ISINs.
 
-## Google Sheet = database
+## Database (SQLite) — all data in `backend/db/`
 
-Nothing is saved as JSON/CSV in the repo. Every run, the NIFTY 100 list and every order go to the Google Sheet in
-`google_sheet_id` (config.yaml), and the UI reads the latest run back from it. Tabs the app owns:
-`Portfolio` (summary + ledger in the tracking-sheet layout), `Report`, `Buy_Signals`, `Equity_Curve`, `Monthly_Returns`,
-`Yearly`, `Exit_Breakdown`, `Per_Symbol`, `Trust_Check`, `Universe`, `Orders`, `Run_Log` (one row per run) and `Run_Meta`.
-The app never writes to a tab it didn't create, so your own tabs are safe.
+Every piece of data lives in one SQLite file, `backend/db/trading.sqlite3` (gitignored, created on first run):
 
-Setup (once):
-1. Google Cloud console → enable **Google Sheets API** → IAM → Service accounts → create → Keys → Add key → JSON.
-2. Save it as `backend/google_credentials.json` (or point `GOOGLE_CREDENTIALS_FILE` in `.env` at it).
-3. Share the sheet with the service account's `client_email` as **Editor**.
+| Table | What |
+|---|---|
+| `prices`, `price_meta` | daily candles per source and symbol, refreshed once a day |
+| `universe` | NIFTY 100 list from NSE Indices, refreshed weekly |
+| `runs` + `signals`, `ledger`, `equity_curve`, `monthly_returns`, `yearly`, `exit_breakdown`, `per_symbol` | every screen + backtest run (last `keep_runs` kept) |
+| `orders` | every order sent to Upstox + its latest broker status |
+| `kv` | today's Upstox login token |
 
-Without it everything still works, but results live only in memory. Only the daily price cache
-(`backend/cache/`, gitignored) and the Upstox login token stay on disk.
+The UI reads the latest run from it; **Settings → Run history** opens any earlier run. Inspect it with any SQLite
+viewer (e.g. DB Browser for SQLite). Delete the file to start fresh. `config.yaml` (settings) and `.env` (API keys)
+are the only other files the app reads.
 
-## Orders (Upstox) — never automatic
+## Orders (Upstox) — real orders, never automatic
 
 **Buy + GTT** on the Buy candidates page and **Sell & clear GTT** on Orders & positions open a confirmation popup with
 quantity, price, stop-loss, target, max loss, the exact steps, and every guardrail check. Nothing is sent until you tick
-the acknowledgement and press Confirm (live mode also asks you to type the symbol). The server only places an order
+the acknowledgement, type the symbol and press Confirm. Every confirmed order is a **real order in your Upstox demat
+account** (there is no paper mode). The server only places an order
 with the one-time token from that preview (valid 2 minutes, single use).
 
 - Buy = one Upstox **GTT MULTIPLE** order: ENTRY (buy now) + STOPLOSS + TARGET legs; whichever exit triggers first cancels the other.
 - Sell = cancel that GTT, then market-sell the holding.
 - Guardrails (server-side): NIFTY 100 only, order value ≤ `max_order_value`, stop < price < target, portfolio not full,
   not already held, no repeat within `duplicate_window_min`, live price within `price_tolerance_pct` of the plan,
-  `max_orders_per_day`, market open (live).
-- `trading_mode: paper` (default) simulates fills and logs them to the sheet's `Orders` tab. Switch to `live` only by
-  editing `config.yaml` — the UI/API can't change it.
+  `max_orders_per_day`, market open, enough funds in the Upstox account. Limits can only be changed in `config.yaml`.
+- **Orders** shows today's Upstox order book (pending / executed / rejected / cancelled), GTTs and this tool's order log;
+  **Holdings & positions** shows the demat holdings, today's positions and trades; **Upstox check** tests every API and
+  reconciles the tool's log with the account (missing GTTs, quantity mismatches, rejected orders).
 
 ## Automating later
 
-`main.py` exits non-zero on failure and saves every run to the Google Sheet, so it can run from cron:
+`main.py` exits non-zero on failure and saves every run to the database, so it can run from cron:
 
 ```cron
-# 4:15 PM IST, weekdays, after the close — saves to the Google Sheet
-45 10 * * 1-5  cd /path/to/backend && .venv/bin/python main.py >> cache/cron.log 2>&1
+# 4:15 PM IST, weekdays, after the close — saves to backend/db
+45 10 * * 1-5  cd /path/to/backend && .venv/bin/python main.py >> db/cron.log 2>&1
 ```
 
 Cron only scans and backtests; it can't place orders (orders need the confirmation popup).
 
 > Caveats: the backtest uses today's NIFTY 100 list, so stocks that dropped out of the index are missing
-> (survivorship bias). Results are not investment advice. Paper-trade first.
+> (survivorship bias). Results are not investment advice. Start with small positions.

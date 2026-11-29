@@ -239,3 +239,17 @@ code { font-size: 12px; background: var(--bg); padding: 1px 5px; border-radius: 
 .content > * { min-width: 0; }
 .panel { overflow-wrap: anywhere; }
 .chart-head { flex-wrap: wrap; }
+
+/* broker pages */
+.account { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: center; border-left: 4px solid var(--warn); }
+.account.live { border-left-color: var(--neg); }
+.account > div { display: flex; flex-direction: column; gap: 2px; }
+.account > button { margin-left: auto; }
+.seg-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.seg-tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: 8px 12px; }
+.seg-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+.seg-tabs .count { font-size: 11px; background: var(--surface-2); border-radius: 999px; padding: 0 7px; margin-left: 4px; }
+.panel .seg-tabs { margin-bottom: 10px; }
+.legs { display: flex; flex-wrap: wrap; gap: 4px; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

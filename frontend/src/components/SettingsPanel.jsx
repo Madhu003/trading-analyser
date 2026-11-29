@@ -82,9 +82,7 @@ export default function SettingsPanel({ values, onChange, onRun, running }) {
         <label>
           <span>Price data</span>
           <select value={values.data_source} onChange={(e) => set('data_source', e.target.value)}>
-            <option value="auto">Auto (Upstox if connected)</option>
             <option value="upstox">Upstox</option>
-            <option value="yfinance">Yahoo Finance</option>
             <option value="dummy">Fake data (testing)</option>
           </select>
         </label>
@@ -106,7 +104,7 @@ export default function SettingsPanel({ values, onChange, onRun, running }) {
         </label>
       </div>
       <div className="run-row">
-        <p className="muted small">Saved to your Google Sheet after every run. Order limits and paper/live mode live in config.yaml.</p>
+        <p className="muted small">Every run is saved in the SQLite database (backend/db). Buy/Sell place real Upstox orders after confirmation; order limits live in config.yaml.</p>
         <button type="submit" className="primary" disabled={running}>
           <LuPlay aria-hidden /> {running ? 'Running…' : 'Run scan + backtest'}
         </button>

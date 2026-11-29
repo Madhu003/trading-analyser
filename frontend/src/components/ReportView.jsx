@@ -11,7 +11,8 @@ const STAT_TERMS = {
   'Payoff Ratio': 'payoff', 'Sharpe Ratio of trades': 'sharpe', 'Ulcer Index': 'ulcer', 'Avg. Profit/Loss': 'expectancy',
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Year']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'full_year']
+const LABEL = { full_year: 'Year' }
 
 function fmt(r) {
   if (r.value == null) return '—'
@@ -74,14 +75,14 @@ export default function ReportView({ result }) {
         <div className="table-wrap">
           <table className="heat">
             <thead>
-              <tr><th className="left">Year</th>{MONTHS.map((x) => <th key={x}>{x}</th>)}</tr>
+              <tr><th className="left">Year</th>{MONTHS.map((x) => <th key={x}>{LABEL[x] || x}</th>)}</tr>
             </thead>
             <tbody>
               {bt.monthly.map((row) => (
                 <tr key={row.year}>
                   <td className="left"><strong>{row.year}</strong></td>
                   {MONTHS.map((x) => (
-                    <td key={x} style={heat(row[x])} className={x === 'Year' ? 'year' : ''}>
+                    <td key={x} style={heat(row[x])} className={x === 'full_year' ? 'year' : ''}>
                       {row[x] == null ? '' : num(row[x])}
                     </td>
                   ))}

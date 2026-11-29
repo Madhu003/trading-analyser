@@ -15,8 +15,8 @@ const TITLES = {
   buy_hold: 'Buy & hold', drawdown: 'Drawdown', exposure: 'Exposure', rar: 'Risk-adjusted return', win_rate: 'Win rate',
   breakeven: 'Break-even win rate', profit_factor: 'Profit factor', payoff: 'Payoff ratio', sharpe: 'Sharpe ratio',
   ulcer: 'Ulcer index', recovery: 'Recovery factor', expectancy: 'Expectancy', trust_score: 'Trust score',
-  survivorship: 'Survivorship bias', paper: 'Paper trading', live: 'Live trading', guardrails: 'Order guardrails',
-  clear: 'Sell & clear GTT', sheet_db: 'Google Sheet database',
+  survivorship: 'Survivorship bias', live: 'Real orders', guardrails: 'Order guardrails',
+  clear: 'Sell & clear GTT', database: 'Database (SQLite)',
 }
 
 export default function HelpPage() {

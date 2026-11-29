@@ -23,128 +23,148 @@ import pandas as pd
 from .settings import Settings
 
 
-def to_timeframe(daily: pd.DataFrame, timeframe: str) -> pd.DataFrame:
-    """Daily OHLCV -> weekly bars (Mon–Fri). Each bar is dated on its last trading day."""
-    if timeframe == "daily":
-        return daily.sort_values(["Symbol", "Date"]).copy()
-    d = daily.sort_values(["Symbol", "Date"]).copy()
-    d["_wk"] = d["Date"].dt.to_period("W-FRI")
-    w = d.groupby(["Symbol", "_wk"], sort=True).agg(
-        Date=("Date", "last"), Open=("Open", "first"), High=("High", "max"),
-        Low=("Low", "min"), Close=("Close", "last"), Volume=("Volume", "sum"),
-    ).reset_index().drop(columns="_wk")
-    return w
+class PositionSizer:
+    """Quantity, stop and target for a buy at `price` given current equity."""
+
+    def __init__(self, settings: Settings):
+        self.s = settings
+
+    def size(self, price: float, equity: float) -> dict:
+        stop = price * (1 - self.s.stop_loss_pct / 100)
+        target = price * (1 + self.s.target_pct / 100)
+        risk_per_share = price - stop
+        risk_budget = equity * self.s.risk_per_trade_pct / 100
+        if self.s.sizing_mode == "fixed_amount":
+            qty = math.floor(self.s.capital_per_stock / price)
+        else:
+            qty = math.floor(risk_budget / risk_per_share) if risk_per_share > 0 else 0
+            qty = min(qty, math.floor(equity * self.s.max_position_pct / 100 / price))
+        qty = max(qty, 0)
+        return {
+            "qty": qty,
+            "stop": round(stop, 2),
+            "target": round(target, 2),
+            "investment": round(qty * price, 2),
+            "max_loss": round(qty * (stop - price), 2),
+            "potential_gain": round(qty * (target - price), 2),
+            "capped": self.s.sizing_mode == "risk_pct" and qty > 0 and qty * risk_per_share < risk_budget * 0.999,
+        }
 
 
-def add_indicators(bars: pd.DataFrame, s: Settings) -> pd.DataFrame:
-    """Signals on the strategy timeframe (weekly by default)."""
-    df = bars.sort_values(["Symbol", "Date"]).copy()
-    g = df.groupby("Symbol", group_keys=False)
-    n = s.lookback_bars
-    df["Prior52WHigh"] = g["High"].transform(lambda x: x.shift(1).rolling(n, min_periods=n).max())
-    df["Low52W"] = g["Low"].transform(lambda x: x.rolling(n, min_periods=n).min())
-    probe = df["High"] if s.signal_price == "high" else df["Close"]
-    df["Signal"] = (probe >= df["Prior52WHigh"] * (1 - s.near_high_tolerance_pct / 100)).astype(int)
-    df["InZone"] = df["Signal"]
-    prev = df.groupby("Symbol")["Signal"].shift(1).fillna(0).astype(int)
-    run_id = (df["Signal"] != prev).cumsum()
-    df["DaysInZone"] = df.groupby(["Symbol", run_id]).cumcount().add(1).where(df["Signal"] == 1, 0)
-    df["Fresh"] = ((df["Signal"] == 1) & (prev == 0)).astype(int)
-    if s.trail_bars > 0:
-        df["TrailLow"] = g["Low"].transform(lambda x: x.rolling(s.trail_bars, min_periods=1).min())
-    else:
-        df["TrailLow"] = float("nan")
-    return df
 
 
-def position_size(price: float, equity: float, s: Settings) -> dict:
-    stop = price * (1 - s.stop_loss_pct / 100)
-    target = price * (1 + s.target_pct / 100)
-    risk_per_share = price - stop
-    risk_budget = equity * s.risk_per_trade_pct / 100
-    if s.sizing_mode == "fixed_amount":
-        qty = math.floor(s.capital_per_stock / price)
-    else:
-        qty = math.floor(risk_budget / risk_per_share) if risk_per_share > 0 else 0
-        qty = min(qty, math.floor(equity * s.max_position_pct / 100 / price))
-    qty = max(qty, 0)
-    return {
-        "qty": qty,
-        "stop": round(stop, 2),
-        "target": round(target, 2),
-        "investment": round(qty * price, 2),
-        "max_loss": round(qty * (stop - price), 2),
-        "potential_gain": round(qty * (target - price), 2),
-        "capped": s.sizing_mode == "risk_pct" and qty > 0 and qty * risk_per_share < risk_budget * 0.999,
-    }
+class BreakoutStrategy:
+    """52-week-high breakout: bars on the strategy timeframe, indicators, and today's scan."""
+
+    DAILY_52W_BARS = 252  # trading days in 52 weeks
+
+    def __init__(self, settings: Settings):
+        self.s = settings
+        self.sizer = PositionSizer(settings)
+
+    def to_timeframe(self, daily: pd.DataFrame) -> pd.DataFrame:
+        """Daily OHLCV -> weekly bars (Mon–Fri). Each bar is dated on its last trading day."""
+        if self.s.timeframe == "daily":
+            return daily.sort_values(["Symbol", "Date"]).copy()
+        d = daily.sort_values(["Symbol", "Date"]).copy()
+        d["_wk"] = d["Date"].dt.to_period("W-FRI")
+        w = d.groupby(["Symbol", "_wk"], sort=True).agg(
+            Date=("Date", "last"), Open=("Open", "first"), High=("High", "max"),
+            Low=("Low", "min"), Close=("Close", "last"), Volume=("Volume", "sum"),
+        ).reset_index().drop(columns="_wk")
+        return w
 
 
-DAILY_52W_BARS = 252  # trading days in 52 weeks
+
+    def indicators(self, bars: pd.DataFrame) -> pd.DataFrame:
+        """Signals on the strategy timeframe (weekly by default)."""
+        df = bars.sort_values(["Symbol", "Date"]).copy()
+        g = df.groupby("Symbol", group_keys=False)
+        n = self.s.lookback_bars
+        df["Prior52WHigh"] = g["High"].transform(lambda x: x.shift(1).rolling(n, min_periods=n).max())
+        df["Low52W"] = g["Low"].transform(lambda x: x.rolling(n, min_periods=n).min())
+        probe = df["High"] if self.s.signal_price == "high" else df["Close"]
+        df["Signal"] = (probe >= df["Prior52WHigh"] * (1 - self.s.near_high_tolerance_pct / 100)).astype(int)
+        df["InZone"] = df["Signal"]
+        prev = df.groupby("Symbol")["Signal"].shift(1).fillna(0).astype(int)
+        run_id = (df["Signal"] != prev).cumsum()
+        df["DaysInZone"] = df.groupby(["Symbol", run_id]).cumcount().add(1).where(df["Signal"] == 1, 0)
+        df["Fresh"] = ((df["Signal"] == 1) & (prev == 0)).astype(int)
+        if self.s.trail_bars > 0:
+            df["TrailLow"] = g["Low"].transform(lambda x: x.rolling(self.s.trail_bars, min_periods=1).min())
+        else:
+            df["TrailLow"] = float("nan")
+        return df
 
 
-def current_signals(daily: pd.DataFrame, tf_bars: pd.DataFrame, s: Settings,
-                    names: dict[str, tuple[str, str]], live_prices: dict[str, float] | None = None) -> pd.DataFrame:
-    """
-    Stocks whose price hit a new 52-week high on the latest trading day (today, or the last
-    working day when the market is closed): that day's High >= highest High of the previous
-    252 trading days. With a live Upstox price, LTP above the prior high also counts (today, intraday).
 
-    The buy plan uses the strategy settings: qty, initial SL, trailing SL (lowest low of the last
-    TRAIL_BARS strategy bars), effective StopLoss and target.
-    """
-    d = daily.sort_values(["Symbol", "Date"])
-    prior = d.groupby("Symbol")["High"].transform(
-        lambda x: x.shift(1).rolling(DAILY_52W_BARS, min_periods=DAILY_52W_BARS).max())
-    d = d.assign(Prior52WHigh=prior)
-    market_day = d["Date"].max()                       # latest trading day in the data
-    last = d.groupby("Symbol").tail(1)
-    last = last[last["Date"] == market_day]            # stale / suspended stocks drop out
-    trail = tf_bars.groupby("Symbol")["TrailLow"].last() if "TrailLow" in tf_bars else pd.Series(dtype=float)
-    # how many of the last 5 sessions also made a new high (momentum context)
-    d["_hit"] = (d["High"] >= d["Prior52WHigh"]).astype(int)
-    recent_hits = d.groupby("Symbol")["_hit"].apply(lambda x: int(x.tail(5).sum()))
+    def bars(self, daily: pd.DataFrame) -> pd.DataFrame:
+        """to_timeframe + indicators."""
+        return self.indicators(self.to_timeframe(daily))
 
-    rows = []
-    for _, r in last.iterrows():
-        if pd.isna(r["Prior52WHigh"]):
-            continue
-        live = (live_prices or {}).get(r["Symbol"])
-        hit_bar = r["High"] >= r["Prior52WHigh"]
-        hit_live = live is not None and live >= r["Prior52WHigh"]
-        if not (hit_bar or hit_live):
-            continue
-        price = live or r["Close"]
-        p = position_size(price, s.capital, s)
-        tl = trail.get(r["Symbol"])
-        tsl = round(float(tl), 2) if s.trail_bars > 0 and tl == tl and tl is not None and tl < price else None
-        stop = max(p["stop"], tsl or 0)
-        name, industry = names.get(r["Symbol"], ("", ""))
-        rows.append({
-            "symbol": r["Symbol"],
-            "name": name,
-            "industry": industry,
-            "hit_date": market_day.date().isoformat(),
-            "hit_on": "live" if hit_live and not hit_bar else "day_high",
-            "price": round(price, 2),
-            "price_source": "upstox_ltp" if live else "last_close",
-            "day_high": round(float(r["High"]), 2),
-            "prior_52w_high": round(float(r["Prior52WHigh"]), 2),
-            "pct_vs_52w_high": round((price / r["Prior52WHigh"] - 1) * 100, 2),
-            "hits_last_5_days": int(recent_hits.get(r["Symbol"], 0)),
-            "fresh_breakout": int(recent_hits.get(r["Symbol"], 0)) <= 1,
-            "qty": p["qty"],
-            "investment": p["investment"],
-            "initial_sl": p["stop"],
-            "tsl": tsl,
-            "stop_loss": round(stop, 2),
-            "target": p["target"],
-            "max_loss": round(p["qty"] * (stop - price), 2),
-            "potential_gain": p["potential_gain"],
-            "size_capped": p["capped"],
-        })
-    out = pd.DataFrame(rows)
-    if not out.empty:
-        out["_affordable"] = out["qty"] > 0
-        out = (out.sort_values(["_affordable", "fresh_breakout", "pct_vs_52w_high"], ascending=[False, False, False])
-                  .drop(columns="_affordable").reset_index(drop=True))
-    return out
+    def scan(self, daily: pd.DataFrame, tf_bars: pd.DataFrame, names: dict[str, tuple[str, str]],
+             live_prices: dict[str, float] | None = None) -> pd.DataFrame:
+        """
+        Stocks whose price hit a new 52-week high on the latest trading day (today, or the last
+        working day when the market is closed): that day's High >= highest High of the previous
+        252 trading days. With a live Upstox price, LTP above the prior high also counts (today, intraday).
+
+        The buy plan uses the strategy settings: qty, initial SL, trailing SL (lowest low of the last
+        TRAIL_BARS strategy bars), effective StopLoss and target.
+        """
+        d = daily.sort_values(["Symbol", "Date"])
+        prior = d.groupby("Symbol")["High"].transform(
+            lambda x: x.shift(1).rolling(self.DAILY_52W_BARS, min_periods=self.DAILY_52W_BARS).max())
+        d = d.assign(Prior52WHigh=prior)
+        market_day = d["Date"].max()                       # latest trading day in the data
+        last = d.groupby("Symbol").tail(1)
+        last = last[last["Date"] == market_day]            # stale / suspended stocks drop out
+        trail = tf_bars.groupby("Symbol")["TrailLow"].last() if "TrailLow" in tf_bars else pd.Series(dtype=float)
+        # how many of the last 5 sessions also made a new high (momentum context)
+        d["_hit"] = (d["High"] >= d["Prior52WHigh"]).astype(int)
+        recent_hits = d.groupby("Symbol")["_hit"].apply(lambda x: int(x.tail(5).sum()))
+
+        rows = []
+        for _, r in last.iterrows():
+            if pd.isna(r["Prior52WHigh"]):
+                continue
+            live = (live_prices or {}).get(r["Symbol"])
+            hit_bar = r["High"] >= r["Prior52WHigh"]
+            hit_live = live is not None and live >= r["Prior52WHigh"]
+            if not (hit_bar or hit_live):
+                continue
+            price = live or r["Close"]
+            p = self.sizer.size(price, self.s.capital)
+            tl = trail.get(r["Symbol"])
+            tsl = round(float(tl), 2) if self.s.trail_bars > 0 and tl == tl and tl is not None and tl < price else None
+            stop = max(p["stop"], tsl or 0)
+            name, industry = names.get(r["Symbol"], ("", ""))
+            rows.append({
+                "symbol": r["Symbol"],
+                "name": name,
+                "industry": industry,
+                "hit_date": market_day.date().isoformat(),
+                "hit_on": "live" if hit_live and not hit_bar else "day_high",
+                "price": round(price, 2),
+                "price_source": "upstox_ltp" if live else "last_close",
+                "day_high": round(float(r["High"]), 2),
+                "prior_52w_high": round(float(r["Prior52WHigh"]), 2),
+                "pct_vs_52w_high": round((price / r["Prior52WHigh"] - 1) * 100, 2),
+                "hits_last_5_days": int(recent_hits.get(r["Symbol"], 0)),
+                "fresh_breakout": int(recent_hits.get(r["Symbol"], 0)) <= 1,
+                "qty": p["qty"],
+                "investment": p["investment"],
+                "initial_sl": p["stop"],
+                "tsl": tsl,
+                "stop_loss": round(stop, 2),
+                "target": p["target"],
+                "max_loss": round(p["qty"] * (stop - price), 2),
+                "potential_gain": p["potential_gain"],
+                "size_capped": p["capped"],
+            })
+        out = pd.DataFrame(rows)
+        if not out.empty:
+            out["_affordable"] = out["qty"] > 0
+            out = (out.sort_values(["_affordable", "fresh_breakout", "pct_vs_52w_high"], ascending=[False, False, False])
+                      .drop(columns="_affordable").reset_index(drop=True))
+        return out

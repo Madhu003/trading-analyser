@@ -69,9 +69,8 @@ export const GLOSSARY = {
   survivorship: 'The test uses today’s NIFTY 100 list, so stocks that dropped out of the index (usually the losers) are missing. Real results would likely be a bit worse.',
 
   // orders
-  paper: 'Paper trading: orders are simulated and recorded in the Google Sheet’s Orders tab — no real money. Switch to live only in config.yaml.',
-  live: 'Live trading: real orders are sent to Upstox after you confirm them.',
+  live: 'Real orders: Buy and Sell place real orders in your Upstox demat account — only after you confirm each one in the popup.',
   guardrails: 'Checks run on the server before any order: stock is in NIFTY 100, value under the cap, stop < price < target, portfolio not full, not already held, no duplicate in 10 min, price hasn’t moved >2%, daily order limit, market open.',
   clear: 'Sell = cancel the stock’s GTT (stop-loss + target) and sell the whole holding at market.',
-  sheet_db: 'Every run, the NIFTY 100 list and every order are stored in your Google Sheet. The app reads the latest run back from it.',
+  database: 'All data — prices, the NIFTY 100 list, every run, every order — is stored in one SQLite file in backend/db/. The app reads the latest run back from it.',
 }

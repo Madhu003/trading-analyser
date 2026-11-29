@@ -45,7 +45,7 @@ export default function OrderDialog({ order, onClose, onDone }) {
     return () => clearTimeout(t)
   }, [secondsLeft])
 
-  const live = preview?.mode === 'live'
+  const live = true // every order is a real Upstox order
   const canConfirm = preview?.confirm_token && ack && secondsLeft > 0 && !busy && (!live || typed.trim().toUpperCase() === order.symbol)
 
   const confirm = async () => {
@@ -70,8 +70,8 @@ export default function OrderDialog({ order, onClose, onDone }) {
       <div className="dialog-head">
         <h2 id="order-title">
           {buy ? 'Buy' : 'Sell'} {order.symbol}
-          <span className={`badge ${live ? 'neg' : 'warn'}`}>{live ? 'LIVE — real money' : 'PAPER — simulated'}</span>
-          <Info term={live ? 'live' : 'paper'} />
+          <span className="badge neg">REAL ORDER — Upstox</span>
+          <Info term="live" />
         </h2>
         <button className="icon-btn" onClick={onClose} aria-label="Close"><LuX /></button>
       </div>
@@ -79,7 +79,7 @@ export default function OrderDialog({ order, onClose, onDone }) {
       {done ? (
         <div className="dialog-body">
           <div className={`alert ${done.status === 'FAILED' ? 'neg' : 'pos'}`}>
-            {done.mode === 'paper' ? 'Paper order recorded' : 'Order sent to Upstox'} — status <strong>{done.status}</strong>
+            Order sent to Upstox — status <strong>{done.status}</strong>
             {done.gtt_id && <> · GTT {done.gtt_id}</>}{done.order_id && <> · order {done.order_id}</>}
             <div className="small muted">{done.message}</div>
           </div>
@@ -156,7 +156,7 @@ export default function OrderDialog({ order, onClose, onDone }) {
           <div className="dialog-foot">
             <button onClick={onClose}>Cancel</button>
             <button className={live ? 'danger' : 'primary'} disabled={!canConfirm} onClick={confirm}>
-              {busy ? 'Working…' : `Confirm ${buy ? 'buy' : 'sell'}${live ? ' (live)' : ' (paper)'}`}
+              {busy ? 'Working…' : `Confirm ${buy ? 'buy' : 'sell'} on Upstox`}
             </button>
           </div>
         </div>

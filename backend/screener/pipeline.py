@@ -1,77 +1,93 @@
-"""One function that runs everything: universe -> prices -> signals -> backtest -> outputs."""
+"""Runs everything: universe -> prices -> signals -> backtest -> save to the database."""
 from __future__ import annotations
 
 import logging
 from datetime import datetime
 from typing import Any
 
-from . import report
-from .backtest import run_backtest
-from .data import load_prices
-from .settings import Settings, load_settings
-from .strategy import add_indicators, current_signals, to_timeframe
-from .universe import load_universe
+import pandas as pd
+
+from .backtest import Backtester
+from .data import MarketData
+from .db import Database
+from .report import ConsoleReport, ResultSerializer
+from .settings import Settings
+from .strategy import BreakoutStrategy
+from .universe import Stock, Universe
 from .upstox import UpstoxClient
 
 log = logging.getLogger("screener")
 
 
-def run(overrides: dict[str, Any] | None = None, settings: Settings | None = None,
-        save: bool | None = None, verbose: bool = True) -> dict:
-    """Returns a JSON-able result. Saved to the Google Sheet when configured (save_to_sheet)."""
-    s = settings or load_settings(overrides)
-    if verbose:
-        report.print_settings(s)
+class ScreenerPipeline:
+    """One screen + backtest run for a Settings object."""
 
-    stocks = load_universe(s)
-    if not stocks:
-        raise ValueError("Universe is empty — check SYMBOLS")
-    names = {x.symbol: (x.name, x.industry) for x in stocks}
+    LTP_MAX_GAP = 0.20  # ignore a live price >20% from the last close (split/bonus mismatch)
 
-    prices, source = load_prices(s, stocks)
-    log.info("Loaded %d bars for %d symbols from %s", len(prices), prices["Symbol"].nunique(), source)
-    tf_bars = add_indicators(to_timeframe(prices, s.timeframe), s)
+    def __init__(self, settings: Settings):
+        self.s = settings
+        self.db = Database.open(settings.db_file)
+        self.universe = Universe(settings, self.db)
+        self.market = MarketData(settings, self.db)
+        self.strategy = BreakoutStrategy(settings)
+        self.backtester = Backtester(settings)
+        self.console = ConsoleReport()
 
-    live = {}
-    if s.use_live_ltp and s.has_upstox_token and source != "dummy":
+    @classmethod
+    def from_overrides(cls, overrides: dict[str, Any] | None = None) -> "ScreenerPipeline":
+        return cls(Settings.load(overrides))
+
+    def run(self, save: bool | None = None, verbose: bool = True) -> dict:
+        """Returns a JSON-able result, saved to the SQLite database unless save=False."""
+        s = self.s
+        if verbose:
+            self.console.settings(s)
+
+        stocks = self.universe.stocks()
+        if not stocks:
+            raise ValueError("Universe is empty — check SYMBOLS")
+        prices, source = self.market.load(stocks)
+        log.info("Loaded %d bars for %d symbols from %s", len(prices), prices["Symbol"].nunique(), source)
+        tf_bars = self.strategy.bars(prices)
+        live = self._live_prices(stocks, prices, source)
+
+        result = {
+            "run_at": datetime.now().isoformat(timespec="seconds"),
+            "data_source": source,
+            "live_prices": bool(live),
+            "settings": s.public_dict(),
+            "market_date": prices["Date"].max().date().isoformat(),
+            "signals": self.strategy.scan(prices, tf_bars, {x.symbol: (x.name, x.industry) for x in stocks}, live),
+            "backtest": self.backtester.run(prices, tf_bars, live),
+        }
+        if verbose:
+            self.console.result(result)
+        result = ResultSerializer.to_jsonable(result)
+        if save if save is not None else s.save_runs:
+            self._save(result)
+        return result
+
+    # ------------------------------------------------------------ steps
+    def _live_prices(self, stocks: list[Stock], prices: pd.DataFrame, source: str) -> dict[str, float]:
+        if not (self.s.use_live_ltp and self.s.has_upstox_token and source != "dummy"):
+            return {}
         try:
-            by_key = UpstoxClient(s).ltp([x.upstox_key for x in stocks])
-            live = {x.symbol: by_key[x.upstox_key] for x in stocks if x.upstox_key in by_key}
-            # Guard: history may be split-adjusted (Yahoo) while LTP is not, or vice versa.
-            # A live price >20% away from the last close is almost always that mismatch.
-            last = prices.groupby("Symbol")["Close"].last()
-            bad = {k: v for k, v in live.items() if k in last and abs(v / last[k] - 1) > 0.20}
-            for k, v in bad.items():
-                log.warning("[UPSTOX] %s LTP %.2f vs last close %.2f — likely split/bonus mismatch, using close",
-                            k, v, last[k])
-                live.pop(k)
-            log.info("Upstox LTP for %d symbols", len(live))
+            by_key = UpstoxClient(self.s).ltp([x.upstox_key for x in stocks])
         except Exception as exc:
             log.warning("[UPSTOX] LTP failed (%s) — using last close", exc)
+            return {}
+        live = {x.symbol: by_key[x.upstox_key] for x in stocks if x.upstox_key in by_key}
+        # Guard: if a split/bonus wasn't detected in the history, LTP and the last close disagree hugely.
+        last = prices.groupby("Symbol")["Close"].last()
+        for k, v in [(k, v) for k, v in live.items() if k in last and abs(v / last[k] - 1) > self.LTP_MAX_GAP]:
+            log.warning("[UPSTOX] %s LTP %.2f vs last close %.2f — likely split/bonus mismatch, using close", k, v, last[k])
+            live.pop(k)
+        log.info("Upstox LTP for %d symbols", len(live))
+        return live
 
-    result = {
-        "run_at": datetime.now().isoformat(timespec="seconds"),
-        "data_source": source,
-        "live_prices": bool(live),
-        "settings": s.public_dict(),
-        "market_date": prices["Date"].max().date().isoformat(),
-        "signals": current_signals(prices, tf_bars, s, names, live),
-        "backtest": run_backtest(prices, tf_bars, s, live),
-    }
-
-    if verbose:
-        report.print_result(result)
-    result = report.to_jsonable(result)
-
-    if save if save is not None else s.save_to_sheet:
-        from .store import StoreError, connect
-
+    def _save(self, result: dict) -> None:
         try:
-            result["sheet_url"] = connect(s).save_run(result)
-        except StoreError as exc:
-            log.warning("[SHEET] not saved: %s", exc)
-            result["storage_error"] = str(exc)
+            result["run_id"] = self.db.save_run(result, self.s.keep_runs)
         except Exception as exc:
-            log.error("[SHEET] save failed: %s", exc)
+            log.error("[DB] save failed: %s", exc)
             result["storage_error"] = f"{exc.__class__.__name__}: {exc}"
-    return result
