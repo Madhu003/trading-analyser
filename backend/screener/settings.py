@@ -12,13 +12,18 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .constants import (
+    DEFAULT_UPSTOX_REDIRECT_URI, TOKEN_KV_KEY, DataSource, Env, Paths, SameBarRule, SignalPrice, SizingMode,
+    TargetAction, Timeframe, values,
+)
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-CONFIG_FILE = BACKEND_DIR / "config.yaml"
+CONFIG_FILE = BACKEND_DIR / Paths.CONFIG_FILE
 
 try:  # optional: python-dotenv
     from dotenv import load_dotenv
 
-    load_dotenv(BACKEND_DIR / ".env")
+    load_dotenv(BACKEND_DIR / Paths.ENV_FILE)
 except ImportError:
     pass
 
@@ -27,7 +32,7 @@ except ImportError:
 class Settings:
     # --- money / risk ---
     capital: float = 100_000
-    sizing_mode: str = "fixed_amount"    # fixed_amount: CAPITAL_PER_STOCK each | risk_pct: risk % of equity
+    sizing_mode: str = SizingMode.FIXED_AMOUNT    # fixed_amount: CAPITAL_PER_STOCK each | risk_pct: risk % of equity
     capital_per_stock: float = 5_000
     risk_per_trade_pct: float = 2.0      # used when sizing_mode = risk_pct
     stop_loss_pct: float = 30.0          # stop = entry * (1 - 30%)
@@ -37,13 +42,13 @@ class Settings:
     cost_per_side_pct: float = 0.1       # brokerage+STT+slippage per buy/sell
 
     # --- signal (LearnApp system: weekly bars, buy Friday 3 PM on a new 52-week high) ---
-    timeframe: str = "weekly"            # weekly | daily
+    timeframe: str = Timeframe.WEEKLY            # weekly | daily
     lookback_bars: int = 52              # 52 weekly bars = 52-week high (use 252 with daily)
-    signal_price: str = "high"           # high: bar's High crosses prior range | close: closes above it
+    signal_price: str = SignalPrice.HIGH           # high: bar's High crosses prior range | close: closes above it
     near_high_tolerance_pct: float = 0.0 # 0 = must make a new high; 1 = within 1% also counts
     trail_bars: int = 10                 # trailing SL = lowest Low of last N bars (0 = off)
-    target_action: str = "exit"          # exit: sell at target (GTT OCO) | hold: keep, trail only
-    same_bar_rule: str = "stop_first"    # if SL and target both touched in one bar
+    target_action: str = TargetAction.EXIT          # exit: sell at target (GTT OCO) | hold: keep, trail only
+    same_bar_rule: str = SameBarRule.STOP_FIRST    # if SL and target both touched in one bar
     time_stop_days: int = 0              # 0 = off; else exit after N calendar days
 
     # --- backtest window ---
@@ -51,7 +56,7 @@ class Settings:
     backtest_end: str = ""               # "" = today
 
     # --- data ---
-    data_source: str = "upstox"          # upstox (real data) | dummy (tests only)
+    data_source: str = DataSource.UPSTOX          # upstox (real data) | dummy (tests only)
     allow_dummy_fallback: bool = False
     use_live_ltp: bool = True            # price today's signals with Upstox LTP
     symbols: list[str] = field(default_factory=list)  # [] = full NIFTY 100
@@ -63,7 +68,7 @@ class Settings:
     duplicate_window_min: int = 10       # block a repeat order for the same stock within N minutes
 
     # --- storage: SQLite database in backend/db/ ---
-    db_path: str = "db/trading.sqlite3"
+    db_path: str = f"{Paths.DB_DIR}/{Paths.DB_FILE}"
     save_runs: bool = True
     keep_runs: int = 30                  # older runs are deleted (0 = keep all)
 
@@ -71,7 +76,7 @@ class Settings:
     # --- secrets (from env, never serialised to the UI) ---
     upstox_api_key: str = ""
     upstox_api_secret: str = ""
-    upstox_redirect_uri: str = "http://localhost:8000/api/upstox/callback"
+    upstox_redirect_uri: str = DEFAULT_UPSTOX_REDIRECT_URI
     upstox_access_token: str = ""
 
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
@@ -114,32 +119,32 @@ class Settings:
             errs.append("risk_per_trade_pct must be between 0 and 100")
         if self.lookback_bars < 10:
             errs.append("lookback_bars must be >= 10")
-        if self.timeframe not in ("weekly", "daily"):
-            errs.append("timeframe must be weekly or daily")
-        if self.signal_price not in ("high", "close"):
-            errs.append("signal_price must be high or close")
+        if self.timeframe not in values(Timeframe):
+            errs.append(f"timeframe must be one of {sorted(values(Timeframe))}")
+        if self.signal_price not in values(SignalPrice):
+            errs.append(f"signal_price must be one of {sorted(values(SignalPrice))}")
         if self.trail_bars < 0:
             errs.append("trail_bars must be >= 0")
-        if self.sizing_mode not in ("fixed_amount", "risk_pct"):
-            errs.append("sizing_mode must be fixed_amount or risk_pct")
-        if self.sizing_mode == "fixed_amount" and not 0 < self.capital_per_stock <= self.capital:
+        if self.sizing_mode not in values(SizingMode):
+            errs.append(f"sizing_mode must be one of {sorted(values(SizingMode))}")
+        if self.sizing_mode == SizingMode.FIXED_AMOUNT and not 0 < self.capital_per_stock <= self.capital:
             errs.append("capital_per_stock must be > 0 and <= capital")
-        if self.target_action not in ("hold", "exit"):
-            errs.append("target_action must be exit or hold")
-        if self.same_bar_rule not in ("stop_first", "target_first"):
-            errs.append("same_bar_rule must be stop_first or target_first")
-        if self.data_source not in ("upstox", "dummy"):
-            errs.append("data_source must be upstox (dummy is for tests only)")
+        if self.target_action not in values(TargetAction):
+            errs.append(f"target_action must be one of {sorted(values(TargetAction))}")
+        if self.same_bar_rule not in values(SameBarRule):
+            errs.append(f"same_bar_rule must be one of {sorted(values(SameBarRule))}")
+        if self.data_source not in values(DataSource):
+            errs.append(f"data_source must be one of {sorted(values(DataSource))}")
         if errs:
             raise ValueError("; ".join(errs))
 
 
     # ------------------------------------------------------------------ loading
     ENV_MAP = {
-        "upstox_api_key": "UPSTOX_API_KEY",
-        "upstox_api_secret": "UPSTOX_API_SECRET",
-        "upstox_redirect_uri": "UPSTOX_REDIRECT_URI",
-        "upstox_access_token": "UPSTOX_ACCESS_TOKEN",
+        "upstox_api_key": Env.UPSTOX_API_KEY,
+        "upstox_api_secret": Env.UPSTOX_API_SECRET,
+        "upstox_redirect_uri": Env.UPSTOX_REDIRECT_URI,
+        "upstox_access_token": Env.UPSTOX_ACCESS_TOKEN,
     }
 
     @classmethod
@@ -167,20 +172,20 @@ class Settings:
 class TokenStore:
     """Today's Upstox access token, kept in the database (kv table)."""
 
-    KEY = "upstox_access_token"
+    KEY = TOKEN_KV_KEY
 
     def __init__(self, db_file: Path):
         self.db_file = db_file
 
-    def _db(self):
-        from .db import Database
+    def _repo(self):
+        from .repositories import Repositories
 
-        return Database.open(self.db_file)
+        return Repositories.for_db_file(self.db_file).kv
 
     def read(self) -> str:
         """The saved token, or "" if it was issued on an earlier day (Upstox tokens expire daily)."""
-        value, updated = self._db().kv_get(self.KEY)
+        value, updated = self._repo().get(self.KEY)
         return value if value and updated and updated[:10] == date.today().isoformat() else ""
 
     def save(self, token: str) -> None:
-        self._db().kv_set(self.KEY, token)
+        self._repo().set(self.KEY, token)

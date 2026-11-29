@@ -10,20 +10,20 @@ from pathlib import Path
 
 import pandas as pd
 
-from screener.db import Database
+from screener.repositories import Repositories
 
 
 def main():
     tmp = Path(tempfile.mkdtemp()) / "test.sqlite3"
-    db = Database(tmp)
+    repos = Repositories.for_db_file(tmp)
     overrides = {"data_source": "dummy", "allow_dummy_fallback": True, "symbols": ["TCS", "INFY", "RELIANCE", "ITC"],
                  "db_path": str(tmp)}
 
     from screener.pipeline import ScreenerPipeline
 
     result = ScreenerPipeline.from_overrides(overrides).run(save=False, verbose=False)
-    run_id = db.save_run(result, keep_runs=2)
-    back = db.load_run()
+    run_id = repos.runs.save(result, keep_runs=2)
+    back = repos.runs.latest()
     assert back["run_id"] == run_id and back["run_at"] == result["run_at"]
     assert back["settings"] == result["settings"]
     assert back["backtest"]["summary"] == result["backtest"]["summary"]
@@ -39,33 +39,33 @@ def main():
     print(f"run round trip OK: {len(back['backtest']['ledger'])} ledger rows, "
           f"{len(back['backtest']['equity_curve'])} equity points")
 
-    db.save_run(result, keep_runs=2)
-    db.save_run(result, keep_runs=2)
-    runs = db.list_runs()
-    assert len(runs) == 2 and db.load_run(run_id) is None, "oldest run pruned"
+    repos.runs.save(result, keep_runs=2)
+    repos.runs.save(result, keep_runs=2)
+    runs = repos.runs.list()
+    assert len(runs) == 2 and repos.runs.get(run_id) is None, "oldest run pruned"
     print("pruning OK: keep_runs=2 keeps", [r["run_id"] for r in runs])
 
     prices = pd.DataFrame({"Date": pd.bdate_range("2024-01-01", periods=5), "Open": [1, 2, 3, 4, 5.0],
                            "High": [2, 3, 4, 5, 6.0], "Low": [0.5, 1, 2, 3, 4.0], "Close": [1.5, 2.5, 3.5, 4.5, 5.5],
                            "Volume": [10, 20, 30, 40, 50]})
-    db.save_prices("yfinance", "TCS", prices)
-    got = db.load_prices("yfinance", ["TCS"])
+    repos.prices.replace("upstox", "TCS", prices)
+    got = repos.prices.load("upstox", ["TCS"])
     assert len(got) == 5 and got["Close"].tolist() == prices["Close"].tolist()
-    assert db.price_fetched_on("yfinance", ["TCS"])["TCS"][1] == "2024-01-01"
+    assert repos.prices.fetch_info("upstox", ["TCS"])["TCS"][1] == "2024-01-01"
     print("prices OK")
 
-    db.save_universe([{"symbol": "TCS", "name": "TCS Ltd.", "industry": "IT", "isin": "INE467B01029"}])
-    rows, refreshed = db.load_universe()
+    repos.universe.replace([{"symbol": "TCS", "name": "TCS Ltd.", "industry": "IT", "isin": "INE467B01029"}])
+    rows, refreshed = repos.universe.load()
     assert rows[0]["isin"] == "INE467B01029" and refreshed
     print("universe OK")
 
-    db.add_order({"time": "2026-11-29T10:00:00+05:30", "mode": "paper", "action": "BUY", "symbol": "TCS", "qty": 2,
+    repos.orders.add({"time": "2026-11-29T10:00:00+05:30", "mode": "paper", "action": "BUY", "symbol": "TCS", "qty": 2,
                   "price": 2500.0, "status": "PAPER_FILLED"})
-    assert db.orders()[0]["symbol"] == "TCS"
-    db.kv_set("upstox_access_token", "secret")
-    assert db.kv_get("upstox_access_token")[0] == "secret"
+    assert repos.orders.all()[0]["symbol"] == "TCS"
+    repos.kv.set("upstox_access_token", "secret")
+    assert repos.kv.get("upstox_access_token")[0] == "secret"
     print("orders + kv OK")
-    print("stats:", db.stats())
+    print("stats:", repos.stats.stats())
     print("all database tests passed")
 
 

@@ -19,6 +19,7 @@ import sys
 import webbrowser
 from urllib.parse import parse_qs, urlparse
 
+from screener.constants import LOG_DATE_FORMAT, LOG_FORMAT, DataSource, TargetAction, Timeframe, values
 from screener.pipeline import ScreenerPipeline
 from screener.settings import Settings
 from screener.universe import Universe
@@ -40,7 +41,7 @@ class CommandLine:
 
     def main(self, argv: list[str] | None = None) -> None:
         a = self.parser.parse_args(argv)
-        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
+        logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
         try:
             {"login": self.login, "quote": self.quote}.get(a.cmd, self.run)(a)
         except Exception as exc:
@@ -51,7 +52,7 @@ class CommandLine:
     def run(self, a) -> None:
         overrides = {field: getattr(a, flag) for flag, field in self.FLAGS.items() if getattr(a, flag) is not None}
         if a.dummy:
-            overrides.update(data_source="dummy")
+            overrides.update(data_source=DataSource.DUMMY)
         result = ScreenerPipeline.from_overrides(overrides).run(save=False if a.no_save else None)
         if result.get("run_id"):
             print(f"\n  Saved as run {result['run_id']} in backend/db/")
@@ -99,15 +100,15 @@ class CommandLine:
         parser.add_argument("--slots", type=int, help="max open positions")
         parser.add_argument("--cost", type=float, help="cost %% per side")
         parser.add_argument("--lookback", type=int, help="52W lookback in bars (52 weekly / 252 daily)")
-        parser.add_argument("--timeframe", choices=["weekly", "daily"])
+        parser.add_argument("--timeframe", choices=sorted(values(Timeframe)))
         parser.add_argument("--trail-bars", dest="trail_bars", type=int, help="trailing SL = lowest low of N bars (0=off)")
-        parser.add_argument("--target-action", dest="target_action", choices=["exit", "hold"])
+        parser.add_argument("--target-action", dest="target_action", choices=sorted(values(TargetAction)))
         parser.add_argument("--per-stock", dest="per_stock", type=float, help="capital per stock (fixed sizing)")
         parser.add_argument("--tolerance", type=float, help="%% below 52W high still counted")
         parser.add_argument("--time-stop", dest="time_stop", type=int, help="exit after N days (0=off)")
         parser.add_argument("--start")
         parser.add_argument("--end")
-        parser.add_argument("--source", choices=["upstox", "dummy"])
+        parser.add_argument("--source", choices=sorted(values(DataSource)))
         parser.add_argument("--symbols", nargs="+")
         parser.add_argument("--no-save", dest="no_save", action="store_true", help="don't save the run to the database")
         parser.add_argument("--dummy", action="store_true", help="fake data, for testing the pipeline")

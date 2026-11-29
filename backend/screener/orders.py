@@ -23,16 +23,18 @@ import logging
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
-from .db import Database
+from .constants import (
+    IST, LOGGER_NAME, NSE_CLOSE, NSE_OPEN, ORDER_MODE_LIVE, GttLeg, Limits, OrderLogStatus, Side, ToolStatus, Upstox,
+)
+from .repositories import OrderRepository, Repositories
 from .settings import Settings
 from .tool_portfolio import ToolPortfolio
 from .universe import Stock, Universe
 from .upstox import UpstoxClient
 
-log = logging.getLogger("screener")
-IST = timezone(timedelta(hours=5, minutes=30))
+log = logging.getLogger(LOGGER_NAME)
 
 
 def now_ist() -> datetime:
@@ -57,7 +59,7 @@ class Check:
 class ConfirmationTokens:
     """One-time tokens binding a confirmation popup to exactly one previewed order."""
 
-    TTL = 120
+    TTL = Limits.CONFIRM_TOKEN_TTL_SECONDS
     _store: dict[str, tuple[float, dict]] = {}  # process-wide
 
     @classmethod
@@ -82,27 +84,27 @@ class ConfirmationTokens:
 class OrderGuardrails:
     """Server-side checks that run before any order can be confirmed."""
 
-    def __init__(self, settings: Settings, db: Database, client: UpstoxClient):
-        self.s, self.db, self.client = settings, db, client
+    def __init__(self, settings: Settings, orders: OrderRepository, client: UpstoxClient):
+        self.s, self.orders, self.client = settings, orders, client
 
     def market_open(self) -> Check:
         try:
-            st = self.client.market_status("NSE")
-            return Check("Market open", st == "NORMAL_OPEN", True, f"NSE status: {st}")
+            st = self.client.market_status(Upstox.EXCHANGE)
+            return Check("Market open", st == Upstox.MARKET_OPEN_STATUS, True, f"NSE status: {st}")
         except Exception as exc:
             n = now_ist()
-            open_ = n.weekday() < 5 and (9, 15) <= (n.hour, n.minute) < (15, 30)
+            open_ = n.weekday() < 5 and NSE_OPEN <= (n.hour, n.minute) < NSE_CLOSE
             return Check("Market open", open_, True,
                          f"{n:%a %H:%M} IST — NSE hours are Mon–Fri 09:15–15:30 (status call failed: {exc.__class__.__name__})")
 
     def daily_limit(self) -> Check:
         today = now_ist().date().isoformat()
-        n = sum(1 for r in self.db.orders() if str(r.get("time", "")).startswith(today) and r.get("status") != "FAILED")
+        n = sum(1 for r in self.orders.all() if str(r.get("time", "")).startswith(today) and r.get("status") != OrderLogStatus.FAILED)
         return Check("Orders today", n < self.s.max_orders_per_day, True, f"{n} of {self.s.max_orders_per_day} allowed per day")
 
     def no_duplicate(self, symbol: str) -> Check:
         cutoff = now_ist() - timedelta(minutes=self.s.duplicate_window_min)
-        recent = [r for r in self.db.orders() if r.get("symbol") == symbol and r.get("status") != "FAILED"
+        recent = [r for r in self.orders.all() if r.get("symbol") == symbol and r.get("status") != OrderLogStatus.FAILED
                   and datetime.fromisoformat(str(r["time"])) > cutoff]
         return Check("No duplicate", not recent, True,
                      f"no order for {symbol} in the last {self.s.duplicate_window_min} min" if not recent
@@ -126,7 +128,7 @@ class OrderGuardrails:
     def buy_checks(self, symbol: str, qty: int, price: float, value: float, stop: float, target: float,
                    tool_active: list[dict], held_qty: dict[str, int]) -> list[Check]:
         mine = next((p for p in tool_active if p["symbol"] == symbol), None)
-        outside = held_qty.get(symbol, 0) - (int(mine["qty"]) if mine and mine["status"] != "PENDING" else 0)
+        outside = held_qty.get(symbol, 0) - (int(mine["qty"]) if mine and mine["status"] != ToolStatus.PENDING else 0)
         checks = [
             Check("Quantity", qty >= 1, True, f"{qty} shares"),
             Check("Order value cap", value <= self.s.max_order_value, True,
@@ -153,7 +155,7 @@ class OrderGuardrails:
 class UpstoxOrderExecutor:
     """Sends confirmed orders to Upstox."""
 
-    TAG = "52wh"
+    TAG = Upstox.ORDER_TAG
 
     def __init__(self, client: UpstoxClient):
         self.client = client
@@ -161,15 +163,15 @@ class UpstoxOrderExecutor:
     def buy_with_gtt(self, plan: dict) -> dict:
         sdk, api = self.client.connect()
         body = sdk.GttPlaceOrderRequest(
-            type="MULTIPLE", quantity=plan["qty"], product="D", instrument_token=plan["instrument_key"],
-            transaction_type="BUY", rules=[
-                sdk.GttRule(strategy="ENTRY", trigger_type="IMMEDIATE", trigger_price=plan["price"]),
-                sdk.GttRule(strategy="TARGET", trigger_type="IMMEDIATE", trigger_price=plan["target"]),
-                sdk.GttRule(strategy="STOPLOSS", trigger_type="IMMEDIATE", trigger_price=plan["stop_loss"]),
+            type=Upstox.GTT_TYPE_MULTIPLE, quantity=plan["qty"], product=Upstox.PRODUCT_DELIVERY,
+            instrument_token=plan["instrument_key"], transaction_type=Side.BUY, rules=[
+                sdk.GttRule(strategy=GttLeg.ENTRY, trigger_type=Upstox.TRIGGER_IMMEDIATE, trigger_price=plan["price"]),
+                sdk.GttRule(strategy=GttLeg.TARGET, trigger_type=Upstox.TRIGGER_IMMEDIATE, trigger_price=plan["target"]),
+                sdk.GttRule(strategy=GttLeg.STOPLOSS, trigger_type=Upstox.TRIGGER_IMMEDIATE, trigger_price=plan["stop_loss"]),
             ])
         resp = sdk.OrderApiV3(api).place_gtt_order(body)
         ids = (resp.data.gtt_order_ids if resp and resp.data else None) or []
-        return {"status": "GTT_PLACED", "gtt_id": ",".join(ids), "message": "buy + SL + target GTT placed"}
+        return {"status": OrderLogStatus.GTT_PLACED, "gtt_id": ",".join(ids), "message": "buy + SL + target GTT placed"}
 
     def sell_and_clear(self, plan: dict) -> dict:
         sdk, api = self.client.connect()
@@ -180,13 +182,13 @@ class UpstoxOrderExecutor:
                 orders.cancel_gtt_order(sdk.GttCancelOrderRequest(gtt_order_id=gid))
             msgs.append(f"cancelled GTT {plan['gtt_id']}")
         body = sdk.PlaceOrderV3Request(
-            quantity=plan["qty"], product="D", validity="DAY", price=0.0, tag=self.TAG,
-            instrument_token=plan["instrument_key"], order_type="MARKET", transaction_type="SELL",
+            quantity=plan["qty"], product=Upstox.PRODUCT_DELIVERY, validity=Upstox.VALIDITY_DAY, price=0.0, tag=self.TAG,
+            instrument_token=plan["instrument_key"], order_type=Upstox.ORDER_TYPE_MARKET, transaction_type=Side.SELL,
             disclosed_quantity=0, trigger_price=0.0, is_amo=False, slice=True)
         resp = orders.place_order(body)
         ids = (resp.data.order_ids if resp and resp.data else None) or []
         msgs.append("market sell placed")
-        return {"status": "SELL_PLACED", "order_id": ",".join(ids), "gtt_id": plan.get("gtt_id"),
+        return {"status": OrderLogStatus.SELL_PLACED, "order_id": ",".join(ids), "gtt_id": plan.get("gtt_id"),
                 "message": "; ".join(msgs)}
 
 
@@ -195,19 +197,19 @@ class OrderService:
 
     def __init__(self, settings: Settings):
         self.s = settings
-        self.db = Database.open(settings.db_file)
+        self.repos = Repositories.for_db_file(settings.db_file)
         self.client = UpstoxClient(settings)
-        self.universe = Universe(settings, self.db)
-        self.guardrails = OrderGuardrails(settings, self.db, self.client)
+        self.universe = Universe(settings, self.repos)
+        self.guardrails = OrderGuardrails(settings, self.repos.orders, self.client)
         self.executor = UpstoxOrderExecutor(self.client)
-        self.tool = ToolPortfolio(self.db)
+        self.tool = ToolPortfolio.for_repos(self.repos)
 
     # ------------------------------------------------------------ log & positions
     def orders(self) -> list[dict]:
-        return self.db.orders()
+        return self.repos.orders.all()
 
     def _record(self, row: dict) -> int:
-        return self.db.add_order({"time": now_ist().isoformat(timespec="seconds"), "mode": "live", **row})
+        return self.repos.orders.add({"time": now_ist().isoformat(timespec="seconds"), "mode": ORDER_MODE_LIVE, **row})
 
     def held_qty(self) -> dict[str, int]:
         from .broker import Broker
@@ -218,7 +220,7 @@ class OrderService:
     def preview(self, action: str, symbol: str, qty: int | None = None, price: float | None = None,
                 stop_loss: float | None = None, target: float | None = None) -> dict:
         action, symbol = action.upper(), symbol.upper()
-        if action not in ("BUY", "SELL"):
+        if action not in (Side.BUY, Side.SELL):
             raise OrderError("action must be BUY or SELL")
         stock = self.universe.get(symbol)
         checks = [Check("NIFTY 100 stock", stock is not None, True, f"{symbol} is{'' if stock else ' not'} in NIFTY 100")]
@@ -236,7 +238,7 @@ class OrderService:
             raise OrderError("No price available — connect Upstox")
 
         held = self.held_qty()
-        if action == "BUY":
+        if action == Side.BUY:
             plan, more = self._buy_plan(stock, int(qty or 0), live_price, stop_loss, target, held)
         else:
             plan, more = self._sell_plan(stock, qty, live_price, held)
@@ -265,7 +267,7 @@ class OrderService:
     def _sell_plan(self, stock: Stock, qty, price: float, held: dict[str, int]):
         """Sells only the tool's own shares of this stock — never shares bought directly in Upstox."""
         pos = self.tool.active_for(stock.symbol)
-        tool_qty = int(pos["qty"]) if pos and pos["status"] == "OPEN" else 0
+        tool_qty = int(pos["qty"]) if pos and pos["status"] == ToolStatus.OPEN else 0
         in_demat = held.get(stock.symbol, 0)
         qty = int(qty or tool_qty)
         checks = [
@@ -290,7 +292,7 @@ class OrderService:
     def _finish(self, action: str, symbol: str, plan: dict, checks: list[Check]) -> dict:
         out = [c.to_dict() for c in checks]
         blocked = [c["check"] for c in out if c["blocking"] and not c["ok"]]
-        preview = {"mode": "live", "action": action, "symbol": symbol, "plan": plan, "checks": out,
+        preview = {"mode": ORDER_MODE_LIVE, "action": action, "symbol": symbol, "plan": plan, "checks": out,
                    "blocked_by": blocked, "steps": self._steps(action, plan)}
         if not blocked:
             preview.update(confirm_token=ConfirmationTokens.issue(preview), expires_in=ConfirmationTokens.TTL)
@@ -300,7 +302,7 @@ class OrderService:
     def _steps(action: str, plan: dict) -> list[str]:
         if not plan:
             return []
-        if action == "BUY":
+        if action == Side.BUY:
             return [f"Upstox GTT (MULTIPLE, delivery): ENTRY buy {plan['qty']} now at market (~₹{plan['price']:,.2f})",
                     f"STOPLOSS leg: sell all if price falls to ₹{plan['stop_loss']:,.2f}",
                     f"TARGET leg: sell all if price reaches ₹{plan['target']:,.2f}",
@@ -315,17 +317,17 @@ class OrderService:
         row = {"action": action, "symbol": symbol, "qty": plan["qty"], "price": plan["price"],
                "stop_loss": plan.get("stop_loss"), "target": plan.get("target"), "value": plan["value"]}
         try:
-            row.update(self.executor.buy_with_gtt(plan) if action == "BUY" else self.executor.sell_and_clear(plan))
+            row.update(self.executor.buy_with_gtt(plan) if action == Side.BUY else self.executor.sell_and_clear(plan))
         except Exception as exc:
             body = getattr(exc, "body", None)
-            row.update(status="FAILED", message=f"{exc.__class__.__name__}: {body or exc}"[:500])
+            row.update(status=OrderLogStatus.FAILED, message=f"{exc.__class__.__name__}: {body or exc}"[:Limits.ORDER_MESSAGE_MAX])
             self._record(row)
             raise OrderError(f"Upstox rejected the order: {row['message']}") from exc
         order_row = self._record(row)
-        if action == "BUY":
+        if action == Side.BUY:
             row["tool_position_id"] = self.tool.opened(
                 symbol=symbol, qty=plan["qty"], price=plan["price"], stop_loss=plan["stop_loss"], target=plan["target"],
                 gtt_id=row.get("gtt_id"), buy_order_row=order_row)
         elif plan.get("position_id"):
             self.tool.selling(plan["position_id"], order_id=row.get("order_id"), sell_order_row=order_row)
-        return {**row, "mode": "live"}
+        return {**row, "mode": ORDER_MODE_LIVE}

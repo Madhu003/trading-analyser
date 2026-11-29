@@ -14,12 +14,13 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
-from .db import Database
+from .constants import LOGGER_NAME, DataSource, Limits, Timeframe
+from .repositories import Repositories
 from .settings import Settings
 from .universe import Stock
 from .upstox import UpstoxClient
 
-log = logging.getLogger("screener")
+log = logging.getLogger(LOGGER_NAME)
 
 COLS = ["Date", "Open", "High", "Low", "Close", "Volume"]
 
@@ -31,16 +32,16 @@ class SplitAdjuster:
     ratio are treated as splits and earlier bars are scaled.
     """
 
-    RATIOS = (1.5, 2, 2.5, 3, 4, 5, 10)  # new shares per old share
+    RATIOS = Limits.SPLIT_RATIOS  # new shares per old share
 
     def adjust(self, df: pd.DataFrame) -> pd.DataFrame:
         if len(df) < 2:
             return df
         df = df.copy()
         ratio = df["Close"].shift(1) / df["Open"]
-        for i in np.where(ratio > 1.4)[0]:
+        for i in np.where(ratio > Limits.SPLIT_DETECT_MIN_RATIO)[0]:
             r = ratio.iloc[i]
-            match = next((k for k in self.RATIOS if abs(r / k - 1) < 0.04), None)
+            match = next((k for k in self.RATIOS if abs(r / k - 1) < Limits.SPLIT_MATCH_TOLERANCE), None)
             if match:
                 df.loc[: i - 1, ["Open", "High", "Low", "Close"]] /= match
                 df.loc[: i - 1, "Volume"] *= match
@@ -66,7 +67,7 @@ class PriceSource(ABC):
 
 
 class UpstoxPriceSource(PriceSource):
-    name = "upstox"
+    name = DataSource.UPSTOX
 
     def available(self) -> bool:
         if not self.s.has_upstox_token:
@@ -89,7 +90,7 @@ class UpstoxPriceSource(PriceSource):
 class DummyPriceSource(PriceSource):
     """Reproducible random walks — only for testing the pipeline."""
 
-    name = "dummy"
+    name = DataSource.DUMMY
     cacheable = False
 
     def fetch(self, stocks, start, end):
@@ -113,22 +114,22 @@ class MarketData:
     """Chooses sources in order, serves from the database cache, downloads what's missing."""
 
     SOURCES = {cls.name: cls for cls in (UpstoxPriceSource, DummyPriceSource)}
-    MIN_COVERAGE = 0.8  # a source must cover 80% of the universe to be used
+    MIN_COVERAGE = Limits.MIN_SOURCE_COVERAGE
 
-    def __init__(self, settings: Settings, db: Database | None = None):
+    def __init__(self, settings: Settings, repos: Repositories | None = None):
         self.s = settings
-        self.db = db or Database.open(settings.db_file)
+        self.prices = (repos or Repositories.for_db_file(settings.db_file)).prices
 
     def history_start(self) -> str:
         """Backtest start minus the lookback warm-up (a 52-week high needs a year of history first)."""
         bars = max(self.s.lookback_bars, self.s.trail_bars) + 2
-        warmup = bars * 7 + 14 if self.s.timeframe == "weekly" else int(bars * 1.5) + 10  # -> calendar days
+        warmup = bars * 7 + 14 if self.s.timeframe == Timeframe.WEEKLY else int(bars * 1.5) + 10  # -> calendar days
         return (date.fromisoformat(self.s.backtest_start) - timedelta(days=warmup)).isoformat()
 
     def source_order(self) -> list[str]:
         order = [self.s.data_source]
-        if self.s.allow_dummy_fallback and "dummy" not in order:
-            order.append("dummy")
+        if self.s.allow_dummy_fallback and DataSource.DUMMY not in order:
+            order.append(DataSource.DUMMY)
         return order
 
     def load(self, stocks: list[Stock]) -> tuple[pd.DataFrame, str]:
@@ -159,7 +160,7 @@ class MarketData:
         if todo:
             log.info("[%s] downloading %d symbols (%d from the database)", source.name.upper(), len(todo), len(frames))
             for sym, df in source.fetch(todo, start, end).items():
-                self.db.save_prices(source.name, sym, df, requested_from=start)
+                self.prices.replace(source.name, sym, df, requested_from=start)
                 frames[sym] = df
         return frames
 
@@ -169,15 +170,15 @@ class MarketData:
         or we already asked for that range (stocks listed later simply have no earlier data;
         re-downloading them every run made results drift).
         """
-        meta = self.db.price_fetched_on(source, symbols)
+        meta = self.prices.fetch_info(source, symbols)
         today = date.today().isoformat()
         fresh = [sym for sym, (fetched, first, requested) in meta.items()
                  if fetched == today and first and (
-                     pd.Timestamp(first) <= pd.Timestamp(start) + pd.Timedelta(days=10)
+                     pd.Timestamp(first) <= pd.Timestamp(start) + pd.Timedelta(days=Limits.CACHE_START_SLACK_DAYS)
                      or (requested and requested <= start))]
         if not fresh:
             return {}
-        df = self.db.load_prices(source, fresh)
+        df = self.prices.load(source, fresh)
         return {sym: g.drop(columns="Symbol").reset_index(drop=True) for sym, g in df.groupby("Symbol")}
 
     @staticmethod

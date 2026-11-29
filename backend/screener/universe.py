@@ -15,10 +15,11 @@ from datetime import datetime
 
 import pandas as pd
 
-from .db import Database
+from .constants import LOGGER_NAME, NSE
+from .repositories import Repositories
 from .settings import Settings
 
-log = logging.getLogger("screener")
+log = logging.getLogger(LOGGER_NAME)
 
 
 @dataclass(frozen=True)
@@ -30,21 +31,21 @@ class Stock:
 
     @property
     def upstox_key(self) -> str:
-        return f"NSE_EQ|{self.isin}"
+        return f"{NSE.INSTRUMENT_PREFIX}|{self.isin}"
 
 
 
 class Universe:
     """The tradable list: NIFTY 100, optionally narrowed by settings.symbols."""
 
-    NSE_URL = "https://niftyindices.com/IndexConstituent/ind_nifty100list.csv"
-    REFRESH_SECONDS = 7 * 24 * 3600
-    MEMORY_SECONDS = 6 * 3600
+    NSE_URL = NSE.NIFTY100_CSV_URL
+    REFRESH_SECONDS = NSE.UNIVERSE_REFRESH_SECONDS
+    MEMORY_SECONDS = NSE.UNIVERSE_MEMORY_SECONDS
     _memory: tuple[float, list[dict]] | None = None  # shared across instances
 
-    def __init__(self, settings: Settings, db: Database | None = None):
+    def __init__(self, settings: Settings, repos: Repositories | None = None):
         self.s = settings
-        self.db = db or Database.open(settings.db_file)
+        self.repo = (repos or Repositories.for_db_file(settings.db_file)).universe
 
     # ------------------------------------------------------------ public
     def stocks(self) -> list[Stock]:
@@ -69,14 +70,14 @@ class Universe:
         cls = type(self)
         if cls._memory and time.time() - cls._memory[0] < self.MEMORY_SECONDS:
             return cls._memory[1]
-        stored, refreshed = self.db.load_universe()
+        stored, refreshed = self.repo.load()
         fresh = refreshed and (datetime.now() - datetime.fromisoformat(refreshed)).total_seconds() < self.REFRESH_SECONDS
         rows = stored if stored and fresh else []
         if not rows:
             try:
                 rows = self._download()
                 log.info("[UNIVERSE] refreshed NIFTY 100 list from NSE Indices (%d stocks)", len(rows))
-                self.db.save_universe(rows)
+                self.repo.replace(rows)
             except Exception as exc:
                 log.warning("[UNIVERSE] NSE download failed (%s)", exc)
                 rows = stored  # a stale copy is better than nothing
@@ -88,9 +89,9 @@ class Universe:
     def _download(self) -> list[dict]:
         import requests
 
-        r = requests.get(self.NSE_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+        r = requests.get(self.NSE_URL, headers={"User-Agent": NSE.USER_AGENT}, timeout=20)
         r.raise_for_status()
-        if not r.text.startswith("Company Name"):
+        if not r.text.startswith(NSE.CSV_FIRST_COLUMN):
             raise ValueError("unexpected response from NSE Indices")
         df = pd.read_csv(io.StringIO(r.text))
         return [{"symbol": x["Symbol"].strip(), "name": x["Company Name"].strip(),

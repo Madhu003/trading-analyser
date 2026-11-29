@@ -18,30 +18,32 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
-from .db import Database
+from .constants import (
+    IST, LOGGER_NAME, ORDER_MODE_LIVE, FindingLevel as L, GttLeg, GttState, OrderBucket, OrderLogStatus, Side,
+    ToolStatus, Upstox,
+)
+from .repositories import Repositories
 from .settings import Settings
 from .tool_portfolio import HOLDING, ToolPortfolio
 from .universe import Universe
 from .upstox import UpstoxClient
 
-log = logging.getLogger("screener")
-IST = timezone(timedelta(hours=5, minutes=30))
-V = "2.0"
+log = logging.getLogger(LOGGER_NAME)
+V = Upstox.API_VERSION
 
-PENDING = {"open", "trigger pending", "after market order req received", "put order req received",
-           "validation pending", "open pending", "modify pending", "cancel pending", "modify validation pending",
-           "modify after market order req received", "cancelled after market order", "not modified"}
-BUCKET = {"complete": "executed", "rejected": "rejected", "cancelled": "cancelled"}
+PENDING = Upstox.ORDER_PENDING
+BUCKET = {Upstox.ORDER_COMPLETE: OrderBucket.EXECUTED, Upstox.ORDER_REJECTED: OrderBucket.REJECTED,
+          Upstox.ORDER_CANCELLED: OrderBucket.CANCELLED}
 
 
 def _bucket(status: str | None) -> str:
     st = (status or "").lower()
     if st in BUCKET:
         return BUCKET[st]
-    return "pending" if st in PENDING or st else "unknown"
+    return OrderBucket.PENDING if st in PENDING or st else OrderBucket.UNKNOWN
 
 
 def _ms_to_iso(ms) -> str | None:
@@ -60,17 +62,17 @@ class Broker:
 
     def __init__(self, s: Settings):
         self.s = s
-        self.db = Database.open(s.db_file)
+        self.repos = Repositories.for_db_file(s.db_file)
         self.client = UpstoxClient(s)
         self.sdk, self.api = self.client.connect()  # raises if not logged in
-        self.tool = ToolPortfolio(self.db)
+        self.tool = ToolPortfolio.for_repos(self.repos)
 
     # ------------------------------------------------------------- views
     def overview(self) -> dict:
         p = self.sdk.UserApi(self.api).get_profile(V).data
         funds = self.sdk.UserApi(self.api).get_user_fund_margin(V).data or {}
-        eq = funds.get("equity") or funds.get("SEC")
-        market = self.sdk.MarketHolidaysAndTimingsApi(self.api).get_market_status("NSE").data.status
+        eq = next((funds[k] for k in Upstox.FUNDS_SEGMENTS if funds.get(k)), None)
+        market = self.client.market_status(Upstox.EXCHANGE)
         return {
             "user_name": p.user_name, "user_id": p.user_id, "broker": "Upstox",
             "available_margin": getattr(eq, "available_margin", None), "used_margin": getattr(eq, "used_margin", None),
@@ -88,7 +90,7 @@ class Broker:
                 "price": o.price, "trigger_price": o.trigger_price, "avg_price": o.average_price,
                 "order_type": o.order_type, "product": o.product, "status": o.status,
                 "bucket": _bucket(o.status), "message": o.status_message, "tag": o.tag,
-                "from_tool": (o.tag or "") == "52wh" or o.order_id in tool_ids,
+                "from_tool": (o.tag or "") == Upstox.ORDER_TAG or o.order_id in tool_ids,
             })
         return sorted(out, key=lambda r: str(r["time"]), reverse=True)
 
@@ -100,14 +102,15 @@ class Broker:
                      "status": r.status, "order_id": r.order_id, "message": r.message,
                      "side": r.transaction_type} for r in (g.rules or [])]
             states = {(leg["status"] or "").upper() for leg in legs}
-            if states and states <= {"CANCELLED", "EXPIRED"}:
-                state = "cancelled"
-            elif "TRIGGERED" in states and not (states - {"TRIGGERED", "CANCELLED", "EXPIRED"}):
-                state = "done"
-            elif "FAILED" in states:
-                state = "failed"
+            ended = Upstox.LEG_ENDED
+            if states and states <= ended:
+                state = GttState.CANCELLED
+            elif Upstox.LEG_TRIGGERED in states and not (states - ended - {Upstox.LEG_TRIGGERED}):
+                state = GttState.DONE
+            elif Upstox.LEG_FAILED in states:
+                state = GttState.FAILED
             else:
-                state = "active"
+                state = GttState.ACTIVE
             out.append({"gtt_order_id": g.gtt_order_id, "symbol": (g.trading_symbol or "").upper(), "qty": g.quantity,
                         "type": g.type, "product": g.product, "created_at": _ms_to_iso(g.created_at),
                         "expires_at": _ms_to_iso(g.expires_at), "state": state, "legs": legs})
@@ -117,7 +120,7 @@ class Broker:
         rows = self.sdk.PortfolioApi(self.api).get_holdings(V).data or []
         owned = self.tool.owned_qty()
         plans = {p["symbol"]: p for p in self.tool.all() if p["status"] in HOLDING}
-        nifty = {x.symbol for x in Universe(self.s, self.db).stocks()}
+        nifty = {x.symbol for x in Universe(self.s, self.repos).stocks()}
         out = []
         for h in rows:
             sym = _sym(h)
@@ -152,7 +155,7 @@ class Broker:
 
     # ------------------------------------------------------------- our log
     def live_log(self) -> list[dict]:
-        return [o for o in self.db.orders() if o.get("mode") == "live"]
+        return [o for o in self.repos.orders.all() if o.get("mode") == ORDER_MODE_LIVE]
 
     def tool_order_ids(self) -> set[str]:
         ids = set()
@@ -169,7 +172,7 @@ class Broker:
         for h in self.sdk.PortfolioApi(self.api).get_holdings(V).data or []:
             out[_sym(h)] = out.get(_sym(h), 0) + int(h.quantity or 0) + int(h.t1_quantity or 0)
         for p in self.positions():
-            if p["product"] == "D" and (p["qty"] or 0) > 0 and p["symbol"] not in out:
+            if p["product"] == Upstox.PRODUCT_DELIVERY and (p["qty"] or 0) > 0 and p["symbol"] not in out:
                 out[p["symbol"]] = int(p["qty"])
         return out
 
@@ -186,7 +189,7 @@ class Broker:
         changes = self.sync_tool_positions() if sync else []
         rows = self.tool.all()
         open_keys = {}
-        uni = {x.symbol: x for x in Universe(self.s, self.db).stocks()}
+        uni = {x.symbol: x for x in Universe(self.s, self.repos).stocks()}
         for p in rows:
             if p["status"] in HOLDING and p["symbol"] in uni:
                 open_keys[uni[p["symbol"]].upstox_key] = p["symbol"]
@@ -211,12 +214,12 @@ class Broker:
         updated = 0
         for o in self.live_log():
             status = None
-            if o["action"] == "BUY" and o.get("gtt_id"):
+            if o["action"] == Side.BUY and o.get("gtt_id"):
                 g = next((gtts[x] for x in str(o["gtt_id"]).split(",") if x in gtts), None)
                 if g:
-                    entry = next((leg for leg in g["legs"] if leg["strategy"] == "ENTRY"), {})
-                    exit_leg = next((leg for leg in g["legs"] if leg["strategy"] in ("STOPLOSS", "TARGET")
-                                     and (leg["status"] or "").upper() == "TRIGGERED"), None)
+                    entry = next((leg for leg in g["legs"] if leg["strategy"] == GttLeg.ENTRY), {})
+                    exit_leg = next((leg for leg in g["legs"] if leg["strategy"] in (GttLeg.STOPLOSS, GttLeg.TARGET)
+                                     and (leg["status"] or "").upper() == Upstox.LEG_TRIGGERED), None)
                     status = f"GTT {g['state']}; entry {entry.get('status') or '?'}"
                     if exit_leg:
                         status += f"; {exit_leg['strategy'].lower()} triggered"
@@ -228,7 +231,7 @@ class Broker:
                 b = next((book[x] for x in str(o["order_id"]).split(",") if x in book), None)
                 status = f"order {b['status']}" if b else "order not in today's book"
             if status and status != o.get("broker_status"):
-                self.db.update_order(o["id"], broker_status=status,
+                self.repos.orders.update(o["id"], broker_status=status,
                                      synced_at=datetime.now(IST).isoformat(timespec="seconds"))
                 updated += 1
         changes = self.sync_tool_positions()
@@ -261,14 +264,14 @@ class Reconciler:
         ov = probe("Login / profile", b.overview,
                    lambda v: f"{v['user_name']} ({v['user_id']}) · market {v['market_status']}")
         probe("Funds", lambda: ov, lambda v: f"available ₹{(v or {}).get('available_margin') or 0:,.2f}")
-        stocks = Universe(self.s, b.db).stocks()
+        stocks = Universe(self.s, b.repos).stocks()
         client = b.client
         ltp = probe("Live prices (LTP)", lambda: client.ltp([x.upstox_key for x in stocks]),
                     lambda v: f"{len(v)} of {len(stocks)} NIFTY 100 instrument keys priced")
         if ltp is not None and len(ltp) < len(stocks):
             missing = sorted(x.symbol for x in stocks if x.upstox_key not in ltp)
             checks[-1].update(ok=False, detail=checks[-1]["detail"] + f" — missing: {', '.join(missing[:10])}")
-        ref = next((x for x in stocks if x.symbol == "RELIANCE"), stocks[0])
+        ref = stocks[0]  # any stock proves the history API works
         end = datetime.now(IST).date()
         probe("Price history", lambda: client.daily_candles(ref.upstox_key, (end - timedelta(days=10)).isoformat(),
                                                              end.isoformat()),
@@ -295,44 +298,44 @@ class Reconciler:
                 tool_gtts.update(ids)
                 g = next((gtt_ids[x] for x in ids if x in gtt_ids), None)
                 total = held[sym]["qty"] if sym in held else 0
-                if t["status"] == "PENDING":
-                    add("info", sym, f"Tool buy of {t['qty']} waiting to fill (GTT {t.get('gtt_id')}).")
+                if t["status"] == ToolStatus.PENDING:
+                    add(L.INFO, sym, f"Tool buy of {t['qty']} waiting to fill (GTT {t.get('gtt_id')}).")
                     continue
                 if total < t["qty"]:
-                    add("error", sym, f"Tool owns {t['qty']} but the demat has only {total} — shares were sold outside the tool?")
+                    add(L.ERROR, sym, f"Tool owns {t['qty']} but the demat has only {total} — shares were sold outside the tool?")
                     continue
                 other = total - t["qty"]
                 split = f" (+{other} bought outside the tool, tracked separately)" if other else ""
                 if not g:
-                    add("error", sym, f"Tool position of {t['qty']}{split} has no stop-loss/target GTT at Upstox — unprotected.")
-                elif g["state"] != "active":
-                    add("warn", sym, f"Tool position of {t['qty']}{split}: its GTT is {g['state']} — check the stop-loss/target.")
+                    add(L.ERROR, sym, f"Tool position of {t['qty']}{split} has no stop-loss/target GTT at Upstox — unprotected.")
+                elif g["state"] != GttState.ACTIVE:
+                    add(L.WARN, sym, f"Tool position of {t['qty']}{split}: its GTT is {g['state']} — check the stop-loss/target.")
                 else:
-                    add("ok", sym, f"Tool position of {t['qty']}{split} with active GTT {g['gtt_order_id']}.")
+                    add(L.OK, sym, f"Tool position of {t['qty']}{split} with active GTT {g['gtt_order_id']}.")
             owned = b.tool.owned_qty()
             for sym, h in held.items():
                 other = h["qty"] - owned.get(sym, 0)
                 if other > 0 and sym not in owned:
-                    add("info", sym, f"Holding of {other} bought outside this tool{' (NIFTY 100)' if h['nifty100'] else ''}.")
+                    add(L.INFO, sym, f"Holding of {other} bought outside this tool{' (NIFTY 100)' if h['nifty100'] else ''}.")
             for g in gtts:
-                if g["state"] == "active" and g["gtt_order_id"] not in tool_gtts:
-                    add("info", g["symbol"], f"Active GTT {g['gtt_order_id']} not created by this tool.")
+                if g["state"] == GttState.ACTIVE and g["gtt_order_id"] not in tool_gtts:
+                    add(L.INFO, g["symbol"], f"Active GTT {g['gtt_order_id']} not created by this tool.")
         if book is not None:
             ours = b.tool_order_ids()
             for o in book:
-                if o["bucket"] == "rejected":
-                    add("error", o["symbol"], f"Order {o['order_id']} rejected: {o['message']}")
-                elif o["bucket"] == "pending":
-                    add("warn", o["symbol"], f"Order {o['order_id']} still pending ({o['status']}).")
-                if o["tag"] == "52wh" and o["order_id"] not in ours:
-                    add("warn", o["symbol"], f"Tool-tagged order {o['order_id']} missing from our log.")
+                if o["bucket"] == OrderBucket.REJECTED:
+                    add(L.ERROR, o["symbol"], f"Order {o['order_id']} rejected: {o['message']}")
+                elif o["bucket"] == OrderBucket.PENDING:
+                    add(L.WARN, o["symbol"], f"Order {o['order_id']} still pending ({o['status']}).")
+                if o["tag"] == Upstox.ORDER_TAG and o["order_id"] not in ours:
+                    add(L.WARN, o["symbol"], f"Tool-tagged order {o['order_id']} missing from our log.")
         for o in b.live_log():
-            if o["status"] == "FAILED":
-                add("error", o["symbol"], f"{o['action']} failed at {o['time']}: {o['message']}")
+            if o["status"] == OrderLogStatus.FAILED:
+                add(L.ERROR, o["symbol"], f"{o['action']} failed at {o['time']}: {o['message']}")
 
         if ov is not None and not (ov.get("available_margin") or 0):
-            add("warn", "Funds", "Available funds are ₹0 — buys will be blocked until you add money to your Upstox account.")
-        ok = all(c["ok"] for c in checks) and not any(f["level"] == "error" for f in findings)
+            add(L.WARN, "Funds", "Available funds are ₹0 — buys will be blocked until you add money to your Upstox account.")
+        ok = all(c["ok"] for c in checks) and not any(f["level"] == L.ERROR for f in findings)
         return {"ok": ok, "checked_at": datetime.now(IST).isoformat(timespec="seconds"),
                 "checks": checks, "findings": findings,
-                "counts": {lvl: sum(f["level"] == lvl for f in findings) for lvl in ("ok", "info", "warn", "error")}}
+                "counts": {lvl.value: sum(f["level"] == lvl for f in findings) for lvl in L}}

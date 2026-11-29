@@ -16,16 +16,18 @@ tested without Upstox; Broker.sync_orders() feeds it the live data.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Callable
 
-from .db import Database
+from .constants import IST, TOOL_ACTIVE, TOOL_HOLDING, ExitReason, GttLeg, ToolStatus, Upstox
+from .repositories import Repositories, ToolPositionRepository
 
-IST = timezone(timedelta(hours=5, minutes=30))
-ACTIVE = ("PENDING", "OPEN", "EXITING")
-HOLDING = ("OPEN", "EXITING")  # tool owns the shares
-FIRED = {"TRIGGERED", "COMPLETED", "COMPLETE", "EXECUTED", "FILLED"}
-DEAD = {"CANCELLED", "EXPIRED", "FAILED", "REJECTED"}
+ACTIVE = TOOL_ACTIVE
+HOLDING = TOOL_HOLDING          # the tool owns the shares
+FIRED = Upstox.LEG_FIRED
+DEAD = Upstox.LEG_DEAD
+COMPLETE = Upstox.ORDER_COMPLETE.upper()
+REJECTED_OR_CANCELLED = (Upstox.ORDER_REJECTED.upper(), Upstox.ORDER_CANCELLED.upper())
 
 
 def _now() -> str:
@@ -37,12 +39,16 @@ def _up(v) -> str:
 
 
 class ToolPortfolio:
-    def __init__(self, db: Database):
-        self.db = db
+    def __init__(self, repo: ToolPositionRepository):
+        self.repo = repo
+
+    @classmethod
+    def for_repos(cls, repos: Repositories) -> "ToolPortfolio":
+        return cls(repos.tool_positions)
 
     # ------------------------------------------------------------ queries
     def all(self) -> list[dict]:
-        return self.db.tool_positions()
+        return self.repo.all()
 
     def active(self) -> list[dict]:
         return [p for p in self.all() if p["status"] in ACTIVE]
@@ -61,14 +67,14 @@ class ToolPortfolio:
     # ------------------------------------------------------------ events from the order flow
     def opened(self, *, symbol: str, qty: int, price: float, stop_loss: float, target: float,
                gtt_id: str, buy_order_row: int | None = None) -> int:
-        return self.db.add_tool_position({
+        return self.repo.add({
             "symbol": symbol, "qty": qty, "plan_price": price, "stop_loss": stop_loss, "target": target,
-            "gtt_id": gtt_id, "buy_order_row": buy_order_row, "status": "PENDING", "created_at": _now(),
+            "gtt_id": gtt_id, "buy_order_row": buy_order_row, "status": ToolStatus.PENDING, "created_at": _now(),
             "updated_at": _now(), "note": "GTT placed — waiting for the buy to fill",
         })
 
     def selling(self, position_id: int, *, order_id: str, sell_order_row: int | None = None) -> None:
-        self.db.update_tool_position(position_id, status="EXITING", exit_order_id=order_id,
+        self.repo.update(position_id, status=ToolStatus.EXITING, exit_order_id=order_id,
                                      sell_order_row=sell_order_row, updated_at=_now(),
                                      note="Sell sent from the tool — waiting for the fill")
 
@@ -88,7 +94,7 @@ class ToolPortfolio:
             update = self._next_state(p, by_id, held_qty, order_lookup)
             if update:
                 update["updated_at"] = _now()
-                self.db.update_tool_position(p["id"], **update)
+                self.repo.update(p["id"], **update)
                 changes.append({"id": p["id"], "symbol": p["symbol"], "from": p["status"], **update})
         return changes
 
@@ -102,47 +108,47 @@ class ToolPortfolio:
         dead = gtt is None or (legs and all(_up(leg.get("status")) in DEAD for leg in legs.values()))
         held = held_qty.get(p["symbol"], 0)
 
-        if p["status"] == "PENDING":
-            entry = legs.get("ENTRY")
+        if p["status"] == ToolStatus.PENDING:
+            entry = legs.get(GttLeg.ENTRY)
             if self._fired(entry):
                 order = lookup(entry["order_id"]) if entry.get("order_id") else None
                 st = _up((order or {}).get("status"))
-                if st in ("REJECTED", "CANCELLED"):
-                    return {"status": "CANCELLED", "note": f"Entry order {st.lower()}: {(order or {}).get('message') or ''}".strip()}
-                if st == "COMPLETE" or held >= int(p["qty"]):
+                if st in REJECTED_OR_CANCELLED:
+                    return {"status": ToolStatus.CANCELLED, "note": f"Entry order {st.lower()}: {(order or {}).get('message') or ''}".strip()}
+                if st == COMPLETE or held >= int(p["qty"]):
                     fill = (order or {}).get("avg_price") or p["plan_price"]
                     # shares you already held outside the tool when this position opened
                     outside = max(held - int(p["qty"]), 0)
-                    return {"status": "OPEN", "fill_price": fill, "entry_order_id": entry.get("order_id"),
+                    return {"status": ToolStatus.OPEN, "fill_price": fill, "entry_order_id": entry.get("order_id"),
                             "outside_qty": outside, "opened_at": _now(),
                             "note": "Bought — stop-loss and target GTT active"
                                     + (f" ({outside} more held outside the tool)" if outside else "")}
                 return None
             if dead:
-                return {"status": "CANCELLED", "note": "GTT cancelled / expired before the buy filled"}
+                return {"status": ToolStatus.CANCELLED, "note": "GTT cancelled / expired before the buy filled"}
             return None
 
-        if p["status"] == "OPEN":
-            for strategy, reason in (("STOPLOSS", "SL Hit"), ("TARGET", "TGT Hit")):
+        if p["status"] == ToolStatus.OPEN:
+            for strategy, reason in ((GttLeg.STOPLOSS, ExitReason.SL_HIT), (GttLeg.TARGET, ExitReason.TGT_HIT)):
                 leg = legs.get(strategy)
                 if self._fired(leg):
                     order = lookup(leg["order_id"]) if leg.get("order_id") else None
-                    if _up((order or {}).get("status")) in ("", "COMPLETE"):
+                    if _up((order or {}).get("status")) in ("", COMPLETE):
                         price = (order or {}).get("avg_price") or leg.get("trigger_price")
                         return self._closed(p, price, reason, leg.get("order_id"))
             if dead and held < int(p["qty"]) + int(p.get("outside_qty") or 0):
-                return self._closed(p, None, "Closed outside tool", None,
+                return self._closed(p, None, ExitReason.CLOSED_OUTSIDE, None,
                                     note="GTT gone and the demat dropped below your shares + the tool's — "
                                          "the tool's shares were sold outside the tool")
             return None
 
-        if p["status"] == "EXITING":
+        if p["status"] == ToolStatus.EXITING:
             order = lookup(p["exit_order_id"]) if p.get("exit_order_id") else None
             st = _up((order or {}).get("status"))
-            if st == "COMPLETE":
-                return self._closed(p, order.get("avg_price"), "Sold from tool", p.get("exit_order_id"))
-            if st in ("REJECTED", "CANCELLED"):
-                return {"status": "OPEN", "note": f"Sell {st.lower()} — the GTT was already cancelled, so this "
+            if st == COMPLETE:
+                return self._closed(p, order.get("avg_price"), ExitReason.SOLD_FROM_TOOL, p.get("exit_order_id"))
+            if st in REJECTED_OR_CANCELLED:
+                return {"status": ToolStatus.OPEN, "note": f"Sell {st.lower()} — the GTT was already cancelled, so this "
                                                   f"position has NO stop-loss now. Place a new GTT in Upstox."}
         return None
 
@@ -150,5 +156,5 @@ class ToolPortfolio:
     def _closed(p: dict, price, reason: str, order_id, note: str | None = None) -> dict:
         fill = p.get("fill_price") or p.get("plan_price")
         pnl = round((float(price) - float(fill)) * int(p["qty"]), 2) if price and fill else None
-        return {"status": "CLOSED", "exit_price": price, "exit_reason": reason, "exit_order_id": order_id or p.get("exit_order_id"),
+        return {"status": ToolStatus.CLOSED, "exit_price": price, "exit_reason": reason, "exit_order_id": order_id or p.get("exit_order_id"),
                 "closed_at": _now(), "pnl": pnl, "note": note or reason}

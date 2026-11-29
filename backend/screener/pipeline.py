@@ -8,27 +8,28 @@ from typing import Any
 import pandas as pd
 
 from .backtest import Backtester
+from .constants import LOGGER_NAME, DataSource, Limits
 from .data import MarketData
-from .db import Database
+from .repositories import Repositories
 from .report import ConsoleReport, ResultSerializer
 from .settings import Settings
 from .strategy import BreakoutStrategy
 from .universe import Stock, Universe
 from .upstox import UpstoxClient
 
-log = logging.getLogger("screener")
+log = logging.getLogger(LOGGER_NAME)
 
 
 class ScreenerPipeline:
     """One screen + backtest run for a Settings object."""
 
-    LTP_MAX_GAP = 0.20  # ignore a live price >20% from the last close (split/bonus mismatch)
+    LTP_MAX_GAP = Limits.LTP_MAX_GAP
 
     def __init__(self, settings: Settings):
         self.s = settings
-        self.db = Database.open(settings.db_file)
-        self.universe = Universe(settings, self.db)
-        self.market = MarketData(settings, self.db)
+        self.repos = Repositories.for_db_file(settings.db_file)
+        self.universe = Universe(settings, self.repos)
+        self.market = MarketData(settings, self.repos)
         self.strategy = BreakoutStrategy(settings)
         self.backtester = Backtester(settings)
         self.console = ConsoleReport()
@@ -69,7 +70,7 @@ class ScreenerPipeline:
 
     # ------------------------------------------------------------ steps
     def _live_prices(self, stocks: list[Stock], prices: pd.DataFrame, source: str) -> dict[str, float]:
-        if not (self.s.use_live_ltp and self.s.has_upstox_token and source != "dummy"):
+        if not (self.s.use_live_ltp and self.s.has_upstox_token and source != DataSource.DUMMY):
             return {}
         try:
             by_key = UpstoxClient(self.s).ltp([x.upstox_key for x in stocks])
@@ -87,7 +88,7 @@ class ScreenerPipeline:
 
     def _save(self, result: dict) -> None:
         try:
-            result["run_id"] = self.db.save_run(result, self.s.keep_runs)
+            result["run_id"] = self.repos.runs.save(result, self.s.keep_runs)
         except Exception as exc:
             log.error("[DB] save failed: %s", exc)
             result["storage_error"] = f"{exc.__class__.__name__}: {exc}"

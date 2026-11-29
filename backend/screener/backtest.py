@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from .constants import GAP_SUFFIX, WEEK_PERIOD, ExitReason, SameBarRule, TargetAction, Timeframe, TradeStatus
 from .analytics import PerformanceAnalyzer, StatisticsReport, TradeLedger, TrustEvaluator
 from .settings import Settings
 from .strategy import PositionSizer
@@ -49,7 +50,8 @@ class Position:
         self.stop = max(self.stop, self.tsl)
 
     def stop_reason(self) -> str:
-        return "TSL Hit" if self.tsl is not None and self.tsl >= self.initial_sl and self.stop == self.tsl else "SL Hit"
+        hit_trailing = self.tsl is not None and self.tsl >= self.initial_sl and self.stop == self.tsl
+        return ExitReason.TSL_HIT if hit_trailing else ExitReason.SL_HIT
 
     def to_row(self, when: pd.Timestamp, price: float, pnl: float, reason: str, bars: int) -> dict:
         invested = self.qty * self.entry_price
@@ -72,7 +74,7 @@ class Position:
             "hold_days": (when - self.entry_date).days,
             "bars_held": bars,
             "exit_reason": reason,
-            "status": "closed",
+            "status": TradeStatus.CLOSED,
         }
 
 
@@ -133,8 +135,8 @@ class Backtester:
 
     def __init__(self, settings: Settings):
         self.s = settings
-        self.weekly = settings.timeframe == "weekly"
-        self.hold_after_target = settings.target_action == "hold"
+        self.weekly = settings.timeframe == Timeframe.WEEKLY
+        self.hold_after_target = settings.target_action == TargetAction.HOLD
         self.ledger = TradeLedger(settings)
         self.analyzer = PerformanceAnalyzer(settings)
 
@@ -158,7 +160,7 @@ class Backtester:
         dates = sorted(bars)
         bar = 0
         for i, d in enumerate(dates):
-            bar = d.to_period("W-FRI").ordinal if self.weekly else i  # bars held counts strategy bars
+            bar = d.to_period(WEEK_PERIOD).ordinal if self.weekly else i  # bars held counts strategy bars
             day = bars[d]
             self._gaps_at_open(pf, day, d, bar)
             if pending:
@@ -189,12 +191,12 @@ class Backtester:
                 continue
             o, p = day[sym][0], pf.positions[sym]
             if o <= p.stop:
-                pf.sell(sym, o, d, p.stop_reason() + " (gap)", bar)
+                pf.sell(sym, o, d, p.stop_reason() + GAP_SUFFIX, bar)
             elif o >= p.target and not p.target_hit:
                 if self.hold_after_target:
                     p.target_hit = True
                 else:
-                    pf.sell(sym, o, d, "TGT Hit (gap)", bar)
+                    pf.sell(sym, o, d, ExitReason.TGT_HIT + GAP_SUFFIX, bar)
 
     @staticmethod
     def _buy_pending(pf: Portfolio, pending, day, d, bar):
@@ -213,15 +215,15 @@ class Backtester:
             _, h, l, cl = day[sym]
             p = pf.positions[sym]
             hit_sl, hit_tg = l <= p.stop, (h >= p.target) and not p.target_hit
-            if hit_sl and (not hit_tg or self.s.same_bar_rule == "stop_first"):
+            if hit_sl and (not hit_tg or self.s.same_bar_rule == SameBarRule.STOP_FIRST):
                 pf.sell(sym, p.stop, d, p.stop_reason(), bar)
             elif hit_tg:
                 if self.hold_after_target:
                     p.target_hit = True
                 else:
-                    pf.sell(sym, p.target, d, "TGT Hit", bar)
+                    pf.sell(sym, p.target, d, ExitReason.TGT_HIT, bar)
             elif self.s.time_stop_days and (d - p.entry_date).days >= self.s.time_stop_days:
-                pf.sell(sym, cl, d, "Time Stop", bar)
+                pf.sell(sym, cl, d, ExitReason.TIME_STOP, bar)
 
     def _decide(self, pf: Portfolio, pending, dec, day, d, bar) -> int:
         """Bar close (Friday for weekly): raise trailing stops, then buy new 52-week highs."""
@@ -250,8 +252,9 @@ class Backtester:
         for sym, p in pf.positions.items():
             px = cmp[sym]
             value = p.qty * px * (1 - c)
-            row = p.to_row(last_day, px, value - p.cost, "TGT Hit" if p.target_hit else "Open", bar - p.entry_bar)
-            row.update(exit_date=None, status="open", unrealized_pnl=row["pnl"], unrealized_pct=row["pnl_pct"])
+            reason = ExitReason.TGT_HIT if p.target_hit else ExitReason.OPEN
+            row = p.to_row(last_day, px, value - p.cost, reason, bar - p.entry_bar)
+            row.update(exit_date=None, status=TradeStatus.OPEN, unrealized_pnl=row["pnl"], unrealized_pct=row["pnl_pct"])
             open_pos.append(row)
 
         trades_df, open_df, curve_df = pd.DataFrame(pf.trades), pd.DataFrame(open_pos), pd.DataFrame(curve)

@@ -9,15 +9,25 @@ everything is stored in a local SQLite database in `backend/db/`.
 trading-analyser/
 ├── dev.sh                 ← start backend + frontend in one go
 ├── backend/
-│   ├── config.yaml        ← all settings (commented)
+│   ├── config.yaml        ← strategy settings (commented)
+│   ├── .env.example       ← secrets & environment values: Upstox keys, FRONTEND_URL, CORS_ORIGINS, LOG_LEVEL
 │   ├── db/                ← SQLite database: ALL app data (gitignored)
-│   ├── .env.example       ← Upstox API secrets (copy to .env)
 │   ├── main.py            ← CommandLine: run / login / quote
-│   ├── api.py             ← TradingAPI (FastAPI routes for the UI)
-│   ├── tests/test_db.py   ← database + pipeline round-trip tests
-│   └── screener/          ← object-oriented core (one responsibility per class)
+│   ├── api.py             ← `uvicorn api:app` entry point (imports app.main)
+│   ├── app/               ← HTTP layer — read top-down:
+│   │   ├── main.py        ←   create_app(): FastAPI, CORS, error handling, routers
+│   │   ├── handlers/      ←   routes only: system, runs, upstox, charts, orders, broker
+│   │   ├── services/      ←   business logic per area (raise app.errors, never touch HTTP)
+│   │   ├── models/        ←   Pydantic request / response schemas
+│   │   ├── dependencies.py ←  FastAPI Depends(): settings, repositories, services
+│   │   ├── errors.py      ←   NotFound / BadRequest / Unauthorized / … → HTTP status
+│   │   └── config.py      ←   environment values (from .env)
+│   ├── tests/             ← test_db.py, test_tool_portfolio.py
+│   └── screener/          ← domain core (also used by the CLI)
+│       ├── constants.py   ← every fixed value: Upstox/NSE identifiers, statuses, reasons, limits
 │       ├── settings.py    ← Settings.load() (config.yaml + .env + overrides), TokenStore
-│       ├── db.py          ← Database (SQLite: prices, universe, runs, orders, token)
+│       ├── db.py          ← Database: connection, schema, migrations
+│       ├── repositories/  ← ALL SQL: runs, prices, universe, orders, tool positions, kv, stats
 │       ├── universe.py    ← Stock, Universe (NIFTY 100 from NSE Indices → Upstox keys)
 │       ├── upstox.py      ← UpstoxClient (login, candles, LTP, market status)
 │       ├── data.py        ← MarketData, UpstoxPriceSource, SplitAdjuster

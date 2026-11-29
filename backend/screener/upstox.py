@@ -17,19 +17,19 @@ from urllib.parse import urlencode
 
 import pandas as pd
 
+from .constants import LOGGER_NAME, Upstox
 from .settings import Settings, TokenStore
 
-log = logging.getLogger("screener")
-
-API_VERSION = "2.0"
+log = logging.getLogger(LOGGER_NAME)
+API_VERSION = Upstox.API_VERSION
 
 
 class UpstoxClient:
     """Authenticated access to the Upstox SDK for one Settings (token, keys)."""
 
-    LOGIN_DIALOG = "https://api.upstox.com/v2/login/authorization/dialog"
-    MAX_DAYS_PER_CALL = 3000      # v3 'days' unit allows up to ~10 years per call
-    LTP_BATCH = 400               # Upstox accepts up to 500 keys per quote call
+    LOGIN_DIALOG = Upstox.LOGIN_DIALOG_URL
+    MAX_DAYS_PER_CALL = Upstox.MAX_DAYS_PER_CALL
+    LTP_BATCH = Upstox.LTP_BATCH
 
     def __init__(self, settings: Settings):
         self.s = settings
@@ -62,7 +62,7 @@ class UpstoxClient:
             client_id=self.s.upstox_api_key,
             client_secret=self.s.upstox_api_secret,
             redirect_uri=self.s.upstox_redirect_uri,
-            grant_type="authorization_code",
+            grant_type=Upstox.GRANT_TYPE,
         )
         token = resp.access_token
         TokenStore(self.s.db_file).save(token)
@@ -94,13 +94,13 @@ class UpstoxClient:
         while chunk_end >= first:
             chunk_start = max(first, chunk_end - timedelta(days=self.MAX_DAYS_PER_CALL))
             resp = history.get_historical_candle_data1(
-                instrument_key, "days", 1, chunk_end.isoformat(), chunk_start.isoformat()
+                instrument_key, Upstox.HISTORY_UNIT, Upstox.HISTORY_INTERVAL, chunk_end.isoformat(), chunk_start.isoformat()
             )
             candles = (resp.data.candles if resp and resp.data else None) or []
             if candles:
-                frames.append(pd.DataFrame(candles, columns=["Date", "Open", "High", "Low", "Close", "Volume", "OI"]))
+                frames.append(pd.DataFrame(candles, columns=Upstox.CANDLE_COLUMNS))
             chunk_end = chunk_start - timedelta(days=1)
-            time.sleep(0.05)  # stay well inside rate limits
+            time.sleep(Upstox.REQUEST_PAUSE_SECONDS)  # stay well inside rate limits
         if not frames:
             return pd.DataFrame()
         df = pd.concat(frames, ignore_index=True)
@@ -122,6 +122,6 @@ class UpstoxClient:
                     out[token] = float(price)
         return out
 
-    def market_status(self, exchange: str = "NSE") -> str:
+    def market_status(self, exchange: str = Upstox.EXCHANGE) -> str:
         sdk, api = self.connect()
         return sdk.MarketHolidaysAndTimingsApi(api).get_market_status(exchange).data.status

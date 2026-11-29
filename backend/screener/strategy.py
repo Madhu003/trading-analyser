@@ -20,6 +20,7 @@ import math
 
 import pandas as pd
 
+from .constants import DAILY_52W_BARS, WEEK_PERIOD, HitOn, Limits, PriceOrigin, SignalPrice, SizingMode, Timeframe
 from .settings import Settings
 
 
@@ -34,7 +35,7 @@ class PositionSizer:
         target = price * (1 + self.s.target_pct / 100)
         risk_per_share = price - stop
         risk_budget = equity * self.s.risk_per_trade_pct / 100
-        if self.s.sizing_mode == "fixed_amount":
+        if self.s.sizing_mode == SizingMode.FIXED_AMOUNT:
             qty = math.floor(self.s.capital_per_stock / price)
         else:
             qty = math.floor(risk_budget / risk_per_share) if risk_per_share > 0 else 0
@@ -47,7 +48,7 @@ class PositionSizer:
             "investment": round(qty * price, 2),
             "max_loss": round(qty * (stop - price), 2),
             "potential_gain": round(qty * (target - price), 2),
-            "capped": self.s.sizing_mode == "risk_pct" and qty > 0 and qty * risk_per_share < risk_budget * 0.999,
+            "capped": self.s.sizing_mode == SizingMode.RISK_PCT and qty > 0 and qty * risk_per_share < risk_budget * 0.999,
         }
 
 
@@ -56,7 +57,7 @@ class PositionSizer:
 class BreakoutStrategy:
     """52-week-high breakout: bars on the strategy timeframe, indicators, and today's scan."""
 
-    DAILY_52W_BARS = 252  # trading days in 52 weeks
+    DAILY_52W_BARS = DAILY_52W_BARS
 
     def __init__(self, settings: Settings):
         self.s = settings
@@ -64,10 +65,10 @@ class BreakoutStrategy:
 
     def to_timeframe(self, daily: pd.DataFrame) -> pd.DataFrame:
         """Daily OHLCV -> weekly bars (Mon–Fri). Each bar is dated on its last trading day."""
-        if self.s.timeframe == "daily":
+        if self.s.timeframe == Timeframe.DAILY:
             return daily.sort_values(["Symbol", "Date"]).copy()
         d = daily.sort_values(["Symbol", "Date"]).copy()
-        d["_wk"] = d["Date"].dt.to_period("W-FRI")
+        d["_wk"] = d["Date"].dt.to_period(WEEK_PERIOD)
         w = d.groupby(["Symbol", "_wk"], sort=True).agg(
             Date=("Date", "last"), Open=("Open", "first"), High=("High", "max"),
             Low=("Low", "min"), Close=("Close", "last"), Volume=("Volume", "sum"),
@@ -83,7 +84,7 @@ class BreakoutStrategy:
         n = self.s.lookback_bars
         df["Prior52WHigh"] = g["High"].transform(lambda x: x.shift(1).rolling(n, min_periods=n).max())
         df["Low52W"] = g["Low"].transform(lambda x: x.rolling(n, min_periods=n).min())
-        probe = df["High"] if self.s.signal_price == "high" else df["Close"]
+        probe = df["High"] if self.s.signal_price == SignalPrice.HIGH else df["Close"]
         df["Signal"] = (probe >= df["Prior52WHigh"] * (1 - self.s.near_high_tolerance_pct / 100)).astype(int)
         df["InZone"] = df["Signal"]
         prev = df.groupby("Symbol")["Signal"].shift(1).fillna(0).astype(int)
@@ -122,7 +123,7 @@ class BreakoutStrategy:
         trail = tf_bars.groupby("Symbol")["TrailLow"].last() if "TrailLow" in tf_bars else pd.Series(dtype=float)
         # how many of the last 5 sessions also made a new high (momentum context)
         d["_hit"] = (d["High"] >= d["Prior52WHigh"]).astype(int)
-        recent_hits = d.groupby("Symbol")["_hit"].apply(lambda x: int(x.tail(5).sum()))
+        recent_hits = d.groupby("Symbol")["_hit"].apply(lambda x: int(x.tail(Limits.RECENT_HIT_DAYS).sum()))
 
         rows = []
         for _, r in last.iterrows():
@@ -144,9 +145,9 @@ class BreakoutStrategy:
                 "name": name,
                 "industry": industry,
                 "hit_date": market_day.date().isoformat(),
-                "hit_on": "live" if hit_live and not hit_bar else "day_high",
+                "hit_on": HitOn.LIVE if hit_live and not hit_bar else HitOn.DAY_HIGH,
                 "price": round(price, 2),
-                "price_source": "upstox_ltp" if live else "last_close",
+                "price_source": PriceOrigin.UPSTOX_LTP if live else PriceOrigin.LAST_CLOSE,
                 "day_high": round(float(r["High"]), 2),
                 "prior_52w_high": round(float(r["Prior52WHigh"]), 2),
                 "pct_vs_52w_high": round((price / r["Prior52WHigh"] - 1) * 100, 2),

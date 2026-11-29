@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from .constants import CheckStatus, SizingMode, StatKind, TargetAction
 from .settings import Settings
 
 pd.set_option("display.width", 200)
@@ -89,7 +90,8 @@ class LedgerFormatter:
         v = r["value"]
         if v is None:
             return "—"
-        return {"pct": f"{v:,.2f}%", "money": f"{v:,.2f}", "num": f"{v:,.2f}", "int": f"{v:,}"}.get(r["kind"], str(v))
+        return {StatKind.PCT: f"{v:,.2f}%", StatKind.MONEY: f"{v:,.2f}", StatKind.NUM: f"{v:,.2f}",
+                StatKind.INT: f"{v:,}"}.get(r["kind"], str(v))
 
 
 
@@ -120,11 +122,11 @@ class ConsoleReport:
         self.banner("SETTINGS")
         rows = [
             ("Capital", f"₹{s.capital:,.0f}"),
-            ("Sizing", f"₹{s.capital_per_stock:,.0f} per stock" if s.sizing_mode == "fixed_amount"
+            ("Sizing", f"₹{s.capital_per_stock:,.0f} per stock" if s.sizing_mode == SizingMode.FIXED_AMOUNT
                        else f"{s.risk_per_trade_pct}% of equity at risk"),
             ("Timeframe", f"{s.timeframe} — buy on a new {s.lookback_bars}-bar high ({s.signal_price})"),
             ("Trailing SL", f"lowest low of last {s.trail_bars} bars" if s.trail_bars else "off"),
-            ("At target", "keep holding (trailing SL only)" if s.target_action == "hold" else "sell (GTT OCO)"),
+            ("At target", "keep holding (trailing SL only)" if s.target_action == TargetAction.HOLD else "sell (GTT OCO)"),
             ("Stop loss / Target", f"-{s.stop_loss_pct}% / +{s.target_pct}%"),
             ("Max position / slots", f"{s.max_position_pct}% / {s.max_open_positions}"),
             ("Costs", f"{s.cost_per_side_pct}% per side"),
@@ -178,7 +180,7 @@ class ConsoleReport:
 
         t = bt["trust"]
         self.banner(f"SHOULD YOU TRUST IT?  {t['score']}/100 — {t['verdict']}")
-        icon = {"pass": "✅", "warn": "⚠️ ", "fail": "❌"}
+        icon = {CheckStatus.PASS: "✅", CheckStatus.WARN: "⚠️ ", CheckStatus.FAIL: "❌"}
         for c in t["checks"]:
             print(f"  {icon[c['status']]} {c['check']:<24} {c['detail']}")
         print()

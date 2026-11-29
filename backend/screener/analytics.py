@@ -9,6 +9,9 @@ import math
 import numpy as np
 import pandas as pd
 
+from .constants import (
+    GAP_SUFFIX, TRADING_DAYS_PER_YEAR, CheckStatus, ExitReason, SizingMode, StatKind, Tone, TradeStatus,
+)
 from .settings import Settings
 
 
@@ -35,14 +38,14 @@ class TradeLedger:
 
     def summary(self, ledger: pd.DataFrame, cash: float) -> dict:
         s = self.s
-        is_open = ledger["status"] == "open"
+        is_open = ledger["status"] == TradeStatus.OPEN
         op, cl = ledger[is_open], ledger[~is_open]
         realized = float(cl["pnl"].sum())
         unrealized = float(op["pnl"].sum())
         net = realized + unrealized
         deployed = float(ledger["invested"].sum())
         market_value = float((op["qty"] * op["cmp"]).sum())
-        remarks = ledger["remarks"].astype(str).str.replace(" (gap)", "", regex=False)
+        remarks = ledger["remarks"].astype(str).str.replace(GAP_SUFFIX, "", regex=False)
         return {
             "starting_capital": s.capital,
             "invested_capital": round(float(op["invested"].sum()), 2),
@@ -52,17 +55,17 @@ class TradeLedger:
             "net_pnl": round(net, 2),
             "realized_pnl": round(realized, 2),
             "unrealized_pnl": round(unrealized, 2),
-            "capital_per_stock": s.capital_per_stock if s.sizing_mode == "fixed_amount" else None,
-            "sizing": (f"₹{s.capital_per_stock:,.0f} per stock" if s.sizing_mode == "fixed_amount"
+            "capital_per_stock": s.capital_per_stock if s.sizing_mode == SizingMode.FIXED_AMOUNT else None,
+            "sizing": (f"₹{s.capital_per_stock:,.0f} per stock" if s.sizing_mode == SizingMode.FIXED_AMOUNT
                        else f"{s.risk_per_trade_pct}% risk per trade"),
             "net_return_pct": round(net / deployed * 100, 2) if deployed else 0.0,  # on money deployed
             "return_on_capital_pct": round(net / s.capital * 100, 2),
             "total_trades": len(ledger),
             "open_trades": int(is_open.sum()),
             "closed_trades": len(cl),
-            "tgt_hit": int((remarks == "TGT Hit").sum()),
-            "tsl_hit": int((remarks == "TSL Hit").sum()),
-            "sl_hit": int((remarks == "SL Hit").sum()),
+            "tgt_hit": int((remarks == ExitReason.TGT_HIT).sum()),
+            "tsl_hit": int((remarks == ExitReason.TSL_HIT).sum()),
+            "sl_hit": int((remarks == ExitReason.SL_HIT).sum()),
         }
 
 
@@ -87,7 +90,7 @@ class PerformanceAnalyzer:
     @staticmethod
     def sharpe(equity: pd.Series) -> float:
         rets = equity.pct_change().dropna()
-        return float(rets.mean() / rets.std() * np.sqrt(252)) if rets.std() > 0 else 0.0
+        return float(rets.mean() / rets.std() * np.sqrt(TRADING_DAYS_PER_YEAR)) if rets.std() > 0 else 0.0
 
     # ------------------------------------------------------------ curves
     def benchmark_curve(self, daily: pd.DataFrame) -> pd.DataFrame:
@@ -223,47 +226,48 @@ class TrustEvaluator:
             checks.append({"check": name, "status": status, "detail": detail})
 
         n = m["closed_trades"]
-        add("Sample size", "pass" if n >= 30 else "warn" if n >= 10 else "fail",
+        add("Sample size", CheckStatus.PASS if n >= 30 else CheckStatus.WARN if n >= 10 else CheckStatus.FAIL,
             f"{n} closed trades. Under 30 and the win rate is mostly luck.")
 
         pf = m["profit_factor"]
         if pf is None:
-            add("Profit factor", "warn" if n == 0 else "pass", "No losing trades yet — not enough evidence.")
+            add("Profit factor", CheckStatus.WARN if n == 0 else CheckStatus.PASS, "No losing trades yet — not enough evidence.")
         else:
-            add("Profit factor", "pass" if pf >= 1.5 else "warn" if pf >= 1.0 else "fail",
+            add("Profit factor", CheckStatus.PASS if pf >= 1.5 else CheckStatus.WARN if pf >= 1.0 else CheckStatus.FAIL,
                 f"{pf}: rupees won per rupee lost. Above 1.5 is solid, below 1 loses money.")
 
         edge = m["win_rate_pct"] - m["breakeven_win_rate_pct"]
-        add("Win rate vs break-even", "pass" if edge >= 5 else "warn" if edge >= 0 else "fail",
+        add("Win rate vs break-even", CheckStatus.PASS if edge >= 5 else CheckStatus.WARN if edge >= 0 else CheckStatus.FAIL,
             f"Won {m['win_rate_pct']}% vs {m['breakeven_win_rate_pct']}% needed to break even with "
             f"{s.stop_loss_pct:g}% stop / {s.target_pct:g}% target.")
 
         if m["benchmark_cagr_pct"] is not None:
             diff = m["cagr_pct"] - m["benchmark_cagr_pct"]
-            add("Beats buy & hold", "pass" if diff >= 2 else "warn" if diff >= 0 else "fail",
+            add("Beats buy & hold", CheckStatus.PASS if diff >= 2 else CheckStatus.WARN if diff >= 0 else CheckStatus.FAIL,
                 f"Strategy CAGR {m['cagr_pct']}% vs equal-weight buy & hold {m['benchmark_cagr_pct']}%.")
 
         dd = m["max_drawdown_pct"]
-        add("Drawdown", "pass" if dd > -25 else "warn" if dd > -40 else "fail",
+        add("Drawdown", CheckStatus.PASS if dd > -25 else CheckStatus.WARN if dd > -40 else CheckStatus.FAIL,
             f"Worst peak-to-trough fall {dd}%. Could you sit through that without quitting?")
 
         total = m["realized_pnl"] + m["unrealized_pnl"]
         share = m["unrealized_pnl"] / total if total > 0 else 0
-        add("Result is realized", "pass" if share < 0.4 else "warn",
+        add("Result is realized", CheckStatus.PASS if share < 0.4 else CheckStatus.WARN,
             f"{share * 100:.0f}% of the profit sits in {m['open_positions']} still-open trades that can still reverse.")
 
         if m["years"] < 5:
-            add("Test length", "warn", f"Only {m['years']} years tested — include a bear market (2008, 2020, 2022).")
+            add("Test length", CheckStatus.WARN, f"Only {m['years']} years tested — include a bear market (2008, 2020, 2022).")
         else:
-            add("Test length", "pass", f"{m['years']} years tested.")
+            add("Test length", CheckStatus.PASS, f"{m['years']} years tested.")
 
-        score = sum({"pass": 2, "warn": 1, "fail": 0}[c["status"]] for c in checks) / (2 * len(checks))
+        points = {CheckStatus.PASS: 2, CheckStatus.WARN: 1, CheckStatus.FAIL: 0}
+        score = sum(points[c["status"]] for c in checks) / (2 * len(checks))
         return {"score": round(score * 100), "verdict": self._verdict(score, checks), "checks": checks,
                 "caveats": list(self.CAVEATS)}
 
     @staticmethod
     def _verdict(score: float, checks: list[dict]) -> str:
-        failed = [c["check"] for c in checks if c["status"] == "fail"]
+        failed = [c["check"] for c in checks if c["status"] == CheckStatus.FAIL]
         if score >= 0.75 and not failed:
             return "Credible — start with small positions"
         if failed == ["Beats buy & hold"]:
@@ -284,10 +288,10 @@ class StatisticsReport:
         self.s = settings
 
     @staticmethod
-    def row(label, value, kind="money", tone=None) -> dict:
+    def row(label, value, kind=StatKind.MONEY, tone=None) -> dict:
         if tone is None:
-            tone = "" if kind in ("int", "text") or not isinstance(value, (int, float)) or value == 0 else (
-                "pos" if value > 0 else "neg")
+            tone = Tone.NONE if kind in (StatKind.INT, StatKind.TEXT) or not isinstance(value, (int, float)) or value == 0 else (
+                Tone.POS if value > 0 else Tone.NEG)
         return {"label": label, "value": None if value is None or (isinstance(value, float) and not math.isfinite(value)) else value,
                 "kind": kind, "tone": tone}
 
@@ -324,34 +328,34 @@ class StatisticsReport:
 
         return [
             {"title": "Statistics", "headline": "All trades", "rows": [
-                row("Initial capital", s.capital, tone=""),
-                row("Ending capital", end_cap, tone=""),
+                row("Initial capital", s.capital, tone=Tone.NONE),
+                row("Ending capital", end_cap, tone=Tone.NONE),
                 row("Net Profit", net),
-                row("Net Profit %", net_pct, "pct"),
-                row("Exposure %", exposure, "pct", ""),
-                row("Net Risk Adjusted Return %", net_pct / exposure * 100 if exposure else 0.0, "pct"),
-                row("Annual Return %", cagr, "pct"),
-                row("Risk Adjusted Return %", rar, "pct"),
-                row("Total transaction costs", costs, tone=""),
+                row("Net Profit %", net_pct, StatKind.PCT),
+                row("Exposure %", exposure, StatKind.PCT, Tone.NONE),
+                row("Net Risk Adjusted Return %", net_pct / exposure * 100 if exposure else 0.0, StatKind.PCT),
+                row("Annual Return %", cagr, StatKind.PCT),
+                row("Risk Adjusted Return %", rar, StatKind.PCT),
+                row("Total transaction costs", costs, tone=Tone.NONE),
             ]},
             {"title": "All trades", "headline": str(n), "rows": [
                 row("Avg. Profit/Loss", float(ledger["pnl"].mean()) if n else 0.0),
-                row("Avg. Profit/Loss %", float(ledger["ret_pct"].mean()) if n else 0.0, "pct"),
-                row("Avg. Bars Held", float(ledger["bars_held"].mean()) if n else 0.0, "num", ""),
+                row("Avg. Profit/Loss %", float(ledger["ret_pct"].mean()) if n else 0.0, StatKind.PCT),
+                row("Avg. Bars Held", float(ledger["bars_held"].mean()) if n else 0.0, StatKind.NUM, Tone.NONE),
             ]},
             self._side(ledger, win, "Winners", "Total Profit", "Avg. Profit", "Largest win", "max"),
             self._side(ledger, loss, "Losers", "Total Loss", "Avg. Loss", "Largest loss", "min"),
             {"title": "Drawdown & ratios", "headline": "", "rows": [
                 row("Max. system drawdown", dd_abs),
-                row("Max. system % drawdown", dd_pct, "pct"),
-                row("Recovery Factor", net / abs(dd_abs) if dd_abs else None, "num"),
-                row("CAR/MaxDD", cagr / abs(dd_pct) if dd_pct else None, "num"),
-                row("RAR/MaxDD", rar / abs(dd_pct) if dd_pct else None, "num"),
-                row("Profit Factor", gross_win / abs(gross_loss) if gross_loss else None, "num"),
-                row("Payoff Ratio", avg_win / abs(avg_loss) if avg_loss else None, "num"),
-                row("Sharpe Ratio of trades", sharpe, "num"),
-                row("Ulcer Index", ulcer, "num", ""),
-                row("Ulcer Performance Index", (cagr - 0) / ulcer if ulcer else None, "num"),
+                row("Max. system % drawdown", dd_pct, StatKind.PCT),
+                row("Recovery Factor", net / abs(dd_abs) if dd_abs else None, StatKind.NUM),
+                row("CAR/MaxDD", cagr / abs(dd_pct) if dd_pct else None, StatKind.NUM),
+                row("RAR/MaxDD", rar / abs(dd_pct) if dd_pct else None, StatKind.NUM),
+                row("Profit Factor", gross_win / abs(gross_loss) if gross_loss else None, StatKind.NUM),
+                row("Payoff Ratio", avg_win / abs(avg_loss) if avg_loss else None, StatKind.NUM),
+                row("Sharpe Ratio of trades", sharpe, StatKind.NUM),
+                row("Ulcer Index", ulcer, StatKind.NUM, Tone.NONE),
+                row("Ulcer Performance Index", (cagr - 0) / ulcer if ulcer else None, StatKind.NUM),
             ]},
         ]
 
@@ -367,10 +371,10 @@ class StatisticsReport:
             "rows": [
                 row(total_label, float(df["pnl"].sum())),
                 row(avg_label, float(df["pnl"].mean())),
-                row(f"{avg_label} %", float(df["ret_pct"].mean()), "pct"),
-                row("Avg. Bars Held", float(df["bars_held"].mean()), "num", ""),
-                row("Max. Consecutive", self.longest_streak(flags if pick == "max" else ~flags), "int"),
+                row(f"{avg_label} %", float(df["ret_pct"].mean()), StatKind.PCT),
+                row("Avg. Bars Held", float(df["bars_held"].mean()), StatKind.NUM, Tone.NONE),
+                row("Max. Consecutive", self.longest_streak(flags if pick == "max" else ~flags), StatKind.INT),
                 row(largest_label, float(big["pnl"])),
-                row(f"# bars in {largest_label.lower()}", int(big["bars_held"]), "int"),
+                row(f"# bars in {largest_label.lower()}", int(big["bars_held"]), StatKind.INT),
             ],
         }

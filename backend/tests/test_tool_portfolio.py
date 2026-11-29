@@ -7,7 +7,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from screener.db import Database
+from screener.repositories import Repositories
 from screener.orders import OrderGuardrails, OrderService
 from screener.settings import Settings
 from screener.tool_portfolio import ToolPortfolio
@@ -23,8 +23,8 @@ def gtt(gid, symbol, entry=None, sl=None, tgt=None):
 
 def main():
     tmp = Path(tempfile.mkdtemp()) / "t.sqlite3"
-    db = Database(tmp)
-    tool = ToolPortfolio(db)
+    repos = Repositories.for_db_file(tmp)
+    tool = ToolPortfolio.for_repos(repos)
     orders = {}
     lookup = orders.get
 
@@ -44,7 +44,7 @@ def main():
 
     # 3) guardrails: second tool buy of SBIN blocked; 19 outside holdings don't fill the 20-slot portfolio
     s = Settings.load({"db_path": str(tmp)})
-    g = OrderGuardrails(s, db, client=None)
+    g = OrderGuardrails(s, repos.orders, client=None)
     g.funds = lambda v: __import__("screener.orders", fromlist=["Check"]).Check("Funds available", True, True, "stub")
     held = {"SBIN": 50, **{f"X{i}": 5 for i in range(19)}}
     checks = {c.name: c for c in g.buy_checks("SBIN", 5, 100, 500, 70, 160, tool.active(), held)}
@@ -55,7 +55,7 @@ def main():
     print("guardrails OK: duplicate tool buy blocked; manual holdings neither block nor use tool slots")
 
     # 4) sell from the tool only ever sells the tool's 10, never your 40
-    db.save_universe([{"symbol": "SBIN", "name": "State Bank", "industry": "Bank", "isin": "INE062A01020"}])
+    repos.universe.replace([{"symbol": "SBIN", "name": "State Bank", "industry": "Bank", "isin": "INE062A01020"}])
     svc = OrderService(s)
     plan, chk = svc._sell_plan(Stock("SBIN", "State Bank", "Bank", "INE062A01020"), None, 120, {"SBIN": 50})
     c = {x.name: x for x in chk}
@@ -97,7 +97,7 @@ def main():
         else:
             assert "NO stop-loss" in row["note"]
             print("sell rejected OK: back to OPEN, warned that the GTT is gone")
-            db.update_tool_position(q, status="CLOSED")
+            repos.tool_positions.update(q, status="CLOSED")
 
     # 8) shares disappear outside the tool and the GTT is gone -> CLOSED 'Closed outside tool'
     q = tool.opened(symbol="LT", qty=3, price=3700, stop_loss=2590, target=5920, gtt_id="G4")
