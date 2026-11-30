@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Update the backend on the AWS Lightsail server: pull the latest code, install packages, restart.
+#
+#   ./deploy-lightsail.sh            # pull + install + restart + health check
+#   ./deploy-lightsail.sh logs       # follow the backend logs
+#   ./deploy-lightsail.sh status     # service / nginx / certificate status
+#
+# Server layout (set up once, see the deployment guide):
+#   ~/trading-analyser/backend   code + venv/ + .env (secrets live only on the server)
+#   systemd service  myapp       uvicorn api:app on 127.0.0.1:8000
+#   nginx + Let's Encrypt        https://$DOMAIN -> 127.0.0.1:8000
+set -euo pipefail
+
+HOST="${LIGHTSAIL_HOST:-15.206.160.110}"
+DOMAIN="${LIGHTSAIL_DOMAIN:-15-206-160-110.sslip.io}"
+KEY_SRC="${LIGHTSAIL_KEY:-$HOME/Downloads/Lightsail Default Key.pem}"
+KEY="$HOME/.ssh/lightsail-trading.pem"
+
+# ssh refuses keys other users can read: keep a private copy
+if [[ ! -f "$KEY" ]]; then
+  [[ -f "$KEY_SRC" ]] || { echo "✗ key not found: $KEY_SRC (set LIGHTSAIL_KEY)"; exit 1; }
+  mkdir -p "$HOME/.ssh" && cp "$KEY_SRC" "$KEY" && chmod 600 "$KEY"
+fi
+remote() { ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "ubuntu@$HOST" "$@"; }
+
+case "${1:-deploy}" in
+  logs)   remote 'sudo journalctl -u myapp -f -n 50' ;;
+  status) remote 'systemctl is-active myapp nginx; sudo certbot certificates 2>/dev/null | grep -E "Domains|Expiry"; free -m | sed -n "1,3p"' ;;
+  deploy)
+    remote 'set -e
+      cd ~/trading-analyser
+      git pull --ff-only
+      backend/venv/bin/pip install -q -r backend/requirements.txt
+      sudo systemctl restart myapp
+      sleep 3
+      systemctl is-active myapp
+      git log --oneline -1'
+    curl -fsS "https://$DOMAIN/api/health" && echo "  ✓ https://$DOMAIN is up" \
+      || echo "✗ https://$DOMAIN not reachable from here — is port 443 open in the Lightsail firewall?"
+    ;;
+  *) echo "usage: $0 [deploy|logs|status]"; exit 1 ;;
+esac

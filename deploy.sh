@@ -22,14 +22,16 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 WHAT="${1:-all}"
 WEB_URL="https://$SITE.web.app"
 NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
-API_URL="https://$SERVICE-$NUMBER.$REGION.run.app"
+# API address the web app calls. Default: the Cloud Run service. Override for another server, e.g.
+#   API_URL=https://15-206-160-110.sslip.io ./deploy.sh frontend      (AWS Lightsail, see deploy-lightsail.sh)
+API_URL="${API_URL:-https://$SERVICE-$NUMBER.$REGION.run.app}"
 
 envval() {  # value of KEY in backend/.env (never printed)
   "$ROOT/backend/.venv/bin/python" -c "import sys; from dotenv import dotenv_values; print(dotenv_values(sys.argv[1]).get(sys.argv[2]) or '', end='')" \
     "$ROOT/backend/.env" "$1"
 }
 
-if [[ "$(gcloud billing projects describe "$PROJECT" --format='value(billingEnabled)')" != "True" ]]; then
+if [[ "$WHAT" != frontend && "$(gcloud billing projects describe "$PROJECT" --format='value(billingEnabled)')" != "True" ]]; then
   echo "✗ $PROJECT is on the free Spark plan. Cloud Run needs Blaze:"
   echo "  https://console.firebase.google.com/project/$PROJECT/usage/details  → Modify plan → Blaze"
   [[ "$WHAT" == frontend ]] || exit 1
@@ -80,17 +82,22 @@ deploy_frontend() {
   echo "▶ allowing $SITE domains for Firebase sign-in"
   local token; token="$(gcloud auth print-access-token)"
   "$ROOT/backend/.venv/bin/python" - "$PROJECT" "$SITE" "$token" <<'PY'
-import json, sys, urllib.request
+import sys
+import requests  # brings its own CA certificates
 project, site, token = sys.argv[1:4]
 url = f"https://identitytoolkit.googleapis.com/admin/v2/projects/{project}/config"
-h = {"Authorization": f"Bearer {token}", "x-goog-user-project": project, "Content-Type": "application/json"}
-cfg = json.load(urllib.request.urlopen(urllib.request.Request(url, headers=h)))
-domains = cfg.get("authorizedDomains", [])
+h = {"Authorization": f"Bearer {token}", "x-goog-user-project": project}
+cfg = requests.get(url, headers=h, timeout=20)
+cfg.raise_for_status()
+domains = cfg.json().get("authorizedDomains", [])
 want = [f"{site}.web.app", f"{site}.firebaseapp.com"]
 if not all(d in domains for d in want):
-    body = json.dumps({"authorizedDomains": domains + [d for d in want if d not in domains]}).encode()
-    urllib.request.urlopen(urllib.request.Request(url + "?updateMask=authorizedDomains", body, h, method="PATCH"))
+    r = requests.patch(url, params={"updateMask": "authorizedDomains"}, headers=h, timeout=20,
+                       json={"authorizedDomains": domains + [d for d in want if d not in domains]})
+    r.raise_for_status()
     print("  added", ", ".join(want))
+else:
+    print("  already allowed")
 PY
 
   echo "▶ building the web app (API: $API_URL)"
