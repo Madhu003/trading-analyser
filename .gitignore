@@ -25,3 +25,6 @@ frontend/dist/
 # OS / editor
 .DS_Store
 .vscode/
+
+# Firebase CLI cache
+.firebase/

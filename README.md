@@ -8,6 +8,8 @@ everything is stored in a Supabase (Postgres) database.
 ```
 trading-analyser/
 ├── dev.sh                 ← start backend + frontend in one go
+├── deploy.sh              ← deploy: backend → Cloud Run, frontend → Firebase Hosting
+├── firebase.json          ← Firebase Hosting config (.firebaserc: project + site)
 ├── backend/
 │   ├── config.yaml        ← strategy settings (commented)
 │   ├── .env.example       ← secrets & environment values: DATABASE_URL (Supabase), Upstox keys, FRONTEND_URL, …
@@ -138,6 +140,41 @@ percent-encode special characters in the password, e.g. `@` → `%40`). The tabl
 
 Moving the old local data: `.venv/bin/python -m scripts.migrate_sqlite` copies `backend/db/trading.sqlite3` into
 Supabase once. Add `--replace` to overwrite. The SQLite file isn't changed, so keep it as a backup.
+
+## Sign-in (Firebase Authentication)
+
+The web app opens on a sign-in page: email + password (with email verification and password reset) or **Continue
+with Google**.
+
+- **Backend check:** every API call carries the Firebase ID token. The backend verifies it against Google's public
+  keys, the project (`FIREBASE_PROJECT_ID`) and the expiry. Only verified emails listed in `AUTH_ALLOWED_EMAILS`
+  get in, and if either setting is missing, every call is refused.
+- **Public routes:** only `/api/health` and the Upstox redirect work without signing in.
+- **Setup:**
+  - `backend/.env`: `FIREBASE_PROJECT_ID` and `AUTH_ALLOWED_EMAILS`.
+  - `frontend/.env.local`: the Firebase web config (`VITE_FIREBASE_*`, see `frontend/.env.example`).
+  - Firebase console, **Authentication → Sign-in method**: enable Email/Password and Google.
+
+## Deploy (Firebase + Cloud Run)
+
+`./deploy.sh` does both parts (or `./deploy.sh backend` / `./deploy.sh frontend` for one):
+
+- **Backend → Cloud Run** (`trading-api`, Mumbai). It's built from `backend/Dockerfile` with `TZ=Asia/Kolkata`.
+  - `DATABASE_URL` and the Upstox key and secret go to **Secret Manager**, read from `backend/.env`. They never go
+    into the image or the repo.
+  - The service runs a single instance, because Upstox login states and order-confirmation tokens are kept in
+    memory.
+- **Frontend → Firebase Hosting** (`upstox-trading-003-268eb.web.app`). The web app calls the Cloud Run URL
+  directly, because Hosting's proxy cuts requests off after 60 s and a first scan of the day can take longer.
+  - The script also adds the site to Firebase Auth's authorised domains.
+
+Requirements:
+- The Firebase project must be on the **Blaze** plan (Cloud Run needs billing).
+- `gcloud` and `firebase` must be logged in.
+- The redirect URL on your Upstox app must be `https://trading-api-<project-number>.asia-south1.run.app/api/upstox/callback`.
+  The script prints the exact URL.
+- `DATABASE_URL` must use Supabase's **session pooler** (IPv4), because Cloud Run can't reach the IPv6-only direct
+  host.
 
 ## Orders (Upstox) — real orders, never automatic
 

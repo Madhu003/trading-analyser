@@ -1,0 +1,8 @@
+{
+  "projects": { "default": "paper-trading-003" },
+  "targets": {
+    "paper-trading-003": {
+      "hosting": { "web": ["upstox-trading-003-268eb"] }
+    }
+  }
+}
