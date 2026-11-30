@@ -42,6 +42,8 @@ class Env(StrEnum):
     LOG_LEVEL = "LOG_LEVEL"
     DATABASE_URL = "DATABASE_URL"         # Supabase Postgres connection string
     DB_SCHEMA = "DB_SCHEMA"               # optional: schema for the app's tables (tests use a temporary one)
+    FIREBASE_PROJECT_ID = "FIREBASE_PROJECT_ID"     # app sign-in (Firebase Authentication)
+    AUTH_ALLOWED_EMAILS = "AUTH_ALLOWED_EMAILS"     # comma-separated e-mails allowed to use the app
     SUPABASE_PROJECT_REF = "SUPABASE_PROJECT_REF"   # informational — the backend talks Postgres directly
     SUPABASE_URL = "SUPABASE_URL"
     SUPABASE_SECRET_KEY = "SUPABASE_SECRET_KEY"

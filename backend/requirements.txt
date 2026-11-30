@@ -12,6 +12,10 @@ psycopg-pool==3.3.3
 # market data
 upstox-python-sdk>=2.31
 
+# app sign-in (verifies Firebase ID tokens)
+google-auth==2.62.2
+cryptography>=42
+
 # api
 fastapi>=0.115
 uvicorn[standard]>=0.30

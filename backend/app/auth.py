@@ -1,0 +1,98 @@
+"""
+Sign-in: every API call (except /api/health and the Upstox redirect) needs a Firebase ID token.
+
+The React app signs in with Firebase Authentication (email + password, or Google) and sends
+`Authorization: Bearer <Firebase ID token>`. The backend verifies the token itself, using Google's
+public signing certificates, and then checks:
+  • the token is for this Firebase project (FIREBASE_PROJECT_ID) and not expired
+  • the e-mail is verified (Google accounts always are; password accounts must click the e-mail link)
+  • the e-mail is in AUTH_ALLOWED_EMAILS — anyone can create a Firebase account, but only the
+    addresses listed there can use this app (it places real orders)
+Missing configuration fails closed: no FIREBASE_PROJECT_ID / AUTH_ALLOWED_EMAILS -> every call is refused.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass
+from threading import Lock
+
+import requests
+from fastapi import Request
+
+from screener.constants import LOGGER_NAME, Env
+
+from .errors import NotAllowed, SignInRequired
+
+log = logging.getLogger(LOGGER_NAME)
+
+CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+ISSUER = "https://securetoken.google.com/{project}"
+
+
+@dataclass(frozen=True)
+class User:
+    uid: str
+    email: str
+    name: str | None
+    provider: str | None
+
+
+class FirebaseVerifier:
+    """Verifies Firebase ID tokens; Google's certificates are cached for as long as they allow."""
+
+    _certs: dict[str, str] = {}
+    _certs_until = 0.0
+    _lock = Lock()
+
+    def __init__(self, project_id: str, allowed_emails: set[str]):
+        self.project_id = project_id
+        self.allowed = allowed_emails
+
+    @classmethod
+    def from_env(cls) -> "FirebaseVerifier":
+        emails = {e.strip().lower() for e in os.getenv(Env.AUTH_ALLOWED_EMAILS, "").split(",") if e.strip()}
+        return cls(os.getenv(Env.FIREBASE_PROJECT_ID, "").strip(), emails)
+
+    @classmethod
+    def certs(cls) -> dict[str, str]:
+        with cls._lock:
+            if time.time() >= cls._certs_until:
+                r = requests.get(CERTS_URL, timeout=10)
+                r.raise_for_status()
+                m = re.search(r"max-age=(\d+)", r.headers.get("cache-control", ""))
+                cls._certs, cls._certs_until = r.json(), time.time() + (int(m.group(1)) if m else 3600)
+            return cls._certs
+
+    def verify(self, token: str) -> User:
+        from google.auth import jwt
+
+        if not self.project_id or not self.allowed:
+            raise SignInRequired(f"Sign-in isn't configured on the server: set {Env.FIREBASE_PROJECT_ID} and "
+                               f"{Env.AUTH_ALLOWED_EMAILS} in backend/.env")
+        try:
+            claims = jwt.decode(token, certs=self.certs(), audience=self.project_id, clock_skew_in_seconds=10)
+        except Exception as exc:
+            raise SignInRequired(f"Sign-in expired or invalid — sign in again ({exc.__class__.__name__})")
+        if claims.get("iss") != ISSUER.format(project=self.project_id) or not claims.get("sub"):
+            raise SignInRequired("Sign-in token is not from this app's Firebase project")
+        email = str(claims.get("email") or "").lower()
+        provider = (claims.get("firebase") or {}).get("sign_in_provider")
+        if not claims.get("email_verified"):
+            raise NotAllowed("Verify your e-mail first — open the link Firebase sent you, then sign in again")
+        if email not in self.allowed:
+            log.warning("[auth] refused signed-in user %s (not in %s)", claims.get("sub"), Env.AUTH_ALLOWED_EMAILS)
+            raise NotAllowed("This account isn't allowed to use this app")
+        return User(uid=claims["sub"], email=email, name=claims.get("name"), provider=provider)
+
+
+def require_user(request: Request) -> User:
+    """FastAPI dependency: the signed-in, allowed user (or 401 / 403)."""
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        raise SignInRequired("Sign in first")
+    user = FirebaseVerifier.from_env().verify(header[7:].strip())
+    request.state.user = user
+    return user

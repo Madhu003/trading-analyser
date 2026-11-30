@@ -1,10 +1,21 @@
+import { idToken } from '@/lib/firebase'
+
+/** VITE_API_BASE lets a deployed frontend call a backend on another origin (default: same origin /api). */
+const API_BASE = import.meta.env.VITE_API_BASE || '/api'
+
 async function request(path, options = {}) {
-  const res = await fetch(`/api${path}`, {
-    headers: { 'Content-Type': 'application/json' },
+  const token = await idToken()
+  const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   })
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`)
+  if (!res.ok) {
+    if (body.auth_required) {  // app sign-in missing / expired / not allowed
+      window.dispatchEvent(new CustomEvent('auth-required', { detail: { status: res.status, message: body.detail } }))
+    }
+    throw new Error(body.detail || `HTTP ${res.status}`)
+  }
   return body
 }
 
@@ -34,5 +45,6 @@ export const api = {
     tally: () => request('/broker/tally'),
   },
   chart: (symbol, tf) => request(`/chart/${encodeURIComponent(symbol)}?tf=${tf}`),
-  upstoxLoginUrl: '/api/upstox/login',
+  upstoxLoginUrl: () => request('/upstox/login-url'),
+  me: () => request('/me'),
 }

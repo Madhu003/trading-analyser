@@ -15,6 +15,7 @@
     "@tanstack/react-table": "9.3.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "firebase": "13.3.0",
     "lightweight-charts": "5.2.1",
     "lucide-react": "^1.84.0",
     "next-themes": "^0.4.6",

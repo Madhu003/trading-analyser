@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import os
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -18,7 +18,8 @@ from screener.constants import APP_NAME, APP_VERSION, LOG_DATE_FORMAT, LOG_FORMA
 
 from .dependencies import get_config
 from .errors import AppError
-from .handlers import ROUTERS
+from .auth import require_user
+from .handlers import PUBLIC_ROUTERS, ROUTERS
 
 
 def create_app() -> FastAPI:
@@ -34,10 +35,15 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError):
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        content = {"detail": exc.detail}
+        if getattr(exc, "auth_required", False):
+            content["auth_required"] = True   # the UI goes back to the sign-in page
+        return JSONResponse(status_code=exc.status_code, content=content)
 
-    for router in ROUTERS:
+    for router in PUBLIC_ROUTERS:          # /api/health, the Upstox redirect
         app.include_router(router)
+    for router in ROUTERS:                 # everything else: signed-in, allowed users only
+        app.include_router(router, dependencies=[Depends(require_user)])
     return app
 
 

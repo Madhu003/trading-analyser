@@ -9,10 +9,11 @@ from fastapi.responses import RedirectResponse
 from ..config import AppConfig
 from ..errors import BadRequest
 from ..dependencies import get_config, get_upstox_service
-from ..models import UpstoxStatus
+from ..models import LoginUrl, UpstoxStatus
 from ..services import UpstoxService
 
 router = APIRouter(prefix="/api", tags=["upstox"])
+public_router = APIRouter(prefix="/api", tags=["upstox"])  # Upstox's redirect can't carry our sign-in
 
 
 @router.get("/upstox/status", response_model=UpstoxStatus, response_model_exclude_unset=True)
@@ -20,12 +21,12 @@ def status(svc: UpstoxService = Depends(get_upstox_service)):
     return svc.status()
 
 
-@router.get("/upstox/login", summary="Redirect to the Upstox login page")
-def login(svc: UpstoxService = Depends(get_upstox_service)):
-    return RedirectResponse(svc.login_url())
+@router.get("/upstox/login-url", response_model=LoginUrl, summary="Upstox login page URL (with a one-time state)")
+def login_url(svc: UpstoxService = Depends(get_upstox_service)):
+    return {"url": svc.login_url()}
 
 
-@router.get("/upstox/callback", summary="Upstox redirects here with ?code=&state= ; saves today's token")
+@public_router.get("/upstox/callback", summary="Upstox redirects here with ?code=&state= ; saves today's token")
 def callback(code: str | None = Query(None), state: str | None = Query(None), error: str | None = Query(None),
              svc: UpstoxService = Depends(get_upstox_service), config: AppConfig = Depends(get_config)):
     try:

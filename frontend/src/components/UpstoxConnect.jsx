@@ -10,9 +10,19 @@ import { api } from '../api/client'
 import { keys, useUpstoxLogout } from '../api/queries'
 import { dateTime } from '../format'
 
-/** "Connect Upstox" goes to Upstox's own login page; the token comes back only through that login. */
+/** Ask the backend for a one-time Upstox login link, then go to Upstox's own login page. */
+export async function goToUpstoxLogin() {
+  try {
+    const { url } = await api.upstoxLoginUrl()
+    window.location.assign(url)
+  } catch (e) {
+    toast.error('Can’t start the Upstox login', { description: e.message })
+  }
+}
+
+/** "Connect Upstox": the token comes back only through that login. */
 export function ConnectButton({ size = 'sm' }) {
-  return <Button variant="outline" size={size} asChild><a href={api.upstoxLoginUrl}><LuLogIn /> Connect Upstox</a></Button>
+  return <Button variant="outline" size={size} onClick={goToUpstoxLogin}><LuLogIn /> Connect Upstox</Button>
 }
 
 const expiresText = (s) => (s?.token_expires_at ? `valid until ${dateTime(s.token_expires_at)} IST` : '')
@@ -40,9 +50,9 @@ export default function UpstoxConnect({ status }) {
           <div className="text-xs text-muted-foreground">{status.user_id} · {expiresText(status)}</div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild><a href={api.upstoxLoginUrl}><LuLogIn /> Log in again</a></DropdownMenuItem>
+        <DropdownMenuItem onSelect={goToUpstoxLogin}><LuLogIn /> Log in to Upstox again</DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onSelect={disconnect} disabled={logout.isPending}>
-          <LuLogOut /> Disconnect
+          <LuLogOut /> Disconnect Upstox
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

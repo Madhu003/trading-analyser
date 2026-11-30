@@ -11,3 +11,10 @@ class ApiModel(BaseModel):
 
 class Health(ApiModel):
     status: str
+
+
+class Me(ApiModel):
+    uid: str
+    email: str
+    name: str | None = None
+    provider: str | None = None

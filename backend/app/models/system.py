@@ -25,3 +25,7 @@ class UpstoxStatus(ApiModel):
     token_issued_at: str | None = None
     token_expires_at: str | None = None
     error: str | None = None
+
+
+class LoginUrl(ApiModel):
+    url: str

@@ -3,7 +3,7 @@ import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
   LuBriefcase, LuChartCandlestick, LuCircleHelp, LuDatabase, LuFileChartColumn, LuLayoutDashboard, LuLoaderCircle,
-  LuMoon, LuPackage, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuSun, LuWallet,
+  LuLogOut, LuMoon, LuPackage, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuSun, LuWallet,
 } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -26,6 +26,7 @@ import TallyPage from './pages/TallyPage'
 import SettingsPage from './pages/SettingsPage'
 import HelpPage from './pages/HelpPage'
 import UpstoxConnect, { useUpstoxRedirectResult } from './components/UpstoxConnect'
+import { useAuth } from './auth/AuthProvider'
 
 const GROUPS = [
   { label: 'Trade', pages: [
@@ -117,10 +118,20 @@ function AppSidebar({ page, result, storage }) {
             </SidebarMenuItem>
           )}
           <SidebarMenuItem><ThemeToggle /></SidebarMenuItem>
+          <SidebarMenuItem><SignOutButton /></SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  )
+}
+
+function SignOutButton() {
+  const { user, signOut } = useAuth()
+  return (
+    <SidebarMenuButton onClick={signOut} tooltip={`Sign out ${user?.email || ''}`}>
+      <LuLogOut /><span className="truncate">Sign out <span className="text-muted-foreground">{user?.email}</span></span>
+    </SidebarMenuButton>
   )
 }
 

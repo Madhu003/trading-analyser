@@ -21,6 +21,21 @@ class Unauthorized(AppError):
     status_code = 401
 
 
+class Forbidden(AppError):
+    status_code = 403
+
+
+class SignInRequired(AppError):
+    """App sign-in (Firebase) missing / invalid / not allowed — the UI shows the login page."""
+
+    status_code = 401
+    auth_required = True
+
+
+class NotAllowed(SignInRequired):
+    status_code = 403
+
+
 class NotFound(AppError):
     status_code = 404
 
