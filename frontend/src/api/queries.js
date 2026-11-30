@@ -32,6 +32,18 @@ export const useRun = (id) => useQuery({
 export const useRuns = () => useQuery({ queryKey: keys.runs, queryFn: api.runs })
 export const useStorage = () => useQuery({ queryKey: keys.storage, queryFn: api.storageStatus })
 export const useUpstoxStatus = () => useQuery({ queryKey: keys.upstox, queryFn: api.upstoxStatus, staleTime: 5 * 60_000 })
+/** Disconnect: revoke today's Upstox token; every broker view becomes "not connected". */
+export function useUpstoxLogout() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.upstoxLogout,
+    onSuccess: (status) => {
+      qc.setQueryData(keys.upstox, status)
+      qc.removeQueries({ queryKey: ['broker'] })
+      qc.removeQueries({ queryKey: ['tool'] })
+    },
+  })
+}
 export const useChart = (symbol, tf) => useQuery({
   queryKey: keys.chart(symbol, tf), queryFn: () => api.chart(symbol, tf), enabled: !!symbol, staleTime: 5 * 60_000,
 })

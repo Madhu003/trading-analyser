@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import os
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from .constants import (
-    DEFAULT_UPSTOX_REDIRECT_URI, TOKEN_KV_KEY, DataSource, Env, Paths, SameBarRule, SignalPrice, SizingMode,
+    DEFAULT_UPSTOX_REDIRECT_URI, IST, TOKEN_EXPIRY_IST, TOKEN_KV_KEY, DataSource, Env, Paths, SameBarRule, SignalPrice, SizingMode,
     TargetAction, Timeframe, values,
 )
 
@@ -77,7 +77,7 @@ class Settings:
     upstox_api_key: str = ""
     upstox_api_secret: str = ""
     upstox_redirect_uri: str = DEFAULT_UPSTOX_REDIRECT_URI
-    upstox_access_token: str = ""
+    upstox_access_token: str = ""        # only from the Upstox login (TokenStore), never from .env
 
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
     # only changeable by editing config.yaml — never from the UI / API / CLI overrides
@@ -144,7 +144,6 @@ class Settings:
         "upstox_api_key": Env.UPSTOX_API_KEY,
         "upstox_api_secret": Env.UPSTOX_API_SECRET,
         "upstox_redirect_uri": Env.UPSTOX_REDIRECT_URI,
-        "upstox_access_token": Env.UPSTOX_ACCESS_TOKEN,
     }
 
     @classmethod
@@ -164,13 +163,16 @@ class Settings:
         s = cls(**values)
         s.symbols = [x.strip().upper().removesuffix(".NS") for x in s.symbols if str(x).strip()]
         s.validate()
-        if not s.upstox_access_token:
-            s.upstox_access_token = TokenStore(s.db_file).read()
+        # the access token comes only from "Connect Upstox" (or `python main.py login`)
+        s.upstox_access_token = TokenStore(s.db_file).read()
         return s
 
 
 class TokenStore:
-    """Today's Upstox access token, kept in the database (kv table)."""
+    """
+    The Upstox access token, saved in the database (kv table) by the login flow — the only
+    place a token comes from. Upstox tokens expire at 3:30 AM IST the morning after login.
+    """
 
     KEY = TOKEN_KV_KEY
 
@@ -182,10 +184,30 @@ class TokenStore:
 
         return Repositories.for_db_file(self.db_file).kv
 
+    @staticmethod
+    def expiry(issued_at: str | None) -> datetime | None:
+        """3:30 AM IST after the token was issued."""
+        if not issued_at:
+            return None
+        issued = datetime.fromisoformat(issued_at)
+        issued = issued.astimezone(IST)  # naive (older rows) = machine local time
+        h, m = TOKEN_EXPIRY_IST
+        cutoff = issued.replace(hour=h, minute=m, second=0, microsecond=0)
+        return cutoff if issued < cutoff else cutoff + timedelta(days=1)
+
+    def info(self) -> dict:
+        """{token, issued_at, expires_at, expired} — token is "" when missing or expired."""
+        value, issued_at = self._repo().get(self.KEY)
+        expires = self.expiry(issued_at)
+        expired = bool(value) and (expires is None or datetime.now(IST) >= expires)
+        return {"token": value if value and not expired else "", "issued_at": issued_at,
+                "expires_at": expires.isoformat() if expires else None, "expired": expired}
+
     def read(self) -> str:
-        """The saved token, or "" if it was issued on an earlier day (Upstox tokens expire daily)."""
-        value, updated = self._repo().get(self.KEY)
-        return value if value and updated and updated[:10] == date.today().isoformat() else ""
+        return self.info()["token"]
 
     def save(self, token: str) -> None:
         self._repo().set(self.KEY, token)
+
+    def clear(self) -> None:
+        self._repo().delete(self.KEY)

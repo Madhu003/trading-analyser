@@ -8,12 +8,13 @@ Layers:  handlers (routes)  ->  services (business logic)  ->  repositories (SQL
 from __future__ import annotations
 
 import logging
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from screener.constants import APP_NAME, APP_VERSION, LOG_DATE_FORMAT, LOG_FORMAT
+from screener.constants import APP_NAME, APP_VERSION, LOG_DATE_FORMAT, LOG_FORMAT, LOGGER_NAME, Env
 
 from .dependencies import get_config
 from .errors import AppError
@@ -23,6 +24,10 @@ from .handlers import ROUTERS
 def create_app() -> FastAPI:
     config = get_config()
     logging.basicConfig(level=config.log_level, format=LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
+    if os.getenv(Env.UPSTOX_ACCESS_TOKEN):
+        logging.getLogger(LOGGER_NAME).warning(
+            "%s in .env is ignored — the token comes only from Connect Upstox; you can delete that line",
+            Env.UPSTOX_ACCESS_TOKEN)
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.add_middleware(CORSMiddleware, allow_origins=list(config.cors_origins), allow_methods=["*"], allow_headers=["*"])

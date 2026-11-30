@@ -98,8 +98,14 @@ vs break-even, beating buy & hold, drawdown, and how much of the profit is still
 1. Create an app at <https://account.upstox.com/developer/apps> with redirect URL
    `http://localhost:8000/api/upstox/callback`.
 2. `cp backend/.env.example backend/.env` and fill in `UPSTOX_API_KEY` / `UPSTOX_API_SECRET`.
-3. Log in each morning (tokens expire ~3:30 AM IST): click **Connect Upstox** in the UI, or run
+3. Log in each morning (tokens expire at 3:30 AM IST): click **Connect Upstox** in the UI, or run
    `.venv/bin/python main.py login`.
+
+The Upstox login is the **only** source of the access token. The app sends you to Upstox's own login page.
+The redirect comes back with a one-time `state` value, valid for 10 minutes, so only a login started from this app
+is accepted. The token is saved in the database, and the app shows when it expires. **Disconnect** revokes the
+token at Upstox and deletes it. `UPSTOX_ACCESS_TOKEN` in `.env` is ignored, and the backend logs a warning if it
+is set.
 
 All market data comes from the Upstox SDK only: price history, the buy list's live prices (LTP), market status,
 holdings and orders. Upstox candles aren't split-adjusted, so `SplitAdjuster` detects standard split/bonus ratios and

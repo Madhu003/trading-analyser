@@ -1,11 +1,11 @@
-import { LuCircleCheck, LuDatabase, LuLogIn } from 'react-icons/lu'
+import { LuCircleCheck, LuDatabase } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
-import { api } from '../api/client'
 import { useRuns, useStorage } from '../api/queries'
 import DataTable from '../components/DataTable'
 import Info from '../components/Info'
 import Section from '../components/Section'
 import SettingsPanel from '../components/SettingsPanel'
+import UpstoxConnect, { ConnectButton, expiresText } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
 import { pct } from '../format'
 
@@ -39,9 +39,10 @@ export default function SettingsPage({ settings, setSettings, onRun, running, up
 
       <Section title="Upstox">
         {upstox?.connected
-          ? <p className="flex items-center gap-2 text-sm"><LuCircleCheck className="text-success" /> Logged in as {upstox.user_name}. Tokens expire daily around 3:30 AM IST.</p>
-          : <div className="flex flex-wrap items-center gap-2 text-sm">{upstox?.error || 'Not logged in.'}
-            <Button size="sm" variant="outline" asChild><a href={api.upstoxLoginUrl}><LuLogIn /> Connect Upstox</a></Button></div>}
+          ? <div className="flex flex-wrap items-center gap-3 text-sm"><LuCircleCheck className="text-success" />
+            <span>Logged in as {upstox.user_name} — token {expiresText(upstox)}. Only the Upstox login can set it.</span>
+            <UpstoxConnect status={upstox} /></div>
+          : <div className="flex flex-wrap items-center gap-2 text-sm">{upstox?.error || 'Not logged in.'} <ConnectButton /></div>}
       </Section>
     </div>
   )

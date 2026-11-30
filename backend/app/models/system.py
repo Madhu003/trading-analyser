@@ -22,4 +22,6 @@ class UpstoxStatus(ApiModel):
     user_name: str | None = None
     user_id: str | None = None
     email: str | None = None
+    token_issued_at: str | None = None
+    token_expires_at: str | None = None
     error: str | None = None

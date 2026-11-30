@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from ..constants import IST
+
 from .base import Repository
 
 
@@ -15,7 +17,12 @@ class KeyValueRepository(Repository):
 
     def set(self, key: str, value: str) -> None:
         with self.db.lock, self.db.conn() as c:
-            c.execute("INSERT OR REPLACE INTO kv VALUES (?, ?, ?)", (key, value, datetime.now().isoformat(timespec="seconds")))
+            c.execute("INSERT OR REPLACE INTO kv VALUES (?, ?, ?)", (key, value, datetime.now(IST).isoformat(timespec="seconds")))
+
+
+    def delete(self, key: str) -> None:
+        with self.db.lock, self.db.conn() as c:
+            c.execute("DELETE FROM kv WHERE key = ?", (key,))
 
 
 class StatsRepository(Repository):

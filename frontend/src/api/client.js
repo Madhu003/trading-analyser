@@ -15,6 +15,7 @@ export const api = {
   latest: () => request('/results/latest'),
   run: (overrides) => post('/run', { overrides }),
   upstoxStatus: () => request('/upstox/status'),
+  upstoxLogout: () => post('/upstox/logout', {}),
   storageStatus: () => request('/storage/status'),
   runs: () => request('/runs'),
   runById: (id) => request(`/results/${id}`),

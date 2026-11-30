@@ -1,9 +1,9 @@
-import { LuLogIn, LuRefreshCw } from 'react-icons/lu'
+import { LuRefreshCw } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api } from '../api/client'
+import { ConnectButton } from './UpstoxConnect'
 import Info from './Info'
 import { inr } from '../format'
 
@@ -15,7 +15,7 @@ export default function BrokerBanner({ query, onRefresh, refreshing }) {
         <AlertTitle>Upstox not connected</AlertTitle>
         <AlertDescription className="flex flex-wrap items-center gap-2">
           {query.error.message}
-          <Button size="sm" variant="outline" asChild><a href={api.upstoxLoginUrl}><LuLogIn /> Connect Upstox</a></Button>
+          <ConnectButton />
         </AlertDescription>
       </Alert>
     )

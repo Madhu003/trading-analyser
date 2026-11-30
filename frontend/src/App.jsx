@@ -3,10 +3,9 @@ import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
   LuBriefcase, LuChartCandlestick, LuCircleHelp, LuDatabase, LuFileChartColumn, LuLayoutDashboard, LuLoaderCircle,
-  LuLogIn, LuMoon, LuPackage, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuSun, LuWallet,
+  LuMoon, LuPackage, LuPlay, LuPlugZap, LuRadar, LuSettings, LuShieldCheck, LuShoppingCart, LuSun, LuWallet,
 } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -14,7 +13,6 @@ import {
   SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
-import { api } from './api/client'
 import { useRun, useRunMutation, useSettings, useStorage, useUpstoxStatus } from './api/queries'
 import SignalsTable from './components/SignalsTable'
 import BacktestView from './components/BacktestView'
@@ -27,6 +25,7 @@ import HoldingsPage from './pages/HoldingsPage'
 import TallyPage from './pages/TallyPage'
 import SettingsPage from './pages/SettingsPage'
 import HelpPage from './pages/HelpPage'
+import UpstoxConnect, { useUpstoxRedirectResult } from './components/UpstoxConnect'
 
 const GROUPS = [
   { label: 'Trade', pages: [
@@ -136,6 +135,7 @@ export default function App() {
   const storage = useStorage().data
   const runM = useRunMutation()
   const running = runM.isPending
+  useUpstoxRedirectResult()
   const error = settingsQ.error ? `Backend not reachable: ${settingsQ.error.message}. Start it with ./dev.sh` : runM.error?.message
 
   useEffect(() => {
@@ -173,9 +173,7 @@ export default function App() {
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
           <h1 className="truncate text-base font-semibold">{current.label}</h1>
           <div className="ml-auto flex items-center gap-2">
-            {upstox?.connected
-              ? <Badge variant="outline" className="hidden gap-1.5 sm:inline-flex"><span className="size-1.5 rounded-full bg-success" />Upstox · {upstox.user_name}</Badge>
-              : <Button variant="outline" size="sm" asChild><a href={api.upstoxLoginUrl}><LuLogIn /> Connect Upstox</a></Button>}
+            <UpstoxConnect status={upstox} />
             <Button size="sm" onClick={run} disabled={running || !settings}>
               {running ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />}
               <span className="hidden sm:inline">{running ? 'Running…' : 'Run scan + backtest'}</span>

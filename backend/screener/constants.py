@@ -36,7 +36,7 @@ class Env(StrEnum):
     UPSTOX_API_KEY = "UPSTOX_API_KEY"
     UPSTOX_API_SECRET = "UPSTOX_API_SECRET"
     UPSTOX_REDIRECT_URI = "UPSTOX_REDIRECT_URI"
-    UPSTOX_ACCESS_TOKEN = "UPSTOX_ACCESS_TOKEN"
+    UPSTOX_ACCESS_TOKEN = "UPSTOX_ACCESS_TOKEN"   # no longer read — the token comes only from the Upstox login
     FRONTEND_URL = "FRONTEND_URL"
     CORS_ORIGINS = "CORS_ORIGINS"
     LOG_LEVEL = "LOG_LEVEL"
@@ -57,6 +57,7 @@ class Paths:
 
 
 TOKEN_KV_KEY = "upstox_access_token"  # where the daily Upstox token is kept in the kv table
+TOKEN_EXPIRY_IST = (3, 30)             # Upstox access tokens expire at 3:30 AM IST the next morning
 
 # ─────────────────────────────────────────────────────────────── market & time
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -257,6 +258,7 @@ class Tone(StrEnum):
 # ─────────────────────────────────────────────────────────────── tuning numbers
 class Limits:
     CONFIRM_TOKEN_TTL_SECONDS = 120     # order confirmation popup must be used within this
+    LOGIN_STATE_TTL_SECONDS = 600       # an Upstox login must come back within 10 minutes
     LTP_MAX_GAP = 0.20                  # ignore a live price >20% from the last close (split mismatch)
     MIN_SOURCE_COVERAGE = 0.8           # a data source must cover 80% of the universe
     CACHE_START_SLACK_DAYS = 10         # stored history may start this many days after the requested start

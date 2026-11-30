@@ -7,6 +7,8 @@ Login flow (Upstox access tokens expire daily ~3:30 AM IST):
   1. login_url()  -> open in browser, sign in
   2. Upstox redirects to UPSTOX_REDIRECT_URI?code=XXXX
   3. exchange_code(code) -> access token (saved in the database via TokenStore)
+  The login is the only source of the token (UPSTOX_ACCESS_TOKEN in .env is ignored).
+  logout() revokes it at Upstox and removes it from the database.
 """
 from __future__ import annotations
 
@@ -68,6 +70,18 @@ class UpstoxClient:
         TokenStore(self.s.db_file).save(token)
         self.s.upstox_access_token = token
         return token
+
+    def logout(self) -> None:
+        """Revoke the token at Upstox (best effort) and forget it locally."""
+        try:
+            if self.s.upstox_access_token:
+                sdk, client = self.connect()
+                sdk.LoginApi(client).logout(API_VERSION)
+        except Exception as exc:  # an already-expired token can't be revoked — still forget it
+            log.info("Upstox logout call failed (%s); clearing the saved token anyway", exc.__class__.__name__)
+        finally:
+            TokenStore(self.s.db_file).clear()
+            self.s.upstox_access_token = ""
 
     def connect(self):
         """(sdk module, authenticated ApiClient). Raises RuntimeError when not logged in."""
