@@ -48,9 +48,10 @@ max_orders_per_day: 10
 price_tolerance_pct: 2.0     # block if the live price moved more than this from the plan
 duplicate_window_min: 10     # block a repeat order for the same stock within N minutes
 
-# ── Storage: SQLite database ─────────────────────────────────────────────────
-# All data lives in one file: prices, NIFTY 100 list, every run, every order, the
-# Upstox login token. The folder is gitignored. Open it with any SQLite viewer.
-db_path: db/trading.sqlite3  # relative to backend/
+# ── Storage: Supabase (Postgres) ─────────────────────────────────────────────
+# All data lives in your Supabase project: prices, NIFTY 100 list, every run, every
+# order, the Upstox login token. Connection string = DATABASE_URL in backend/.env.
+# Browse it in the Supabase dashboard: Table Editor → schema below.
+db_schema: trading           # private schema (not exposed through Supabase's Data API)
 save_runs: true              # false = don't store runs (results only in the response)
 keep_runs: 30                # delete older runs automatically (0 = keep all)

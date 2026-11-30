@@ -62,7 +62,7 @@ class Broker:
 
     def __init__(self, s: Settings):
         self.s = s
-        self.repos = Repositories.for_db_file(s.db_file)
+        self.repos = Repositories.for_schema(s.db_schema)
         self.client = UpstoxClient(s)
         self.sdk, self.api = self.client.connect()  # raises if not logged in
         self.tool = ToolPortfolio.for_repos(self.repos)

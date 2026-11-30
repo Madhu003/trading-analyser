@@ -67,7 +67,7 @@ class UpstoxClient:
             grant_type=Upstox.GRANT_TYPE,
         )
         token = resp.access_token
-        TokenStore(self.s.db_file).save(token)
+        TokenStore(self.s.db_schema).save(token)
         self.s.upstox_access_token = token
         return token
 
@@ -80,7 +80,7 @@ class UpstoxClient:
         except Exception as exc:  # an already-expired token can't be revoked — still forget it
             log.info("Upstox logout call failed (%s); clearing the saved token anyway", exc.__class__.__name__)
         finally:
-            TokenStore(self.s.db_file).clear()
+            TokenStore(self.s.db_schema).clear()
             self.s.upstox_access_token = ""
 
     def connect(self):

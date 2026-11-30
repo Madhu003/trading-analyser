@@ -4,10 +4,7 @@ Run:  .venv/bin/python -m tests.test_tool_portfolio
 """
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
-
-from screener.repositories import Repositories
+from tests.temp_schema import temp_schema
 from screener.orders import OrderGuardrails, OrderService
 from screener.settings import Settings
 from screener.tool_portfolio import ToolPortfolio
@@ -22,8 +19,11 @@ def gtt(gid, symbol, entry=None, sl=None, tgt=None):
 
 
 def main():
-    tmp = Path(tempfile.mkdtemp()) / "t.sqlite3"
-    repos = Repositories.for_db_file(tmp)
+    with temp_schema() as repos:
+        check(repos)
+
+
+def check(repos):
     tool = ToolPortfolio.for_repos(repos)
     orders = {}
     lookup = orders.get
@@ -43,7 +43,7 @@ def main():
     print("open OK: fill 101, tool owns 10 of 50 (40 are yours)")
 
     # 3) guardrails: second tool buy of SBIN blocked; 19 outside holdings don't fill the 20-slot portfolio
-    s = Settings.load({"db_path": str(tmp)})
+    s = Settings.load()
     g = OrderGuardrails(s, repos.orders, client=None)
     g.funds = lambda v: __import__("screener.orders", fromlist=["Check"]).Check("Funds available", True, True, "stub")
     held = {"SBIN": 50, **{f"X{i}": 5 for i in range(19)}}

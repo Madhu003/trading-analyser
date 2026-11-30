@@ -27,7 +27,7 @@ class ScreenerPipeline:
 
     def __init__(self, settings: Settings):
         self.s = settings
-        self.repos = Repositories.for_db_file(settings.db_file)
+        self.repos = Repositories.for_schema(settings.db_schema)
         self.universe = Universe(settings, self.repos)
         self.market = MarketData(settings, self.repos)
         self.strategy = BreakoutStrategy(settings)
@@ -39,7 +39,7 @@ class ScreenerPipeline:
         return cls(Settings.load(overrides))
 
     def run(self, save: bool | None = None, verbose: bool = True) -> dict:
-        """Returns a JSON-able result, saved to the SQLite database unless save=False."""
+        """Returns a JSON-able result, saved to the database (Supabase) unless save=False."""
         s = self.s
         if verbose:
             self.console.settings(s)

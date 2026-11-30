@@ -15,7 +15,7 @@ pd.set_option("display.max_columns", 30)
 
 
 class ResultSerializer:
-    """DataFrames -> records, NaN/inf -> null, numpy scalars -> Python: safe for JSON and SQLite."""
+    """DataFrames -> records, NaN/inf -> null, numpy scalars -> Python: safe for JSON and the database."""
 
     @staticmethod
     def to_jsonable(r: dict) -> dict:

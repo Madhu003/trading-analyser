@@ -5,6 +5,10 @@ requests>=2.31
 python-dotenv>=1.0
 pyyaml>=6.0
 
+# database (Supabase Postgres)
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3
+
 # market data
 upstox-python-sdk>=2.31
 

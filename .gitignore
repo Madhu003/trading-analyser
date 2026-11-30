@@ -10,7 +10,7 @@ venv/
 !.env.example
 *service-account*.json
 
-# Runtime data — the SQLite database (all app data) stays local
+# Old local SQLite backup (app data now lives in Supabase)
 backend/db/*
 !backend/db/README.md
 # legacy folders from older versions

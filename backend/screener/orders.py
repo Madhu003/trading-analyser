@@ -197,7 +197,7 @@ class OrderService:
 
     def __init__(self, settings: Settings):
         self.s = settings
-        self.repos = Repositories.for_db_file(settings.db_file)
+        self.repos = Repositories.for_schema(settings.db_schema)
         self.client = UpstoxClient(settings)
         self.universe = Universe(settings, self.repos)
         self.guardrails = OrderGuardrails(settings, self.repos.orders, self.client)

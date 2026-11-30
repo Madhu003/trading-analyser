@@ -13,4 +13,4 @@ class SystemService:
         return self.s.public_dict()
 
     def storage(self) -> dict:
-        return {"type": "sqlite", "connected": True, "keep_runs": self.s.keep_runs, **self.repos.stats.stats()}
+        return {"type": "supabase", "connected": True, "keep_runs": self.s.keep_runs, **self.repos.stats.stats()}

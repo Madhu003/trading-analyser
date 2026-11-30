@@ -101,7 +101,7 @@ export default function SettingsPanel({ values, onChange, onRun, running }) {
         </div>
       </CardContent>
       <CardFooter className="flex flex-wrap justify-between gap-2 border-t">
-        <p className="text-xs text-muted-foreground">Every run is saved in the SQLite database. Order limits live in config.yaml.</p>
+        <p className="text-xs text-muted-foreground">Every run is saved in the Supabase database. Order limits live in config.yaml.</p>
         <Button onClick={onRun} disabled={running}>
           {running ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} {running ? 'Running…' : 'Run scan + backtest'}
         </Button>

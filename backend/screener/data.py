@@ -118,7 +118,7 @@ class MarketData:
 
     def __init__(self, settings: Settings, repos: Repositories | None = None):
         self.s = settings
-        self.prices = (repos or Repositories.for_db_file(settings.db_file)).prices
+        self.prices = (repos or Repositories.for_schema(settings.db_schema)).prices
 
     def history_start(self) -> str:
         """Backtest start minus the lookback warm-up (a 52-week high needs a year of history first)."""

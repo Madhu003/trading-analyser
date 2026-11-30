@@ -22,6 +22,6 @@ def settings(svc: SystemService = Depends(get_system_service)):
     return svc.settings()
 
 
-@router.get("/storage/status", response_model=StorageStatus, summary="SQLite location and row counts")
+@router.get("/storage/status", response_model=StorageStatus, summary="Database (Supabase) location and row counts")
 def storage_status(svc: SystemService = Depends(get_system_service)):
     return svc.storage()

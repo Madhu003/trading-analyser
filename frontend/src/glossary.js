@@ -75,5 +75,5 @@ export const GLOSSARY = {
   tool_status: 'PENDING = GTT placed, buy not filled yet · OPEN = bought, stop-loss/target active · EXITING = sell sent from the tool · CLOSED = stop-loss, target, sold from the tool, or sold outside the tool · CANCELLED = the buy never filled.',
   tool_vs_yours: 'Tool = shares this app bought (and will manage). Yours = shares of the same stock you bought directly in Upstox — the tool never sells these.',
   clear: 'Sell = cancel the tool position’s GTT (stop-loss + target) and market-sell only the tool’s shares — shares you bought directly in Upstox are never touched.',
-  database: 'All data — prices, the NIFTY 100 list, every run, every order — is stored in one SQLite file in backend/db/. The app reads the latest run back from it.',
+  database: 'All data — prices, the NIFTY 100 list, every run, every order — is stored in your Supabase (Postgres) database, schema “trading”. The app reads the latest run back from it.',
 }

@@ -43,7 +43,7 @@ class UpstoxService:
         self.client = UpstoxClient(settings)
 
     def status(self) -> dict:
-        token = TokenStore(self.s.db_file).info()
+        token = TokenStore(self.s.db_schema).info()
         status = {"configured": bool(self.s.upstox_api_key and self.s.upstox_api_secret), "connected": False,
                   "token_issued_at": token["issued_at"] if token["token"] else None,
                   "token_expires_at": token["expires_at"] if token["token"] else None}

@@ -8,8 +8,8 @@ NIFTY 100 52-week-high screener + backtester — command line.
   python main.py login                   # get today's Upstox access token
   python main.py quote RELIANCE TCS      # live LTP from Upstox
 
-Good for cron / automation: exits non-zero on failure; every run is saved to the SQLite database
-in backend/db/. The CLI never places orders — those need the confirmation popup in the app.
+Good for cron / automation: exits non-zero on failure; every run is saved to the database
+(Supabase). The CLI never places orders — those need the confirmation popup in the app.
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class CommandLine:
             overrides.update(data_source=DataSource.DUMMY)
         result = ScreenerPipeline.from_overrides(overrides).run(save=False if a.no_save else None)
         if result.get("run_id"):
-            print(f"\n  Saved as run {result['run_id']} in backend/db/")
+            print(f"\n  Saved as run {result['run_id']} in the database (Supabase)")
         elif result.get("storage_error"):
             print(f"\n  Not saved: {result['storage_error']}")
 

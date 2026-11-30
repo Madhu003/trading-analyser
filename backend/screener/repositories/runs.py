@@ -5,12 +5,13 @@ import json
 import logging
 
 from ..constants import LOGGER_NAME
+from ..db import RUN_SECTION_TABLES, clean_value, json_safe, to_json
 from .base import Repository
 
 log = logging.getLogger(LOGGER_NAME)
 
 # run tables: table -> where the rows live in the (JSON-able) result
-RUN_TABLES = {
+RUN_TABLES = {  # keys must match db.RUN_SECTION_TABLES
     "signals": ("signals",),
     "ledger": ("backtest", "ledger"),
     "equity_curve": ("backtest", "equity_curve"),
@@ -19,6 +20,7 @@ RUN_TABLES = {
     "exit_breakdown": ("backtest", "exit_breakdown"),
     "per_symbol": ("backtest", "per_symbol"),
 }
+assert set(RUN_TABLES) == set(RUN_SECTION_TABLES)
 RUN_JSON = {  # runs column -> result path
     "settings": ("settings",), "summary": ("backtest", "summary"), "portfolio": ("backtest", "portfolio"),
     "trust": ("backtest", "trust"), "report": ("backtest", "report"),
@@ -41,52 +43,44 @@ def _put(d: dict, path: tuple, value):
 class RunRepository(Repository):
     def save(self, result: dict, keep_runs: int = 30) -> int:
         """`result` must be JSON-able (ResultSerializer.to_jsonable). Returns the new run_id."""
-        db = self.db
-        with db.lock, db.conn() as c:
-            cur = c.execute(
+        with self.db.conn() as c:
+            run_id = c.execute(
                 "INSERT INTO runs (run_at, data_source, market_date, live_prices, settings, summary, portfolio, trust, report)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (result["run_at"], result.get("data_source"), result.get("market_date"), int(bool(result.get("live_prices"))),
-                 *[json.dumps(_get(result, path)) for path in RUN_JSON.values()]))
-            run_id = cur.lastrowid
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING run_id",
+                (result["run_at"], result.get("data_source"), result.get("market_date"), bool(result.get("live_prices")),
+                 *[to_json(_get(result, path)) for path in RUN_JSON.values()])).fetchone()["run_id"]
             for table, path in RUN_TABLES.items():
-                db.insert_records(c, table, _get(result, path) or [], {"run_id": run_id})
-            if keep_runs > 0:
-                self._prune(c, keep_runs)
-        log.info("[DB] saved run %s to %s", run_id, db.path.name)
+                rows = _get(result, path) or []
+                if rows:
+                    with c.cursor().copy(f"COPY {table} (run_id, seq, data) FROM STDIN") as copy:
+                        for seq, row in enumerate(rows):
+                            copy.write_row((run_id, seq, json.dumps(json_safe({k: clean_value(v) if not isinstance(v, (dict, list)) else v
+                                                                                for k, v in row.items()}))))
+            if keep_runs > 0:  # older runs go, their section rows with them (ON DELETE CASCADE)
+                c.execute("DELETE FROM runs WHERE run_id IN (SELECT run_id FROM runs ORDER BY run_id DESC OFFSET %s)",
+                          (keep_runs,))
+        log.info("[DB] saved run %s to %s", run_id, self.db.schema)
         return run_id
-
-    def _prune(self, c, keep_runs: int) -> None:
-        old = [r[0] for r in c.execute("SELECT run_id FROM runs ORDER BY run_id DESC LIMIT -1 OFFSET ?", (keep_runs,))]
-        if not old:
-            return
-        marks = ",".join("?" * len(old))
-        for table in RUN_TABLES:
-            if self.db.columns(c, table):
-                c.execute(f'DELETE FROM "{table}" WHERE run_id IN ({marks})', old)
-        c.execute(f"DELETE FROM runs WHERE run_id IN ({marks})", old)
 
     def get(self, run_id: int | None = None) -> dict | None:
         """One run (the latest when run_id is None), rebuilt into the pipeline's result shape."""
-        db = self.db
-        with db.conn() as c:
-            row = c.execute("SELECT * FROM runs WHERE run_id = COALESCE(?, (SELECT MAX(run_id) FROM runs))",
+        with self.db.conn() as c:
+            row = c.execute("SELECT * FROM runs WHERE run_id = COALESCE(%s::bigint, (SELECT MAX(run_id) FROM runs))",
                             (run_id,)).fetchone()
             if not row:
                 return None
-            row = dict(row)
-            result: dict = {"run_id": row["run_id"], "run_at": row["run_at"], "data_source": row["data_source"],
-                            "market_date": row["market_date"], "live_prices": bool(row["live_prices"])}
-            for col, path in RUN_JSON.items():
-                _put(result, path, json.loads(row[col]) if row[col] else None)
-            for table, path in RUN_TABLES.items():
-                rows = []
-                if db.columns(c, table):
-                    rows = db.records(c, f'SELECT * FROM "{table}" WHERE run_id = ? ORDER BY rowid', (row["run_id"],))
-                    for r in rows:
-                        r.pop("run_id", None)
-                _put(result, path, rows)
-        for sig in result.get("signals", []):  # booleans come back as 0/1
+            union = " UNION ALL ".join(f"SELECT '{t}' AS section, seq, data FROM {t} WHERE run_id = %(id)s" for t in RUN_TABLES)
+            sections = c.execute(f"{union} ORDER BY section, seq", {"id": row["run_id"]}).fetchall()
+        result: dict = {"run_id": row["run_id"], "run_at": row["run_at"], "data_source": row["data_source"],
+                        "market_date": row["market_date"], "live_prices": bool(row["live_prices"])}
+        for col, path in RUN_JSON.items():
+            _put(result, path, row[col])
+        grouped: dict[str, list] = {t: [] for t in RUN_TABLES}
+        for s in sections:
+            grouped[s["section"]].append(s["data"])
+        for table, path in RUN_TABLES.items():
+            _put(result, path, grouped[table])
+        for sig in result.get("signals", []):
             for k in BOOL_SIGNAL_FIELDS:
                 if k in sig and sig[k] is not None:
                     sig[k] = bool(sig[k])
@@ -98,10 +92,10 @@ class RunRepository(Repository):
     def list(self, limit: int = 50) -> list[dict]:
         with self.db.conn() as c:
             rows = self.db.records(c, "SELECT run_id, run_at, data_source, market_date, summary, trust FROM runs "
-                                      "ORDER BY run_id DESC LIMIT ?", (limit,))
+                                      "ORDER BY run_id DESC LIMIT %s", (limit,))
         for r in rows:
-            m = json.loads(r.pop("summary") or "{}")
-            t = json.loads(r.pop("trust") or "{}")
+            m = r.pop("summary") or {}
+            t = r.pop("trust") or {}
             r.update(cagr_pct=m.get("cagr_pct"), benchmark_cagr_pct=m.get("benchmark_cagr_pct"),
                      max_drawdown_pct=m.get("max_drawdown_pct"), closed_trades=m.get("closed_trades"),
                      trust_score=t.get("score"))

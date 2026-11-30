@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from .constants import (
-    DEFAULT_UPSTOX_REDIRECT_URI, IST, TOKEN_EXPIRY_IST, TOKEN_KV_KEY, DataSource, Env, Paths, SameBarRule, SignalPrice, SizingMode,
+    DEFAULT_DB_SCHEMA, DEFAULT_UPSTOX_REDIRECT_URI, IST, TOKEN_EXPIRY_IST, TOKEN_KV_KEY, DataSource, Env, Paths,
+    SameBarRule, SignalPrice, SizingMode,
     TargetAction, Timeframe, values,
 )
+from .db import SCHEMA_NAME
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 CONFIG_FILE = BACKEND_DIR / Paths.CONFIG_FILE
@@ -67,8 +69,8 @@ class Settings:
     price_tolerance_pct: float = 2.0     # live price may differ from the plan by at most this
     duplicate_window_min: int = 10       # block a repeat order for the same stock within N minutes
 
-    # --- storage: SQLite database in backend/db/ ---
-    db_path: str = f"{Paths.DB_DIR}/{Paths.DB_FILE}"
+    # --- storage: Supabase Postgres (DATABASE_URL in .env) ---
+    db_schema: str = DEFAULT_DB_SCHEMA
     save_runs: bool = True
     keep_runs: int = 30                  # older runs are deleted (0 = keep all)
 
@@ -82,17 +84,12 @@ class Settings:
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
     # only changeable by editing config.yaml — never from the UI / API / CLI overrides
     CONFIG_ONLY = ("max_order_value", "max_orders_per_day", "price_tolerance_pct",
-                   "duplicate_window_min")
+                   "duplicate_window_min", "db_schema")
 
     # ------------------------------------------------------------------ helpers
     @property
     def end_date(self) -> str:
         return self.backtest_end or date.today().isoformat()
-
-    @property
-    def db_file(self) -> Path:
-        p = Path(self.db_path)
-        return p if p.is_absolute() else BACKEND_DIR / p
 
     @property
     def has_upstox_token(self) -> bool:
@@ -135,6 +132,8 @@ class Settings:
             errs.append(f"same_bar_rule must be one of {sorted(values(SameBarRule))}")
         if self.data_source not in values(DataSource):
             errs.append(f"data_source must be one of {sorted(values(DataSource))}")
+        if not SCHEMA_NAME.match(str(self.db_schema)):
+            errs.append("db_schema must be lower-case letters, digits or _")
         if errs:
             raise ValueError("; ".join(errs))
 
@@ -144,6 +143,7 @@ class Settings:
         "upstox_api_key": Env.UPSTOX_API_KEY,
         "upstox_api_secret": Env.UPSTOX_API_SECRET,
         "upstox_redirect_uri": Env.UPSTOX_REDIRECT_URI,
+        "db_schema": Env.DB_SCHEMA,
     }
 
     @classmethod
@@ -164,7 +164,7 @@ class Settings:
         s.symbols = [x.strip().upper().removesuffix(".NS") for x in s.symbols if str(x).strip()]
         s.validate()
         # the access token comes only from "Connect Upstox" (or `python main.py login`)
-        s.upstox_access_token = TokenStore(s.db_file).read()
+        s.upstox_access_token = TokenStore(s.db_schema).read()
         return s
 
 
@@ -176,13 +176,13 @@ class TokenStore:
 
     KEY = TOKEN_KV_KEY
 
-    def __init__(self, db_file: Path):
-        self.db_file = db_file
+    def __init__(self, db_schema: str | None = None):
+        self.db_schema = db_schema
 
     def _repo(self):
         from .repositories import Repositories
 
-        return Repositories.for_db_file(self.db_file).kv
+        return Repositories.for_schema(self.db_schema).kv
 
     @staticmethod
     def expiry(issued_at: str | None) -> datetime | None:

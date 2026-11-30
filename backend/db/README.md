@@ -1,5 +1,5 @@
 # db/
 
-All app data lives here in `trading.sqlite3` (created on first run, gitignored):
-prices, the NIFTY 100 list, every screen/backtest run, every order and the daily
-Upstox login token. See `screener/db.py` for the tables. Delete the file to start fresh.
+App data now lives in Supabase (see the README, "Database"). The old local `trading.sqlite3`
+in this folder is kept only as a backup. It was copied once with `python -m scripts.migrate_sqlite`
+and is no longer read or written by the app (gitignored).

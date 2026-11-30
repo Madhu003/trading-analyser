@@ -45,7 +45,7 @@ class Universe:
 
     def __init__(self, settings: Settings, repos: Repositories | None = None):
         self.s = settings
-        self.repo = (repos or Repositories.for_db_file(settings.db_file)).universe
+        self.repo = (repos or Repositories.for_schema(settings.db_schema)).universe
 
     # ------------------------------------------------------------ public
     def stocks(self) -> list[Stock]:

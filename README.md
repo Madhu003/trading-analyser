@@ -3,15 +3,16 @@
 Finds NIFTY 100 stocks trading at their 52-week high, tells you **how many shares to buy**, where the
 **stop-loss (−30%)** and **target (+60%)** are, and backtests the same rules so you can judge whether
 to believe them. Every number is configurable. Results are shown in the terminal and the web UI, and
-everything is stored in a local SQLite database in `backend/db/`.
+everything is stored in a Supabase (Postgres) database.
 
 ```
 trading-analyser/
 ├── dev.sh                 ← start backend + frontend in one go
 ├── backend/
 │   ├── config.yaml        ← strategy settings (commented)
-│   ├── .env.example       ← secrets & environment values: Upstox keys, FRONTEND_URL, CORS_ORIGINS, LOG_LEVEL
-│   ├── db/                ← SQLite database: ALL app data (gitignored)
+│   ├── .env.example       ← secrets & environment values: DATABASE_URL (Supabase), Upstox keys, FRONTEND_URL, …
+│   ├── db/                ← old local SQLite file, kept only as a backup (gitignored)
+│   ├── scripts/           ← migrate_sqlite.py: one-time copy of the old SQLite data into Supabase
 │   ├── main.py            ← CommandLine: run / login / quote
 │   ├── api.py             ← `uvicorn api:app` entry point (imports app.main)
 │   ├── app/               ← HTTP layer — read top-down:
@@ -22,11 +23,11 @@ trading-analyser/
 │   │   ├── dependencies.py ←  FastAPI Depends(): settings, repositories, services
 │   │   ├── errors.py      ←   NotFound / BadRequest / Unauthorized / … → HTTP status
 │   │   └── config.py      ←   environment values (from .env)
-│   ├── tests/             ← test_db.py, test_tool_portfolio.py
+│   ├── tests/             ← test_db.py, test_tool_portfolio.py, test_upstox_login.py (temporary Supabase schema)
 │   └── screener/          ← domain core (also used by the CLI)
 │       ├── constants.py   ← every fixed value: Upstox/NSE identifiers, statuses, reasons, limits
 │       ├── settings.py    ← Settings.load() (config.yaml + .env + overrides), TokenStore
-│       ├── db.py          ← Database: connection, schema, migrations
+│       ├── db.py          ← Database: Supabase connection pool, schema
 │       ├── repositories/  ← ALL SQL: runs, prices, universe, orders, tool positions, kv, stats
 │       ├── universe.py    ← Stock, Universe (NIFTY 100 from NSE Indices → Upstox keys)
 │       ├── upstox.py      ← UpstoxClient (login, candles, LTP, market status)
@@ -112,22 +113,31 @@ holdings and orders. Upstox candles aren't split-adjusted, so `SplitAdjuster` de
 adjusts them (dividends aren't adjusted). The NIFTY 100 *membership list* comes from NSE Indices, because Upstox has no
 index-constituents API; the instrument keys are built from its ISINs.
 
-## Database (SQLite) — all data in `backend/db/`
+## Database (Supabase) — all app data
 
-Every piece of data lives in one SQLite file, `backend/db/trading.sqlite3` (gitignored, created on first run):
+Every piece of data lives in your Supabase project (Postgres), in the private schema `trading`:
 
 | Table | What |
 |---|---|
 | `prices`, `price_meta` | daily candles per source and symbol, refreshed once a day |
 | `universe` | NIFTY 100 list from NSE Indices, refreshed weekly |
-| `runs` + `signals`, `ledger`, `equity_curve`, `monthly_returns`, `yearly`, `exit_breakdown`, `per_symbol` | every screen + backtest run (last `keep_runs` kept) |
+| `runs` + `signals`, `ledger`, `equity_curve`, `monthly_returns`, `yearly`, `exit_breakdown`, `per_symbol` | every screen + backtest run (last `keep_runs` kept); result rows are stored as JSON so every column comes back exactly |
 | `orders` | every order sent to Upstox + its latest broker status |
 | `tool_positions` | positions opened from the app (qty, fill, GTT, status, P&L), separate from shares you bought in Upstox |
 | `kv` | today's Upstox login token |
 
-The UI reads the latest run from it; **Settings → Run history** opens any earlier run. Inspect it with any SQLite
-viewer (e.g. DB Browser for SQLite). Delete the file to start fresh. `config.yaml` (settings) and `.env` (API keys)
-are the only other files the app reads.
+Setup: put the connection string in `backend/.env` as `DATABASE_URL` (Supabase → **Connect** → URI;
+percent-encode special characters in the password, e.g. `@` → `%40`). The tables are created on first start.
+
+- The backend connects to Postgres directly (psycopg 3, with a connection pool). It never uses the Supabase Data API.
+- The `trading` schema isn't exposed to the Data API, and every table has row-level security switched on with no
+  policies. Only the backend can read the data, the Upstox token included.
+- To browse the data, open the Supabase dashboard: **Table Editor**, then the `trading` schema.
+- The UI reads the latest run back from the database, and **Settings → Run history** opens any earlier run.
+- The tests create a temporary `test_…` schema and drop it afterwards.
+
+Moving the old local data: `.venv/bin/python -m scripts.migrate_sqlite` copies `backend/db/trading.sqlite3` into
+Supabase once. Add `--replace` to overwrite. The SQLite file isn't changed, so keep it as a backup.
 
 ## Orders (Upstox) — real orders, never automatic
 
@@ -155,8 +165,8 @@ with the one-time token from that preview (valid 2 minutes, single use).
 `main.py` exits non-zero on failure and saves every run to the database, so it can run from cron:
 
 ```cron
-# 4:15 PM IST, weekdays, after the close — saves to backend/db
-45 10 * * 1-5  cd /path/to/backend && .venv/bin/python main.py >> db/cron.log 2>&1
+# 4:15 PM IST, weekdays, after the close — saves to Supabase
+45 10 * * 1-5  cd /path/to/backend && .venv/bin/python main.py >> cron.log 2>&1
 ```
 
 Cron only scans and backtests; it can't place orders (orders need the confirmation popup).

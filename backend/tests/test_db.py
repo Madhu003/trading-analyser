@@ -1,23 +1,23 @@
 """
-SQLite database tests on a temporary file (your real backend/db is untouched).
+Database tests on a temporary Supabase schema (your real data is untouched).
 Run:  .venv/bin/python -m tests.test_db
 """
 from __future__ import annotations
 
 import json
-import tempfile
-from pathlib import Path
 
 import pandas as pd
 
-from screener.repositories import Repositories
+from tests.temp_schema import temp_schema
 
 
 def main():
-    tmp = Path(tempfile.mkdtemp()) / "test.sqlite3"
-    repos = Repositories.for_db_file(tmp)
-    overrides = {"data_source": "dummy", "allow_dummy_fallback": True, "symbols": ["TCS", "INFY", "RELIANCE", "ITC"],
-                 "db_path": str(tmp)}
+    with temp_schema() as repos:
+        check(repos)
+
+
+def check(repos):
+    overrides = {"data_source": "dummy", "allow_dummy_fallback": True, "symbols": ["TCS", "INFY", "RELIANCE", "ITC"]}
 
     from screener.pipeline import ScreenerPipeline
 

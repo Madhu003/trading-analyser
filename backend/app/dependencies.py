@@ -25,7 +25,7 @@ def get_settings() -> Settings:
 
 
 def get_repositories(settings: Settings = Depends(get_settings)) -> Repositories:
-    return Repositories.for_db_file(settings.db_file)
+    return Repositories.for_schema(settings.db_schema)
 
 
 def get_run_service(repos: Repositories = Depends(get_repositories)) -> RunService:

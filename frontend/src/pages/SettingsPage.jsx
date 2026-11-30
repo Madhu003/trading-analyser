@@ -19,7 +19,7 @@ export default function SettingsPage({ settings, setSettings, onRun, running, up
       <SettingsPanel values={settings} onChange={setSettings} onRun={onRun} running={running} />
 
       <Section title={<span className="flex items-center gap-2"><LuDatabase /> Database</span>} term="database"
-        description={st ? <>SQLite file <code>{st.path}</code> · {st.size_mb} MB · {st.runs} runs (keeps the last {st.keep_runs || 'all'}) · {st.orders} orders · {st.price_rows.toLocaleString('en-IN')} price rows · {st.universe} stocks</> : 'Checking…'}>
+        description={st ? <>Supabase <code>{st.path}</code> · {st.size_mb} MB · {st.runs} runs (keeps the last {st.keep_runs || 'all'}) · {st.orders} orders · {st.price_rows.toLocaleString('en-IN')} price rows · {st.universe} stocks</> : 'Checking…'}>
         <h3 className="mb-2 text-sm font-medium">Run history</h3>
         <DataTable rows={runs.data || []} pageSize={10} empty={runs.isLoading ? 'Loading…' : 'No runs saved yet.'}
           isSelected={(r) => r.run_id === currentRunId} columns={[

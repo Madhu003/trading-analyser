@@ -40,6 +40,11 @@ class Env(StrEnum):
     FRONTEND_URL = "FRONTEND_URL"
     CORS_ORIGINS = "CORS_ORIGINS"
     LOG_LEVEL = "LOG_LEVEL"
+    DATABASE_URL = "DATABASE_URL"         # Supabase Postgres connection string
+    DB_SCHEMA = "DB_SCHEMA"               # optional: schema for the app's tables (tests use a temporary one)
+    SUPABASE_PROJECT_REF = "SUPABASE_PROJECT_REF"   # informational — the backend talks Postgres directly
+    SUPABASE_URL = "SUPABASE_URL"
+    SUPABASE_SECRET_KEY = "SUPABASE_SECRET_KEY"
 
 
 # defaults used only when the variable isn't set
@@ -47,13 +52,13 @@ DEFAULT_FRONTEND_URL = "http://localhost:5173"
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 DEFAULT_UPSTOX_REDIRECT_URI = "http://localhost:8000/api/upstox/callback"
 DEFAULT_LOG_LEVEL = "INFO"
+DEFAULT_DB_SCHEMA = "trading"   # private schema (not exposed through Supabase's Data API)
 
 
 class Paths:
     CONFIG_FILE = "config.yaml"
     ENV_FILE = ".env"
-    DB_DIR = "db"
-    DB_FILE = "trading.sqlite3"
+    LEGACY_SQLITE = "db/trading.sqlite3"   # the old local database (read once by scripts/migrate_sqlite.py)
 
 
 TOKEN_KV_KEY = "upstox_access_token"  # where the daily Upstox token is kept in the kv table
