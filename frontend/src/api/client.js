@@ -14,7 +14,9 @@ async function request(path, options = {}) {
     if (body.auth_required) {  // app sign-in missing / expired / not allowed
       window.dispatchEvent(new CustomEvent('auth-required', { detail: { status: res.status, message: body.detail } }))
     }
-    throw new Error(body.detail || `HTTP ${res.status}`)
+    const err = new Error(body.detail || `HTTP ${res.status}`)
+    err.status = res.status
+    throw err
   }
   return body
 }

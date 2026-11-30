@@ -86,7 +86,8 @@ class UpstoxClient:
     def connect(self):
         """(sdk module, authenticated ApiClient). Raises RuntimeError when not logged in."""
         if not self.s.upstox_access_token:
-            raise RuntimeError("No Upstox access token. Run `python main.py login` or use Connect Upstox in the UI.")
+            raise RuntimeError("Not connected to Upstox today — click Connect Upstox (top right) and log in. "
+                               "The login expires every day at 3:30 AM IST.")
         sdk = self.sdk()
         cfg = sdk.Configuration()
         cfg.access_token = self.s.upstox_access_token

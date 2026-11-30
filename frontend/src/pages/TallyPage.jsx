@@ -1,10 +1,10 @@
 import { LuBan, LuCircleCheck, LuInfo, LuLoaderCircle, LuPlay, LuTriangleAlert } from 'react-icons/lu'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useTally } from '../api/queries'
 import DataTable from '../components/DataTable'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
+import { UpstoxError } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
 
 const LEVEL = {
@@ -26,7 +26,7 @@ export default function TallyPage() {
         description={tally.isFetching ? 'Checking…' : t ? `Last checked ${t.checked_at.replace('T', ' ')} — ${t.ok ? 'everything matches' : 'needs attention'}` : ''}
         actions={<Button size="sm" onClick={() => tally.refetch()} disabled={tally.isFetching}>
           {tally.isFetching ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} Run check</Button>}>
-        {tally.error && <Alert variant="destructive"><AlertDescription>{tally.error.message}</AlertDescription></Alert>}
+        <UpstoxError error={tally.error} />
         {t && (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {ORDER.map((lvl) => {

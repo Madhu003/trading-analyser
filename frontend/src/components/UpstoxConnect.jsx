@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { LuChevronDown, LuLogIn, LuLogOut } from 'react-icons/lu'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -23,6 +24,21 @@ export async function goToUpstoxLogin() {
 /** "Connect Upstox": the token comes back only through that login. */
 export function ConnectButton({ size = 'sm' }) {
   return <Button variant="outline" size={size} onClick={goToUpstoxLogin}><LuLogIn /> Connect Upstox</Button>
+}
+
+/** Error from an Upstox-backed call; a 401 means "not logged in to Upstox today" -> offer the login. */
+export function UpstoxError({ error }) {
+  if (!error) return null
+  const needsLogin = error.status === 401
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{needsLogin ? 'Upstox not connected' : 'Upstox error'}</AlertTitle>
+      <AlertDescription className="flex flex-wrap items-center gap-2">
+        {error.message}
+        {needsLogin && <ConnectButton />}
+      </AlertDescription>
+    </Alert>
+  )
 }
 
 const expiresText = (s) => (s?.token_expires_at ? `valid until ${dateTime(s.token_expires_at)} IST` : '')

@@ -7,6 +7,7 @@ import { useToolPositions } from '../api/queries'
 import DataTable from '../components/DataTable'
 import { Term } from '../components/Info'
 import OrderDialog from '../components/OrderDialog'
+import { UpstoxError } from '../components/UpstoxConnect'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
 import Tabs from '../components/Tabs'
@@ -61,6 +62,7 @@ export default function ToolPortfolioPage() {
 
   return (
     <div className="space-y-4">
+      <UpstoxError error={q.error} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Open tool positions" term="tool_position" value={holding.length} note={`${active.length - holding.length} waiting for the buy to fill`} />
         <Stat label="Invested by the tool" value={inr(invested)} />
