@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { LuShoppingCart } from 'react-icons/lu'
+import { LuClipboardList, LuShoppingCart } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
 import Section from './Section'
 import DataTable from './DataTable'
 import Info, { Term } from './Info'
 import OrderDialog from './OrderDialog'
+import UpstoxOrderPreview from './UpstoxOrderPreview'
 import { ToneBadge } from './badges'
 import StockChart from '../charts/StockChart'
 import { inr, num, pct } from '../format'
@@ -16,6 +17,7 @@ export default function SignalsTable({ result }) {
   const s = result.settings
   const [picked, setPicked] = useState(rows[0]?.symbol || null)
   const [order, setOrder] = useState(null)
+  const [preview, setPreview] = useState(null)
   const sel = rows.find((r) => r.symbol === picked)
   const marketDate = result.market_date || rows[0]?.hit_date
   const today = new Date().toISOString().slice(0, 10)
@@ -36,10 +38,16 @@ export default function SignalsTable({ result }) {
     {
       key: 'action', label: <Term term="gtt">Order</Term>, sortable: false, align: 'left',
       render: (r) => (
-        <Button size="xs" disabled={r.qty <= 0}
-          onClick={(e) => { e.stopPropagation(); setOrder({ action: 'BUY', symbol: r.symbol, qty: r.qty, price: r.price, stop_loss: r.stop_loss, target: r.target }) }}>
-          <LuShoppingCart /> Buy + GTT
-        </Button>
+        <div className="flex gap-1.5">
+          <Button size="xs" variant="outline" disabled={r.qty <= 0} title="What to enter in Upstox (copy each value)"
+            onClick={(e) => { e.stopPropagation(); setPreview(r) }}>
+            <LuClipboardList /> Buy preview
+          </Button>
+          <Button size="xs" disabled={r.qty <= 0}
+            onClick={(e) => { e.stopPropagation(); setOrder({ action: 'BUY', symbol: r.symbol, qty: r.qty, price: r.price, stop_loss: r.stop_loss, target: r.target }) }}>
+            <LuShoppingCart /> Buy + GTT
+          </Button>
+        </div>
       ),
     },
     { key: 'price', label: <Term term="cmp">Price</Term>, render: (r) => <span title={r.price_source}>{num(r.price)}{r.price_source === 'upstox_ltp' ? ' •' : ''}</span> },
@@ -70,7 +78,7 @@ export default function SignalsTable({ result }) {
         description={<>
           {rows.length} NIFTY 100 stock{rows.length === 1 ? '' : 's'}.{' '}
           {s.sizing_mode === 'fixed_amount' ? `Quantity = ${inr(s.capital_per_stock)} ÷ price. ` : `Quantity risks ${s.risk_per_trade_pct}% of capital. `}
-          {result.live_prices ? '• = live Upstox price. ' : ''}Click a row for its chart. “Buy + GTT” places a real Upstox order after you confirm.
+          {result.live_prices ? '• = live Upstox price. ' : ''}Click a row for its chart. “Buy preview” shows exactly what to enter in Upstox by hand; “Buy + GTT” places a real Upstox order after you confirm.
         </>}
       >
         <DataTable columns={columns} rows={rows} empty="No NIFTY 100 stock hit a new 52-week high on the last trading day."
@@ -78,6 +86,7 @@ export default function SignalsTable({ result }) {
       </Section>
       {sel && <StockChart symbol={sel.symbol} signal={sel} defaultTf="daily" />}
       {order && <OrderDialog order={order} onClose={() => setOrder(null)} />}
+      {preview && <UpstoxOrderPreview row={preview} settings={s} onClose={() => setPreview(null)} />}
     </div>
   )
 }

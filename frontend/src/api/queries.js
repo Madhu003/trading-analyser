@@ -44,6 +44,11 @@ export function useUpstoxLogout() {
     },
   })
 }
+/** Live Upstox LTP for one symbol (refreshes every 15 s while shown). */
+export const useQuote = (symbol) => useQuery({
+  queryKey: ['quote', symbol], queryFn: () => api.quotes([symbol]), enabled: !!symbol,
+  refetchInterval: 15_000, retry: false, staleTime: 10_000,
+})
 export const useChart = (symbol, tf) => useQuery({
   queryKey: keys.chart(symbol, tf), queryFn: () => api.chart(symbol, tf), enabled: !!symbol, staleTime: 5 * 60_000,
 })

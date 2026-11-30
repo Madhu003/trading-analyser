@@ -49,4 +49,5 @@ export const api = {
   chart: (symbol, tf) => request(`/chart/${encodeURIComponent(symbol)}?tf=${tf}`),
   upstoxLoginUrl: () => request('/upstox/login-url'),
   me: () => request('/me'),
+  quotes: (symbols) => request(`/quotes?symbols=${encodeURIComponent(symbols.join(','))}`),
 }
