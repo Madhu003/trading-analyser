@@ -7,7 +7,7 @@ Login flow (Upstox access tokens expire daily ~3:30 AM IST):
   1. login_url()  -> open in browser, sign in
   2. Upstox redirects to UPSTOX_REDIRECT_URI?code=XXXX
   3. exchange_code(code) -> access token (saved in the database via TokenStore)
-  The login is the only source of the token (UPSTOX_ACCESS_TOKEN in .env is ignored).
+  A token from the login wins; UPSTOX_ACCESS_TOKEN in .env is used only when there is none.
   logout() revokes it at Upstox and removes it from the database.
 """
 from __future__ import annotations

@@ -41,7 +41,8 @@ export function UpstoxError({ error }) {
   )
 }
 
-const expiresText = (s) => (s?.token_expires_at ? `valid until ${dateTime(s.token_expires_at)} IST` : '')
+const expiresText = (s) => (s?.token_source === 'env' ? 'token from backend/.env'
+  : s?.token_expires_at ? `valid until ${dateTime(s.token_expires_at)} IST` : '')
 
 /** Header control: connect, or show who is logged in with a Disconnect option. */
 export default function UpstoxConnect({ status }) {

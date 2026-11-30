@@ -26,9 +26,8 @@ def create_app() -> FastAPI:
     config = get_config()
     logging.basicConfig(level=config.log_level, format=LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
     if os.getenv(Env.UPSTOX_ACCESS_TOKEN):
-        logging.getLogger(LOGGER_NAME).warning(
-            "%s in .env is ignored — the token comes only from Connect Upstox; you can delete that line",
-            Env.UPSTOX_ACCESS_TOKEN)
+        logging.getLogger(LOGGER_NAME).info(
+            "%s from .env is used when there is no token from Connect Upstox", Env.UPSTOX_ACCESS_TOKEN)
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.add_middleware(CORSMiddleware, allow_origins=list(config.cors_origins), allow_methods=["*"], allow_headers=["*"])

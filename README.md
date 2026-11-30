@@ -104,11 +104,14 @@ vs break-even, beating buy & hold, drawdown, and how much of the profit is still
 3. Log in each morning (tokens expire at 3:30 AM IST): click **Connect Upstox** in the UI, or run
    `.venv/bin/python main.py login`.
 
-The Upstox login is the **only** source of the access token. The app sends you to Upstox's own login page.
-The redirect comes back with a one-time `state` value, valid for 10 minutes, so only a login started from this app
-is accepted. The token is saved in the database, and the app shows when it expires. **Disconnect** revokes the
-token at Upstox and deletes it. `UPSTOX_ACCESS_TOKEN` in `.env` is ignored, and the backend logs a warning if it
-is set.
+The token comes from the Upstox login first. **Connect Upstox** sends you to Upstox's own login page.
+- The redirect comes back with a one-time `state` value, valid for 10 minutes, so only a login started from this app
+  is accepted.
+- The token is saved in the database, and the app shows when it expires.
+- **Disconnect** revokes the token at Upstox and deletes it.
+
+If there's no token from the login, the backend uses `UPSTOX_ACCESS_TOKEN` from `backend/.env`. The app then shows
+the token as coming from `.env`.
 
 All market data comes from the Upstox SDK only: price history, the buy list's live prices (LTP), market status,
 holdings and orders. Upstox candles aren't split-adjusted, so `SplitAdjuster` detects standard split/bonus ratios and

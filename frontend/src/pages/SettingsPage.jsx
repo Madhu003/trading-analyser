@@ -40,7 +40,7 @@ export default function SettingsPage({ settings, setSettings, onRun, running, up
       <Section title="Upstox">
         {upstox?.connected
           ? <div className="flex flex-wrap items-center gap-3 text-sm"><LuCircleCheck className="text-success" />
-            <span>Logged in as {upstox.user_name} — token {expiresText(upstox)}. Only the Upstox login can set it.</span>
+            <span>Logged in as {upstox.user_name} — {expiresText(upstox)}.</span>
             <UpstoxConnect status={upstox} /></div>
           : <div className="flex flex-wrap items-center gap-2 text-sm">{upstox?.error || 'Not logged in.'} <ConnectButton /></div>}
       </Section>

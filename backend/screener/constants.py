@@ -36,7 +36,7 @@ class Env(StrEnum):
     UPSTOX_API_KEY = "UPSTOX_API_KEY"
     UPSTOX_API_SECRET = "UPSTOX_API_SECRET"
     UPSTOX_REDIRECT_URI = "UPSTOX_REDIRECT_URI"
-    UPSTOX_ACCESS_TOKEN = "UPSTOX_ACCESS_TOKEN"   # no longer read — the token comes only from the Upstox login
+    UPSTOX_ACCESS_TOKEN = "UPSTOX_ACCESS_TOKEN"   # fallback when there is no token from Connect Upstox
     FRONTEND_URL = "FRONTEND_URL"
     CORS_ORIGINS = "CORS_ORIGINS"
     LOG_LEVEL = "LOG_LEVEL"

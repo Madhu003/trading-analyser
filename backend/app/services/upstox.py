@@ -47,7 +47,8 @@ class UpstoxService:
         status = {"configured": bool(self.s.upstox_api_key and self.s.upstox_api_secret), "connected": False,
                   "token_issued_at": token["issued_at"] if token["token"] else None,
                   "token_expires_at": token["expires_at"] if token["token"] else None}
-        if token["expired"]:
+        status["token_source"] = self.s.upstox_token_source or None
+        if token["expired"] and self.s.upstox_token_source != "env":
             status["error"] = "Today's Upstox login has expired (tokens end at 3:30 AM IST) — connect again"
         if self.s.has_upstox_token:
             try:

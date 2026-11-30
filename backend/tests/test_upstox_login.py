@@ -39,13 +39,14 @@ def check_store(schema: str):
     assert kv.get(TOKEN_KV_KEY) == (None, None)
 
 
-def check_env_token_ignored(schema: str):
+def check_env_token_fallback(schema: str):
     os.environ[Env.UPSTOX_ACCESS_TOKEN] = "pasted-in-env"
     try:
         s = Settings.load()
-        assert s.upstox_access_token == "", "token must come only from the login"
+        assert (s.upstox_access_token, s.upstox_token_source) == ("pasted-in-env", "env"), "env token is the fallback"
         TokenStore(schema).save("from-login")
-        assert Settings.load().upstox_access_token == "from-login"
+        s = Settings.load()
+        assert (s.upstox_access_token, s.upstox_token_source) == ("from-login", "login"), "the login wins"
     finally:
         del os.environ[Env.UPSTOX_ACCESS_TOKEN]
         TokenStore(schema).clear()
@@ -90,7 +91,7 @@ def main():
         schema = repos.db.schema
         check_expiry()
         check_store(schema)
-        check_env_token_ignored(schema)
+        check_env_token_fallback(schema)
         check_login_flow(schema)
     print("upstox login tests passed")
 

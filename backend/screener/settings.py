@@ -79,7 +79,8 @@ class Settings:
     upstox_api_key: str = ""
     upstox_api_secret: str = ""
     upstox_redirect_uri: str = DEFAULT_UPSTOX_REDIRECT_URI
-    upstox_access_token: str = ""        # only from the Upstox login (TokenStore), never from .env
+    upstox_access_token: str = ""        # Upstox login (TokenStore) first, else UPSTOX_ACCESS_TOKEN in .env
+    upstox_token_source: str = ""        # "login" | "env" | ""
 
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
     # only changeable by editing config.yaml — never from the UI / API / CLI overrides
@@ -164,7 +165,10 @@ class Settings:
         s.symbols = [x.strip().upper().removesuffix(".NS") for x in s.symbols if str(x).strip()]
         s.validate()
         # the access token comes only from "Connect Upstox" (or `python main.py login`)
-        s.upstox_access_token = TokenStore(s.db_schema).read()
+        login_token = TokenStore(s.db_schema).read()
+        env_token = os.getenv(Env.UPSTOX_ACCESS_TOKEN, "").strip()
+        s.upstox_access_token = login_token or env_token
+        s.upstox_token_source = "login" if login_token else "env" if env_token else ""
         return s
 
 
