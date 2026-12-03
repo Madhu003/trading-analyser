@@ -146,17 +146,32 @@ Supabase once. Add `--replace` to overwrite. The SQLite file isn't changed, so k
 
 ## Sign-in (Firebase Authentication)
 
-The web app opens on a sign-in page: email + password (with email verification and password reset) or **Continue
-with Google**.
+The web app opens on a sign-in page with a single **Continue with Google** button. Google is the only sign-in method:
+the app has no e-mail/password form, and the backend refuses tokens from any other provider.
 
 - **Backend check:** every API call carries the Firebase ID token. The backend verifies it against Google's public
-  keys, the project (`FIREBASE_PROJECT_ID`) and the expiry. Only verified emails listed in `AUTH_ALLOWED_EMAILS`
-  get in, and if either setting is missing, every call is refused.
+  keys, the project (`FIREBASE_PROJECT_ID`) and the expiry. The sign-in provider must be `google.com`, and only
+  emails listed in `AUTH_ALLOWED_EMAILS` get in, and if either setting is missing, every call is refused.
 - **Public routes:** only `/api/health` and the Upstox redirect work without signing in.
 - **Setup:**
   - `backend/.env`: `FIREBASE_PROJECT_ID` and `AUTH_ALLOWED_EMAILS`.
   - `frontend/.env.local`: the Firebase web config (`VITE_FIREBASE_*`, see `frontend/.env.example`).
-  - Firebase console, **Authentication → Sign-in method**: enable Email/Password and Google.
+  - Firebase console, **Authentication → Sign-in method**: enable Google. You can disable Email/Password.
+- **Installed app:** sign-in uses a Google pop-up. Where pop-ups are blocked (some installed phone apps), it falls back
+  to a full-page redirect.
+
+## Install as an app (PWA)
+
+The web app is a Progressive Web App, so it installs on desktop and phone and opens in its own window.
+
+- **Desktop Chrome / Edge:** use the install icon in the address bar, or **Install app** in the sidebar.
+- **Android Chrome:** use **Install app** in the sidebar, or the menu's **Add to Home screen**.
+- **iPhone / iPad:** in Safari, tap **Share → Add to Home Screen**. The sidebar button shows these steps.
+
+The service worker caches only the app shell (JS, CSS, fonts and icons), so the app opens fast. **API calls are
+never cached**: prices, orders and holdings always come live from the backend. After a deploy, the open app shows
+a "new version" toast with a **Reload** button. It never reloads on its own, so it can't interrupt an order.
+The app is built with `vite-plugin-pwa`, and the icons are in `frontend/public/icons/`.
 
 ## Deploy (Firebase + Cloud Run)
 

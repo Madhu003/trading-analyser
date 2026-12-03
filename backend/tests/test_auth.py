@@ -62,13 +62,15 @@ def main():
 
     assert refused(v, token(signer, email="someone@else.com"), NotAllowed), "not in the allow-list"
     assert refused(v, token(signer, email_verified=False), NotAllowed), "unverified e-mail"
+    assert refused(v, token(signer, firebase={"sign_in_provider": "password"}), NotAllowed), "password sign-in"
+    assert refused(v, token(signer, firebase={}), NotAllowed), "no sign-in provider"
     assert refused(v, token(signer, aud="other-project"), SignInRequired), "other project"
     assert refused(v, token(signer, iss="https://securetoken.google.com/other"), SignInRequired), "wrong issuer"
     assert refused(v, token(signer, exp=int(time.time()) - 60, iat=int(time.time()) - 3700), SignInRequired), "expired"
     other, _ = make_key()
     assert refused(v, token(other), SignInRequired), "signed by someone else's key"
     assert refused(v, "not-a-token", SignInRequired)
-    print("refusals OK: other e-mail, unverified, other project, wrong issuer, expired, forged, garbage")
+    print("refusals OK: other e-mail, unverified, non-Google, other project, wrong issuer, expired, forged, garbage")
 
     assert refused(FirebaseVerifier("", {"me@example.com"}), token(signer), SignInRequired), "no project = closed"
     assert refused(FirebaseVerifier(PROJECT, set()), token(signer), SignInRequired), "empty allow-list = closed"

@@ -1,11 +1,12 @@
 """
 Sign-in: every API call (except /api/health and the Upstox redirect) needs a Firebase ID token.
 
-The React app signs in with Firebase Authentication (email + password, or Google) and sends
+The React app signs in with Firebase Authentication (Google only) and sends
 `Authorization: Bearer <Firebase ID token>`. The backend verifies the token itself, using Google's
 public signing certificates, and then checks:
   • the token is for this Firebase project (FIREBASE_PROJECT_ID) and not expired
-  • the e-mail is verified (Google accounts always are; password accounts must click the e-mail link)
+  • the sign-in was made with Google (sign_in_provider == "google.com"); any other method is refused
+  • the e-mail is verified (Google accounts always are)
   • the e-mail is in AUTH_ALLOWED_EMAILS — anyone can create a Firebase account, but only the
     addresses listed there can use this app (it places real orders)
 Missing configuration fails closed: no FIREBASE_PROJECT_ID / AUTH_ALLOWED_EMAILS -> every call is refused.
@@ -30,6 +31,7 @@ log = logging.getLogger(LOGGER_NAME)
 
 CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
 ISSUER = "https://securetoken.google.com/{project}"
+GOOGLE_PROVIDER = "google.com"
 
 
 @dataclass(frozen=True)
@@ -80,8 +82,10 @@ class FirebaseVerifier:
             raise SignInRequired("Sign-in token is not from this app's Firebase project")
         email = str(claims.get("email") or "").lower()
         provider = (claims.get("firebase") or {}).get("sign_in_provider")
+        if provider != GOOGLE_PROVIDER:
+            raise NotAllowed("Only Google sign-in is allowed for this app — sign in with Google")
         if not claims.get("email_verified"):
-            raise NotAllowed("Verify your e-mail first — open the link Firebase sent you, then sign in again")
+            raise NotAllowed("This Google account's e-mail isn't verified")
         if email not in self.allowed:
             log.warning("[auth] refused signed-in user %s (not in %s)", claims.get("sub"), Env.AUTH_ALLOWED_EMAILS)
             raise NotAllowed("This account isn't allowed to use this app")

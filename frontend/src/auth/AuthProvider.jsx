@@ -1,8 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import {
-  createUserWithEmailAndPassword, onIdTokenChanged, sendEmailVerification, sendPasswordResetEmail,
-  signInWithEmailAndPassword, signInWithPopup, signOut as fbSignOut,
-} from 'firebase/auth'
+import { getRedirectResult, onIdTokenChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut } from 'firebase/auth'
 import { auth, googleProvider } from '@/lib/firebase'
 import { queryClient } from '../api/queries'
 
@@ -12,25 +9,31 @@ const AuthContext = createContext(null)
 export function authMessage(e) {
   const code = e?.code || ''
   return {
-    'auth/invalid-credential': 'Wrong e-mail or password.',
-    'auth/invalid-email': 'That e-mail address isn’t valid.',
     'auth/user-disabled': 'This account is disabled.',
-    'auth/email-already-in-use': 'An account with this e-mail already exists — sign in instead.',
-    'auth/weak-password': 'Use at least 6 characters for the password.',
     'auth/too-many-requests': 'Too many attempts. Wait a minute and try again.',
     'auth/popup-closed-by-user': 'Google sign-in was closed before it finished.',
-    'auth/popup-blocked': 'The browser blocked the Google pop-up — allow pop-ups for this site.',
-    'auth/operation-not-allowed': 'This sign-in method isn’t enabled in the Firebase console yet.',
+    'auth/cancelled-popup-request': 'Google sign-in was closed before it finished.',
+    'auth/operation-not-allowed': 'Google sign-in isn’t enabled in the Firebase console yet.',
     'auth/unauthorized-domain': 'This domain isn’t authorised in Firebase (Authentication → Settings → Authorised domains).',
     'auth/network-request-failed': 'Network error — check your connection.',
+    'auth/web-storage-unsupported': 'This browser blocks the storage sign-in needs — turn off private mode and try again.',
   }[code] || e?.message || 'Something went wrong'
 }
+
+// Pop-ups fail inside some installed (standalone) apps and in-app browsers: fall back to a full-page redirect.
+const USE_REDIRECT = new Set(['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'])
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(undefined)        // undefined = still checking
   const [denied, setDenied] = useState(null)         // backend refused this account (message)
+  const [redirectError, setRedirectError] = useState(null)
 
   useEffect(() => (auth ? onIdTokenChanged(auth, (u) => setUser(u)) : setUser(null)), [])
+
+  // finishes a redirect sign-in (no-op when the page wasn't opened by one)
+  useEffect(() => {
+    if (auth) getRedirectResult(auth).catch((e) => setRedirectError(authMessage(e)))
+  }, [])
 
   const signOut = useCallback(async () => {
     queryClient.clear()
@@ -47,27 +50,26 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('auth-required', onRequired)
   }, [signOut])
 
+  const google = useCallback(async () => {
+    setDenied(null); setRedirectError(null)
+    try {
+      return await signInWithPopup(auth, googleProvider)
+    } catch (e) {
+      if (USE_REDIRECT.has(e?.code)) return signInWithRedirect(auth, googleProvider)
+      throw e
+    }
+  }, [])
+
   const value = useMemo(() => ({
     user,
     loading: user === undefined,
     denied,
-    clearDenied: () => setDenied(null),
-    signIn: (email, password) => { setDenied(null); return signInWithEmailAndPassword(auth, email, password) },
-    signUp: async (email, password) => {
-      setDenied(null)
-      const cred = await createUserWithEmailAndPassword(auth, email, password)
-      await sendEmailVerification(cred.user)
-      return cred
-    },
-    google: () => { setDenied(null); return signInWithPopup(auth, googleProvider) },
-    resetPassword: (email) => sendPasswordResetEmail(auth, email),
-    resendVerification: () => sendEmailVerification(auth.currentUser),
-    reload: async () => { await auth.currentUser?.reload(); await auth.currentUser?.getIdToken(true); setUser(auth.currentUser ? { ...auth.currentUser } : null) },
+    redirectError,
+    google,
     signOut,
-  }), [user, denied, signOut])
+  }), [user, denied, redirectError, google, signOut])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export const useAuth = () => useContext(AuthContext)
-

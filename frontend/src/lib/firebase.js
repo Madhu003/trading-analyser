@@ -1,4 +1,4 @@
-/** Firebase Authentication (e-mail + password, Google). Config comes from frontend/.env.local (VITE_FIREBASE_*). */
+/** Firebase Authentication (Google sign-in only). Config comes from frontend/.env.local (VITE_FIREBASE_*). */
 import { initializeApp } from 'firebase/app'
 import { GoogleAuthProvider, getAuth } from 'firebase/auth'
 

@@ -26,6 +26,7 @@ import TallyPage from './pages/TallyPage'
 import SettingsPage from './pages/SettingsPage'
 import HelpPage from './pages/HelpPage'
 import UpstoxConnect, { useUpstoxRedirectResult } from './components/UpstoxConnect'
+import InstallAppButton from './components/InstallAppButton'
 import { useAuth } from './auth/AuthProvider'
 
 const GROUPS = [
@@ -108,7 +109,7 @@ function AppSidebar({ page, result, storage }) {
           </SidebarGroup>
         ))}
       </SidebarContent>
-      <SidebarFooter>
+      <SidebarFooter className="pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <SidebarMenu>
           {storage && (
             <SidebarMenuItem>
@@ -117,6 +118,7 @@ function AppSidebar({ page, result, storage }) {
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
+          <InstallAppButton />
           <SidebarMenuItem><ThemeToggle /></SidebarMenuItem>
           <SidebarMenuItem><SignOutButton /></SidebarMenuItem>
         </SidebarMenu>
@@ -179,7 +181,7 @@ export default function App() {
     <SidebarProvider>
       <AppSidebar page={page} result={result} storage={storage} />
       <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur sm:px-4">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
           <h1 className="truncate text-base font-semibold">{current.label}</h1>
@@ -192,7 +194,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 md:p-6">
+        <main className="flex min-w-0 flex-1 flex-col gap-4 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 md:p-6">
           {error && <Alert variant="destructive"><AlertTitle>Something went wrong</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
           {upstox?.error && <Alert><AlertTitle>Upstox</AlertTitle><AlertDescription>{upstox.error}</AlertDescription></Alert>}
           {result && (
