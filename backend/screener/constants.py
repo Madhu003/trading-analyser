@@ -37,7 +37,6 @@ class Env(StrEnum):
     UPSTOX_API_SECRET = "UPSTOX_API_SECRET"
     UPSTOX_REDIRECT_URI = "UPSTOX_REDIRECT_URI"
     UPSTOX_ACCESS_TOKEN = "UPSTOX_ACCESS_TOKEN"   # fallback when there is no token from Connect Upstox
-    UPSTOX_FORCE_IPV4 = "UPSTOX_FORCE_IPV4"       # "0" = allow IPv6 (orders must come from the IPv4 static IP)
     FRONTEND_URL = "FRONTEND_URL"
     CORS_ORIGINS = "CORS_ORIGINS"
     LOG_LEVEL = "LOG_LEVEL"

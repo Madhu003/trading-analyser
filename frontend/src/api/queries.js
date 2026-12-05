@@ -22,7 +22,8 @@ export const keys = {
   broker: (what) => ['broker', what],
   tool: ['tool', 'positions'],
   chart: (symbol, tf) => ['chart', symbol, tf],
-  emaOptions: ['ema', 'options'],
+  emaOptions: ['ema', 'options'],           // instrument list / timeframes / defaults
+  optionPositions: ['ema', 'option-positions'], // option trades (must not share a key with emaOptions)
   emaSignal: (s) => ['ema', 'signal', s],
   emaLatest: ['ema', 'backtest', 'latest'],
   push: ['push'],
@@ -164,7 +165,7 @@ export function useStorageActions() {
 }
 
 // ── EMA options (real orders, always previewed + confirmed) ─────────────────
-export const useOptionPositions = () => useQuery({ queryKey: ['ema', 'options'], queryFn: api.ema.optionPositions, refetchInterval: 20_000 })
+export const useOptionPositions = () => useQuery({ queryKey: keys.optionPositions, queryFn: api.ema.optionPositions, refetchInterval: 20_000 })
 export function useOptionOrder() {
   const qc = useQueryClient()
   return {
@@ -172,7 +173,7 @@ export function useOptionOrder() {
     place: useMutation({
       mutationFn: api.ema.optionPlace,
       onSettled: () => {
-        qc.invalidateQueries({ queryKey: ['ema', 'options'] })
+        qc.invalidateQueries({ queryKey: keys.optionPositions })
         qc.invalidateQueries({ queryKey: keys.tracker })
         qc.invalidateQueries({ queryKey: ['books'] })
       },

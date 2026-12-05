@@ -48,7 +48,7 @@ export default function EmaSignalPage() {
                 {bull ? <LuArrowUpRight className="size-7" /> : <LuArrowDownRight className="size-7" />}
               </span>
               <div>
-                <div className="text-xs text-muted-foreground">{s.symbol} · {options?.timeframes.find((t) => t.value === s.timeframe)?.label} candles</div>
+                <div className="text-xs text-muted-foreground">{s.symbol} · {(options?.timeframes || []).find((t) => t.value === s.timeframe)?.label} candles</div>
                 <div className="text-2xl font-semibold">{s.action}</div>
                 <div className="text-sm text-muted-foreground">
                   Trend {bull ? 'bullish' : 'bearish'}{s.fresh_cross && <ToneBadge tone={bull ? 'success' : 'danger'} className="ml-2">new crossover</ToneBadge>}

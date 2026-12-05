@@ -13,35 +13,17 @@ Login flow (Upstox access tokens expire daily ~3:30 AM IST):
 from __future__ import annotations
 
 import logging
-import os
 import time
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
 import pandas as pd
 
-from .constants import LOGGER_NAME, Env, Upstox
+from .constants import LOGGER_NAME, Upstox
 from .settings import Settings, TokenStore
 
 log = logging.getLogger(LOGGER_NAME)
 API_VERSION = Upstox.API_VERSION
-
-
-def force_ipv4() -> None:
-    """
-    Upstox only accepts orders from the static IPs registered on the app, and those are IPv4. api.upstox.com
-    also has IPv6 addresses, and a dual-stack server (Lightsail) prefers IPv6 — so orders arrived from the
-    server's IPv6 address and were refused (UDAPI1154). urllib3 (used by the Upstox SDK and requests) is told
-    to resolve IPv4 only. Set UPSTOX_FORCE_IPV4=0 to turn this off.
-    """
-    if os.getenv(Env.UPSTOX_FORCE_IPV4, "1").strip().lower() in ("0", "false", "no", "off"):
-        return
-    import urllib3.util.connection as conn
-
-    conn.HAS_IPV6 = False
-
-
-force_ipv4()
 
 
 class UpstoxClient:

@@ -50,7 +50,7 @@ export function InstrumentPicker({ settings, update, options }) {
           <SelectContent className="max-h-80">
             <SelectGroup>
               <SelectLabel>Indices</SelectLabel>
-              {options?.indices.map((x) => <SelectItem key={x.key} value={x.key}>{x.symbol}</SelectItem>)}
+              {(options?.indices || []).map((x) => <SelectItem key={x.key} value={x.key}>{x.symbol}</SelectItem>)}
             </SelectGroup>
             {options?.stocks?.length > 0 && <SelectSeparator />}
             {options?.stocks?.length > 0 && (
@@ -66,7 +66,7 @@ export function InstrumentPicker({ settings, update, options }) {
         <Select value={settings.timeframe} onValueChange={(v) => update({ timeframe: v })}>
           <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
           <SelectContent>
-            {options?.timeframes.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+            {(options?.timeframes || []).map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </Field>
@@ -76,7 +76,7 @@ export function InstrumentPicker({ settings, update, options }) {
 
 /** Every backtest knob. */
 export default function EmaSettingsForm({ settings, update, options }) {
-  const intraday = options?.timeframes.find((t) => t.value === settings.timeframe)?.intraday
+  const intraday = (options?.timeframes || []).find((t) => t.value === settings.timeframe)?.intraday
   const set = (key) => (v) => update({ [key]: v })
   return (
     <div className="space-y-4">

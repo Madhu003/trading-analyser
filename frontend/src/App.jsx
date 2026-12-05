@@ -9,6 +9,7 @@ import AppSidebar from './app/AppSidebar'
 import MobileNav from './app/MobileNav'
 import OfflineBanner from './app/OfflineBanner'
 import { parseHash, systemHref } from './app/nav'
+import ErrorBoundary from './components/ErrorBoundary'
 import UpstoxConnect, { goToUpstoxLogin, useUpstoxRedirectResult } from './components/UpstoxConnect'
 import BooksPage from './pages/BooksPage'
 import HelpPage from './pages/HelpPage'
@@ -92,7 +93,9 @@ function Shell() {
           {upstox?.error && route.key !== 'home' && (
             <Alert><AlertTitle>Upstox</AlertTitle><AlertDescription>{upstox.error}</AlertDescription></Alert>
           )}
-          <Page key={route.key + (route.params.tab || '')} params={route.params} />
+          <ErrorBoundary name={route.key} resetKey={route.key + (route.params.tab || '')}>
+            <Page key={route.key + (route.params.tab || '')} params={route.params} />
+          </ErrorBoundary>
         </main>
       </SidebarInset>
       <MobileNav route={route} activeOrders={active} />
