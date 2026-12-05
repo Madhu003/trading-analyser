@@ -12,8 +12,9 @@ router = APIRouter(prefix="/api", tags=["books"])
 
 
 @router.get("/books", summary="Closed app trades + manual entries, with P&L summary (?start=&end= dates)")
-def books(start: str | None = None, end: str | None = None, svc: BooksService = Depends(get_books_service)) -> dict[str, Any]:
-    return svc.books(start, end)
+def books(start: str | None = None, end: str | None = None, mode: str = "live",
+          svc: BooksService = Depends(get_books_service)) -> dict[str, Any]:
+    return svc.books(start, end, mode)
 
 
 @router.post("/books", summary="Add an entry (trade, charge, income, deposit, withdrawal)")

@@ -233,7 +233,7 @@ class OptionOrderService:
                   "no open EMA option position" if not active else
                   f"{active[0]['trading_symbol']} is still {active[0]['status'].lower()} — exit it first"),
             self.guard.funds(value),
-            *self.guard.common(contract["trading_symbol"]),
+            *self.guard.common(contract["trading_symbol"], Side.BUY),
         ]
         if contract["expiry"] == now_ist().date().isoformat():
             checks.append(Check("Expiry day", True, False, "this contract expires today — its value can fall to zero by 3:30 PM"))

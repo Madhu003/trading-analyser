@@ -1,0 +1,151 @@
+"""
+Paper trading: the full order flow with virtual money. Upstox is never asked to place anything —
+the order executor is swapped for PaperExecutor, and that is checked explicitly.
+"""
+from __future__ import annotations
+
+import pytest
+
+from screener.constants import ORDER_MODE_PAPER
+from screener.options import OptionOrderService
+from screener.orders import Check, OrderService, UpstoxOrderExecutor
+from screener.paper import PaperAccount, PaperBook, PaperExecutor, TradingMode
+from screener.settings import Settings
+from tests.test_options import contracts, signal
+
+
+@pytest.fixture
+def paper(repos, universe):
+    TradingMode.set(repos, ORDER_MODE_PAPER)
+    PaperAccount(repos).reset(100_000)
+    return repos
+
+
+def stock_service(price=1000.0):
+    svc = OrderService(Settings.load())
+    svc._ltp = lambda stock: price
+    return svc
+
+
+def test_live_is_default_and_paper_uses_no_upstox_executor(repos, universe):
+    assert TradingMode.get(repos) == "live"
+    assert isinstance(OrderService(Settings.load()).executor, UpstoxOrderExecutor)
+    TradingMode.set(repos, "paper")
+    svc = OrderService(Settings.load())
+    assert isinstance(svc.executor, PaperExecutor) and svc.paper
+    with pytest.raises(ValueError):
+        TradingMode.set(repos, "real-money-please")
+
+
+def test_paper_52w_buy_watch_and_sell(paper):
+    svc = stock_service(1000.0)
+    pv = svc.preview("BUY", "TCS", qty=5, price=1000.0, stop_loss=900.0, target=1200.0)
+    assert pv["mode"] == "paper" and pv["confirm_token"], pv["blocked_by"]
+    assert "PAPER" in pv["steps"][0]
+    funds = next(c for c in pv["checks"] if c["check"] == "Funds available")
+    assert funds["ok"] and "virtual" in funds["detail"]
+
+    row = svc.place(pv["confirm_token"])
+    assert row["status"] == "PAPER_FILLED" and row["order_id"].startswith("PAPER-")
+    pos = paper.tool_positions.all("paper")[0]
+    assert pos["status"] == "OPEN" and pos["fill_price"] == 1000.0 and pos["mode"] == "paper"
+    assert paper.tool_positions.all("live") == [], "paper positions never show up as live"
+    assert paper.orders.all(mode="live") == []
+    assert PaperAccount(paper).summary()["cash"] == 100_000 - 5000
+
+    # price moves but no exit yet; then the target is hit
+    assert PaperBook(paper).check_exits({"TCS": 1100.0}) == []
+    assert PaperBook(paper).check_exits({"TCS": 1210.0})[0]["reason"] == "TGT Hit"
+    closed = paper.tool_positions.all("paper")[0]
+    assert closed["status"] == "CLOSED" and closed["pnl"] == 1000.0
+    acct = PaperAccount(paper).summary()
+    assert acct["cash"] == 101_000 and acct["realised_pnl"] == 1000 and acct["closed_trades"] == 1
+
+
+def test_paper_stop_loss_and_manual_sell(paper):
+    svc = stock_service(500.0)
+    svc.place(svc.preview("BUY", "INFY", qty=10, price=500.0, stop_loss=450.0, target=700.0)["confirm_token"])
+    assert PaperBook(paper).check_exits({"INFY": 449.0})[0]["reason"] == "SL Hit"
+    assert paper.tool_positions.all("paper")[0]["pnl"] == -500.0
+
+    svc = stock_service(2000.0)
+    svc.place(svc.preview("BUY", "RELIANCE", qty=2, price=2000.0, stop_loss=1800.0, target=2600.0)["confirm_token"])
+    svc = stock_service(2100.0)
+    sell = svc.preview("SELL", "RELIANCE", qty=2)
+    assert sell["confirm_token"], sell["blocked_by"]
+    svc.place(sell["confirm_token"])
+    rel = next(p for p in paper.tool_positions.all("paper") if p["symbol"] == "RELIANCE")
+    assert rel["status"] == "CLOSED" and rel["pnl"] == 200.0
+
+
+def test_paper_funds_are_enforced(paper):
+    svc = stock_service(1000.0)
+    svc.s.max_order_value = 10_000_000
+    pv = svc.preview("BUY", "TCS", qty=200, price=1000.0, stop_loss=900.0, target=1200.0)   # ₹2,00,000 > ₹1,00,000
+    assert "Funds available" in pv["blocked_by"] and "confirm_token" not in pv
+
+
+def test_preview_from_other_mode_is_refused(repos, universe):
+    svc = stock_service(1000.0)       # live
+    svc.guardrails.funds = lambda v: Check("Funds available", True, True, "fake")
+    svc.guardrails.common = lambda sym, action=None: []      # market may be closed when the tests run
+    svc.s.upstox_access_token = "x"
+    svc.held_qty = lambda: {}
+    pv = svc.preview("BUY", "TCS", qty=1, price=1000.0, stop_loss=900.0, target=1200.0)
+    TradingMode.set(repos, "paper")    # switched after the preview
+    from screener.orders import OrderError
+
+    with pytest.raises(OrderError, match="switched"):
+        stock_service().place(pv["confirm_token"])
+
+
+def test_paper_options_buy_and_exit(paper):
+    svc = OptionOrderService(Settings.load())
+    assert svc.paper and svc.sync() == 0
+    svc.client = type("C", (), {"ltp": lambda self, keys: {k: 80.0 for k in keys}})()
+    svc.chain.contracts = lambda key: contracts()
+    svc._send = lambda *a: (_ for _ in ()).throw(AssertionError("paper must never call Upstox"))
+    pv = svc.preview_buy(signal(), lots=1)
+    assert pv["mode"] == "paper" and pv["confirm_token"], pv["blocked_by"]
+    row = svc.place(pv["confirm_token"])
+    pos = paper.options.get(row["position_id"])
+    assert pos["status"] == "OPEN" and pos["entry_price"] == 80.0 and pos["mode"] == "paper"
+    svc.client = type("C", (), {"ltp": lambda self, keys: {k: 100.0 for k in keys}})()
+    svc.s.upstox_access_token = "x"            # lets preview_exit ask for the (fake) live price
+    svc.guard.market_open = lambda: Check("Market open", True, True, "fake")
+    ex = svc.preview_exit(pos["id"])
+    svc.place(ex["confirm_token"])
+    done = paper.options.get(pos["id"])
+    assert done["status"] == "CLOSED" and done["pnl"] == (100 - 80) * 75 and done["charges"] > 0
+    assert paper.options.all("live") == []
+    assert PaperAccount(paper).summary()["realised_pnl"] == round(1500 - done["charges"], 2)
+
+
+def test_reset_wipes_only_paper(paper):
+    paper.orders.add({"time": "2026-12-01T10:00:00", "mode": "live", "action": "BUY", "symbol": "TCS", "qty": 1})
+    svc = stock_service(1000.0)
+    svc.place(svc.preview("BUY", "TCS", qty=1, price=1000.0, stop_loss=900.0, target=1200.0)["confirm_token"])
+    PaperAccount(paper).reset(50_000)
+    assert paper.orders.all(mode="paper") == [] and paper.tool_positions.all("paper") == []
+    assert len(paper.orders.all(mode="live")) == 1, "live orders are untouched"
+    assert PaperAccount(paper).summary()["cash"] == 50_000
+
+
+def test_books_separate_paper_from_live(paper):
+    from app.services.books import BooksService
+
+    svc = stock_service(1000.0)
+    svc.place(svc.preview("BUY", "TCS", qty=1, price=1000.0, stop_loss=900.0, target=1200.0)["confirm_token"])
+    PaperBook(paper).check_exits({"TCS": 1300.0})
+    assert BooksService(paper).books(mode="paper")["summary"]["trades"] == 1
+    assert BooksService(paper).books(mode="live")["summary"]["trades"] == 0
+
+
+def test_tracker_labels_paper_orders(paper):
+    from app.services.tracker import TrackerService
+
+    svc = stock_service(1000.0)
+    svc.place(svc.preview("BUY", "TCS", qty=1, price=1000.0, stop_loss=900.0, target=1200.0)["confirm_token"])
+    o = TrackerService(paper).orders()["orders"][0]
+    assert o["mode"] == "paper" and o["stage"] == "holding"
+    assert o["steps"] == ["Paper order (virtual money)", "Bought", "Closed"] and o["done"] == 2

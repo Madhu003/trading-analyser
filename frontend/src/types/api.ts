@@ -1,0 +1,748 @@
+/**
+ * Every request and response of the backend API (FastAPI, backend/app/handlers/*), as the web app uses it.
+ * One section per router. Numbers are rupees / percent numbers (30 = 30%) unless the name says otherwise.
+ * Dates are ISO strings: "2026-12-05" (day) or "2026-12-05T14:01:26+05:30" (time, IST).
+ * When you change a backend response, change its interface here — the compiler then shows every page to update.
+ */
+import type {
+  BookKind, EmaMode, EmaSizing, EmaTimeframe, OptionStatus, OptionType, OrderAction, OrderBucket, OrderStage,
+  Product, StorageGroup, StrategyId, ToolStatus, TradingMode, Trend,
+} from '@/constants'
+
+/** Error thrown by the API client: message = backend `detail`, status = HTTP status. */
+export interface ApiError extends Error {
+  status?: number
+}
+
+// ─────────────────────────────────────────────────────────────── system  (/api/health, /api/me, /api/settings)
+export interface Health { status: 'ok' }
+
+export interface Me { uid: string; email: string; name: string | null; provider: string | null }
+
+/** 52-week breakout settings (config.yaml defaults; the UI edits a copy for the next run). */
+export interface BreakoutSettings {
+  capital: number
+  sizing_mode: 'fixed_amount' | 'risk_pct'
+  capital_per_stock: number
+  risk_per_trade_pct: number
+  stop_loss_pct: number
+  target_pct: number
+  max_position_pct: number
+  max_open_positions: number
+  cost_per_side_pct: number
+  timeframe: 'weekly' | 'daily'
+  lookback_bars: number
+  signal_price: 'high' | 'close'
+  near_high_tolerance_pct: number
+  trail_bars: number
+  target_action: 'exit' | 'hold'
+  same_bar_rule: 'stop_first' | 'target_first'
+  time_stop_days: number
+  backtest_start: string
+  backtest_end: string
+  data_source: 'upstox' | 'dummy'
+  allow_dummy_fallback?: boolean
+  use_live_ltp?: boolean
+  symbols: string[]
+  max_order_value: number
+  max_orders_per_day: number
+  price_tolerance_pct: number
+  duplicate_window_min: number
+  max_option_order_value: number
+  max_option_lots: number
+  save_runs?: boolean
+  keep_runs?: number
+  upstox_connected?: boolean
+  end_date?: string
+  [key: string]: unknown
+}
+
+/** Settings keys a run may override (strings so form values can be blank). */
+export type BreakoutOverrides = Partial<Record<keyof BreakoutSettings, unknown>>
+
+export interface StorageStatus {
+  path: string
+  size_mb: number
+  runs: number
+  orders: number
+  tool_positions: number
+  price_rows: number
+  universe: number
+  keep_runs?: number
+}
+
+// ─────────────────────────────────────────────────────────────── 52-week runs  (/api/run, /api/results, /api/runs)
+/** A NIFTY 100 stock at a new 52-week high today, sized and priced for a buy. */
+export interface Signal {
+  symbol: string
+  name: string
+  industry: string
+  hit_date: string
+  /** 'day_high' (closed day) or 'live' (crossed during today's session) */
+  hit_on: string
+  price: number
+  price_source: string
+  day_high: number
+  prior_52w_high: number
+  pct_vs_52w_high: number
+  hits_last_5_days: number
+  fresh_breakout: boolean
+  qty: number
+  investment: number
+  initial_sl: number
+  tsl: number
+  stop_loss: number
+  target: number
+  max_loss: number
+  potential_gain: number
+  size_capped: boolean
+}
+
+/** One backtest trade (open trades are priced at the current price, cmp). */
+export interface LedgerRow {
+  sr: number
+  symbol: string
+  entry_date: string
+  exit_date: string | null
+  entry_price: number
+  days_held: number
+  bars_held: number
+  cmp: number | null
+  initial_sl: number
+  tsl: number | null
+  stop_loss: number
+  target: number
+  exit_price: number | null
+  qty: number
+  invested: number
+  charges: number
+  pnl: number
+  ret_pct: number
+  /** "TGT Hit" | "TSL Hit" | "SL Hit" | "Time Stop" | "Open" … */
+  remarks: string
+  status: 'open' | 'closed' | string
+}
+
+/** One day of the equity curve (shared by the 52-week and EMA backtests). */
+export interface EquityPoint {
+  date: string
+  equity: number
+  cash?: number
+  benchmark?: number | null
+  drawdown_pct?: number | null
+  benchmark_drawdown_pct?: number | null
+  open_positions?: number
+  invested_pct?: number
+}
+
+export interface BacktestSummary {
+  start: string
+  end: string
+  years: number
+  initial_capital: number
+  final_equity: number
+  total_return_pct: number
+  cagr_pct: number
+  max_drawdown_pct: number
+  sharpe: number | null
+  benchmark_return_pct: number
+  benchmark_cagr_pct: number
+  benchmark_max_drawdown_pct: number
+  closed_trades: number
+  wins: number
+  losses: number
+  win_rate_pct: number
+  breakeven_win_rate_pct: number
+  avg_win: number | null
+  avg_loss: number | null
+  profit_factor: number | null
+  expectancy_per_trade: number | null
+  realized_pnl: number
+  unrealized_pnl: number
+  open_positions: number
+  avg_hold_days: number
+  avg_invested_pct: number
+  signals_total: number
+  skipped_no_slot: number
+  skipped_no_cash: number
+}
+
+export interface BacktestPortfolio {
+  starting_capital: number
+  invested_capital: number
+  current_cash: number
+  market_value: number
+  portfolio_value: number
+  net_pnl: number
+  realized_pnl: number
+  unrealized_pnl: number
+  capital_per_stock: number
+  sizing: string
+  net_return_pct: number
+  return_on_capital_pct: number
+  total_trades: number
+  open_trades: number
+  closed_trades: number
+  tgt_hit: number
+  tsl_hit: number
+  sl_hit: number
+}
+
+export interface TrustCheck { check: string; status: 'pass' | 'warn' | 'fail'; detail: string }
+export interface Trust { score: number; verdict: string; checks: TrustCheck[]; caveats: string[] }
+
+/** AmiBroker-style report: sections of label / value rows. */
+export interface ReportStat { label: string; value: number | null; kind: 'money' | 'pct' | 'num' | 'int' | 'text'; tone: 'pos' | 'neg' | '' }
+export interface ReportSection { title: string; headline: string; rows: ReportStat[] }
+
+export interface YearRow { year: number; strategy_pct: number; benchmark_pct: number; max_drawdown_pct: number }
+/** Monthly returns %: one row per year, a key per month (Jan … Dec) and full_year. */
+export type MonthRow = { year: number; full_year: number | null } & Partial<Record<'Jan' | 'Feb' | 'Mar' | 'Apr' | 'May' | 'Jun' | 'Jul' | 'Aug' | 'Sep' | 'Oct' | 'Nov' | 'Dec', number | null>>
+export interface ExitBreakdownRow { remarks: string; count: number; total_pnl: number; avg_pnl: number; avg_ret_pct: number; avg_days: number }
+export interface PerSymbolRow { symbol: string; trades: number; total_pnl: number; win_rate_pct: number; best: number; worst: number }
+
+export interface Backtest {
+  summary: BacktestSummary
+  portfolio: BacktestPortfolio
+  trust: Trust
+  report: ReportSection[]
+  ledger: LedgerRow[]
+  equity_curve: EquityPoint[]
+  yearly: YearRow[]
+  monthly: MonthRow[]
+  exit_breakdown: ExitBreakdownRow[]
+  per_symbol: PerSymbolRow[]
+}
+
+export interface RunResult {
+  run_id?: number | null
+  run_at: string
+  data_source: string
+  market_date?: string | null
+  live_prices?: boolean
+  storage_error?: string
+  settings: BreakoutSettings
+  signals: Signal[]
+  backtest: Backtest
+}
+
+export interface RunListItem {
+  run_id: number
+  run_at: string
+  data_source?: string | null
+  market_date?: string | null
+  cagr_pct?: number | null
+  benchmark_cagr_pct?: number | null
+  max_drawdown_pct?: number | null
+  closed_trades?: number | null
+  trust_score?: number | null
+}
+
+// ─────────────────────────────────────────────────────────────── charts  (/api/chart/{symbol})
+export interface Candle { time: string; open: number; high: number; low: number; close: number; volume: number }
+export interface ChartPoint { time: string; value: number }
+export interface StockChart {
+  symbol: string
+  name: string
+  source: string
+  timeframe: string
+  trail_bars: number
+  candles: Candle[]
+  high52: ChartPoint[]
+  trail: ChartPoint[]
+  /** backtest trades of this stock (ledger rows) */
+  trades: LedgerRow[]
+  signal: Signal | null
+}
+
+// ─────────────────────────────────────────────────────────────── Upstox login  (/api/upstox/*, /api/quotes)
+export interface UpstoxStatus {
+  configured: boolean
+  connected: boolean
+  user_name?: string
+  user_id?: string
+  email?: string
+  token_issued_at?: string | null
+  token_expires_at?: string | null
+  token_source?: 'login' | 'env' | null
+  error?: string
+}
+export interface LoginUrl { url: string }
+/** {symbol: last traded price} */
+export type Quotes = Record<string, number | null>
+
+// ─────────────────────────────────────────────────────────────── 52-week orders  (/api/orders/*)
+export interface OrderCheck { check: string; ok: boolean; blocking: boolean; detail: string }
+
+export interface OrderPreviewRequest {
+  action: OrderAction
+  symbol: string
+  qty?: number | null
+  price?: number | null
+  stop_loss?: number | null
+  target?: number | null
+}
+
+/** Preview of a real (or paper) order: plan + every guardrail; confirm_token only when nothing blocks. */
+export interface OrderPreview<Plan = StockOrderPlan> {
+  mode: TradingMode
+  kind?: string
+  action: OrderAction
+  symbol: string
+  plan: Plan
+  checks: OrderCheck[]
+  blocked_by: string[]
+  steps: string[]
+  confirm_token?: string
+  expires_in?: number
+}
+
+export interface StockOrderPlan {
+  qty: number
+  price: number
+  value: number
+  stop_loss?: number
+  target?: number
+  max_loss?: number
+  potential_gain?: number
+  instrument_key?: string
+  name?: string
+  gtt_id?: string | null
+  position_id?: number | null
+  avg_price?: number | null
+  pnl_estimate?: number
+}
+
+export interface PlacedOrder {
+  mode: TradingMode
+  action: OrderAction
+  symbol: string
+  qty: number
+  price: number
+  status: string
+  order_id?: string | null
+  gtt_id?: string | null
+  message?: string | null
+  tool_position_id?: number
+  position_id?: number
+}
+
+export interface OrderRow {
+  id: number
+  time: string
+  mode?: TradingMode | string | null
+  action?: OrderAction | null
+  symbol?: string | null
+  qty?: number | null
+  price?: number | null
+  stop_loss?: number | null
+  target?: number | null
+  value?: number | null
+  status?: string | null
+  order_id?: string | null
+  gtt_id?: string | null
+  message?: string | null
+  broker_status?: string | null
+  strategy?: StrategyId | string | null
+}
+
+export interface OrderLog {
+  mode: string
+  limits: { max_order_value: number; max_orders_per_day: number; price_tolerance_pct: number; duplicate_window_min: number; max_open_positions: number }
+  orders: OrderRow[]
+}
+
+// ─────────────────────────────────────────────────────────────── broker views  (/api/broker/*, /api/tool/positions)
+export interface BrokerOverview {
+  user_name?: string | null
+  user_id?: string | null
+  broker?: string | null
+  available_margin?: number | null
+  used_margin?: number | null
+  market_status?: string | null
+}
+
+export interface BrokerOrder {
+  order_id?: string | null
+  time?: string | null
+  symbol: string
+  side?: OrderAction | null
+  qty?: number | null
+  filled?: number | null
+  pending?: number | null
+  price?: number | null
+  trigger_price?: number | null
+  avg_price?: number | null
+  order_type?: string | null
+  product?: string | null
+  status?: string | null
+  bucket: OrderBucket | string
+  message?: string | null
+  tag?: string | null
+  from_tool: boolean
+}
+
+export interface GttLeg { strategy: string; trigger_type?: string; trigger_price?: number | null; status?: string | null; order_id?: string | null; message?: string | null; side?: string }
+export interface GttOrder { gtt_order_id: string; symbol: string; qty?: number | null; state: string; legs: GttLeg[]; created_at?: string | null; expires_at?: string | null }
+
+export interface Holding {
+  symbol: string
+  name?: string
+  qty: number
+  tool_qty: number
+  other_qty: number
+  avg_price?: number | null
+  last_price?: number | null
+  pnl?: number | null
+  invested?: number | null
+  value?: number | null
+  day_change_pct?: number | null
+  pnl_pct?: number | null
+  /** shares bought in the last day, not settled yet */
+  t1_qty?: number | null
+  product?: string | null
+  buy_qty?: number | null
+  sell_qty?: number | null
+  /** the app's own position in this stock (52-week system) */
+  tool_position_id?: number | null
+  gtt_id?: string | null
+  stop_loss?: number | null
+  target?: number | null
+  from_tool: boolean
+  nifty100: boolean
+}
+
+export interface Position {
+  symbol: string
+  product?: string | null
+  qty?: number | null
+  avg_price?: number | null
+  last_price?: number | null
+  buy_qty?: number
+  sell_qty?: number
+  pnl?: number | null
+  realised?: number | null
+  unrealised?: number | null
+}
+
+export interface Trade { trade_id?: string | null; order_id?: string | null; time?: string | null; symbol: string; side?: OrderAction | null; qty?: number | null; price?: number | null; product?: string | null }
+
+export interface SyncResult { checked: number; updated: number; tool_position_changes: number }
+
+export interface TallyCheck { check: string; ok: boolean; ms: number; detail: string }
+export interface TallyFinding { level: 'error' | 'warn' | 'ok' | 'info'; item: string; detail: string }
+export interface Tally { ok: boolean; checked_at: string; checks: TallyCheck[]; findings: TallyFinding[]; counts: Record<string, number> }
+
+/** A 52-week position opened from the app (live or paper). */
+export interface ToolPosition {
+  id: number
+  symbol: string
+  name?: string
+  qty: number
+  status: ToolStatus
+  plan_price?: number | null
+  fill_price?: number | null
+  stop_loss?: number | null
+  target?: number | null
+  gtt_id?: string | null
+  exit_price?: number | null
+  exit_reason?: string | null
+  pnl?: number | null
+  unrealized_pnl?: number | null
+  ltp?: number | null
+  invested?: number | null
+  note?: string | null
+  outside_qty?: number | null
+  created_at?: string | null
+  opened_at?: string | null
+  closed_at?: string | null
+  strategy?: StrategyId | null
+  mode?: TradingMode | null
+}
+export interface ToolPositions { positions: ToolPosition[]; changes: Array<Record<string, unknown>>; mode?: TradingMode }
+
+// ─────────────────────────────────────────────────────────────── 9/21 EMA  (/api/ema/*)
+export interface EmaSettings {
+  instrument_key: string
+  symbol: string
+  timeframe: EmaTimeframe
+  fast: number
+  slow: number
+  mode: EmaMode
+  capital: number
+  sizing: EmaSizing
+  position_pct: number
+  lot_size: number
+  quantity: number
+  stop_loss_pct: number
+  target_pct: number
+  intraday_squareoff: boolean
+  squareoff_time: string
+  cost_per_side_pct: number
+  slippage_pct: number
+  backtest_start: string
+  backtest_end: string
+}
+/** What the settings form holds: any field may be blank while typing. */
+export type EmaSettingsForm = { [K in keyof EmaSettings]: EmaSettings[K] | '' }
+
+export interface Instrument { key: string; symbol: string; name: string }
+export interface TimeframeOption { value: EmaTimeframe; label: string; intraday: boolean }
+export interface EmaOptions { indices: Instrument[]; stocks: Instrument[]; defaults: EmaSettings; timeframes: TimeframeOption[] }
+
+/** One candle with both EMAs; cross = +1 bullish crossover on this candle, -1 bearish, 0 none. */
+export interface EmaCandle { time: string; open: number; high: number; low: number; close: number; ema_fast: number; ema_slow: number; cross: number }
+
+export interface EmaSignal {
+  symbol: string
+  instrument_key: string
+  timeframe: EmaTimeframe
+  checked_at: string
+  bar_time: string
+  last_price: number
+  bar_close: number
+  ema_fast: number
+  ema_slow: number
+  gap_pct: number
+  trend: Trend
+  fresh_cross: boolean
+  action: string
+  forming_bar: boolean
+  last_cross: { time: string; direction: Trend; close: number; bars_ago: number } | null
+  candles: EmaCandle[]
+}
+/** The fields of EmaSettings the signal needs. */
+export type EmaSignalRequest = Pick<EmaSettings, 'instrument_key' | 'symbol' | 'timeframe' | 'fast' | 'slow' | 'mode'>
+
+export interface EmaTrade {
+  side: 'LONG' | 'SHORT'
+  signal_time: string
+  entry_time: string
+  entry_price: number
+  exit_time: string
+  exit_price: number
+  qty: number
+  points: number
+  gross_pnl: number
+  charges: number
+  net_pnl: number
+  return_pct: number
+  exit_reason: string
+  bars: number | null
+}
+
+export interface EmaSideStats { trades: number; net_pnl: number; win_rate_pct: number | null }
+
+export interface EmaSummary {
+  trades: number
+  wins: number
+  losses: number
+  win_rate_pct: number | null
+  net_pnl: number
+  gross_pnl: number
+  charges: number
+  return_pct: number
+  cagr_pct: number | null
+  max_drawdown_pct: number
+  benchmark_max_drawdown_pct: number
+  benchmark_return_pct: number
+  profit_factor: number | null
+  avg_win: number | null
+  avg_loss: number | null
+  expectancy: number | null
+  largest_win: number | null
+  largest_loss: number | null
+  max_losing_streak: number
+  sharpe: number | null
+  avg_points: number | null
+  long: EmaSideStats
+  short: EmaSideStats
+  exit_reasons: Record<string, number>
+  first_bar: string
+  last_bar: string
+  bars: number
+  final_equity: number
+  skipped_entries?: number
+  avg_qty?: number | null
+}
+
+export interface EmaBacktestResult {
+  settings: EmaSettings
+  summary: EmaSummary
+  trades: EmaTrade[]
+  open_trade: { side: 'LONG' | 'SHORT'; entry_time: string; entry_price: number; last_price: number; qty?: number; unrealised_pnl: number } | null
+  equity_curve: EquityPoint[]
+  candles: EmaCandle[]
+  run_at: string
+  storage_error?: string
+}
+
+// ── EMA options (real or paper orders)
+export interface OptionOrderPlan {
+  underlying?: string
+  underlying_key?: string
+  spot?: number
+  instrument_key: string
+  trading_symbol: string
+  option_type: OptionType
+  strike: number
+  atm_strike?: number
+  expiry: string
+  lot_size: number
+  lots: number
+  qty: number
+  ltp: number | null
+  price: number | null
+  value: number
+  max_loss?: number
+  product: Product
+  buffer_pct?: number
+  signal?: Trend
+  signal_time?: string | null
+  timeframe?: EmaTimeframe
+  position_id?: number
+  entry_price?: number
+  pnl_estimate?: number | null
+}
+
+export interface OptionBuyRequest {
+  settings: EmaSignalRequest
+  lots: number
+  expiry: 'nearest' | 'next'
+  offset: number
+  product: Product
+  option_type: OptionType | null
+}
+
+export type OptionOrderPreview = OrderPreview<OptionOrderPlan> & { signal?: Omit<EmaSignal, 'candles'> }
+
+export interface OptionPosition {
+  id: number
+  strategy: StrategyId
+  mode?: TradingMode | null
+  underlying?: string | null
+  instrument_key: string
+  trading_symbol: string
+  option_type?: OptionType | null
+  strike?: number | null
+  expiry?: string | null
+  lot_size?: number | null
+  lots?: number | null
+  qty: number
+  product?: Product | null
+  signal?: Trend | null
+  signal_time?: string | null
+  limit_price?: number | null
+  entry_price?: number | null
+  exit_price?: number | null
+  status: OptionStatus
+  pnl?: number | null
+  charges?: number | null
+  note?: string | null
+  created_at?: string | null
+  opened_at?: string | null
+  closed_at?: string | null
+  ltp?: number | null
+  unrealised_pnl?: number | null
+  invested?: number
+}
+export interface OptionPositions { positions: OptionPosition[]; limits: { max_option_order_value: number; max_option_lots: number } }
+
+// ─────────────────────────────────────────────────────────────── order tracker  (/api/tracker)
+export interface TrackedOrder {
+  id: number
+  time: string
+  mode: TradingMode
+  strategy: StrategyId | string
+  action: OrderAction
+  symbol: string
+  qty: number | null
+  price: number | null
+  stop_loss: number | null
+  target: number | null
+  value: number | null
+  order_id: string | null
+  gtt_id: string | null
+  status: string | null
+  broker_status: string | null
+  synced_at: string | null
+  message: string | null
+  stage: OrderStage
+  steps: string[]
+  /** how many of `steps` are done */
+  done: number
+  detail: string | null
+  position: { id: number; status: string; pnl: number | null; fill_price: number | null; exit_price: number | null } | null
+}
+export interface Tracker { orders: TrackedOrder[]; counts: { active: number; closed: number; failed: number; all: number } }
+
+// ─────────────────────────────────────────────────────────────── books  (/api/books)
+export interface BookEntry {
+  /** "j-12" manual entry, "p-3" closed 52-week position, "o-5" closed EMA option position */
+  id: string
+  entry_id: number | null
+  source: 'manual' | 'app'
+  kind: BookKind
+  date: string
+  strategy: StrategyId | string | null
+  symbol: string | null
+  side: 'LONG' | 'SHORT' | null
+  qty: number | null
+  entry_price: number | null
+  exit_price: number | null
+  charges: number | null
+  amount: number
+  note: string | null
+  created_at?: string | null
+}
+export interface BooksSummary {
+  realised_pnl: number
+  trading_pnl: number
+  charges: number
+  income: number
+  trades: number
+  wins: number
+  win_rate_pct: number | null
+  profit_factor: number | null
+  deposits: number
+  withdrawals: number
+  net_added: number
+  by_strategy: Array<{ strategy: string; pnl: number; trades: number; wins: number }>
+  by_month: Array<{ month: string; pnl: number; trades: number }>
+}
+export interface Books { entries: BookEntry[]; summary: BooksSummary; kinds: Record<BookKind, string>; mode: TradingMode }
+export interface NewBookEntry {
+  kind: BookKind
+  date: string
+  strategy?: string
+  symbol?: string
+  side?: 'LONG' | 'SHORT'
+  qty?: number | string
+  entry_price?: number | string
+  exit_price?: number | string
+  charges?: number | string
+  amount?: number | string
+  note?: string
+}
+
+// ─────────────────────────────────────────────────────────────── storage  (/api/storage/*)
+export interface StorageItem { id: StorageGroup; label: string; mb: number; rows: number; detail: string; effect: string }
+export interface StorageUsage { total_mb: number; other_mb: number; items: StorageItem[]; note: string }
+export type StorageResult = StorageUsage & { message: string }
+
+// ─────────────────────────────────────────────────────────────── trading mode  (/api/trading)
+export interface PaperAccount {
+  starting_cash: number
+  cash: number
+  invested: number
+  realised_pnl: number
+  closed_trades: number
+  open_positions: number
+  since: string | null
+}
+export interface TradingState { mode: TradingMode; modes: TradingMode[]; paper: PaperAccount }
+
+// ─────────────────────────────────────────────────────────────── push notifications  (/api/push)
+export interface PushDevice { endpoint: string; user_agent: string | null; created_at: string | null; last_sent_at: string | null }
+export interface PushInfo { configured: boolean; public_key: string | null; reminders: boolean; reminder_times: string[]; devices: PushDevice[] }
+export interface PushSendResult { sent: number; failed: number; removed: number }

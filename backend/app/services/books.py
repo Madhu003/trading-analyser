@@ -74,10 +74,12 @@ class BooksService:
         return self.books()
 
     # ---------------------------------------------------------------- views
-    def entries(self) -> list[dict]:
-        manual = [{**r, "id": f"j-{r['id']}", "entry_id": r["id"], "source": "manual"} for r in self.repos.journal.all()]
+    def entries(self, mode: str = "live") -> list[dict]:
+        """Live books: closed real trades + manual entries. Paper books: closed paper trades only."""
+        manual = [] if mode == "paper" else [{**r, "id": f"j-{r['id']}", "entry_id": r["id"], "source": "manual"}
+                                             for r in self.repos.journal.all()]
         app = []
-        for p in self.repos.tool_positions.all():
+        for p in self.repos.tool_positions.all(mode):
             if p["status"] != ToolStatus.CLOSED or p.get("pnl") is None:
                 continue
             app.append({
@@ -87,7 +89,7 @@ class BooksService:
                 "exit_price": p.get("exit_price"), "charges": None, "amount": round(float(p["pnl"]), 2),
                 "note": p.get("exit_reason") or "", "created_at": p.get("closed_at"),
             })
-        for p in self.repos.options.all():
+        for p in self.repos.options.all(mode):
             if p["status"] != "CLOSED" or p.get("pnl") is None:
                 continue
             charges = float(p.get("charges") or 0)
@@ -133,10 +135,12 @@ class BooksService:
             "by_month": [{"month": k, "pnl": round(v["pnl"], 2), "trades": v["trades"]} for k, v in sorted(by_month.items())],
         }
 
-    def books(self, start: str | None = None, end: str | None = None) -> dict:
-        rows = self.entries()
+    def books(self, start: str | None = None, end: str | None = None, mode: str = "live") -> dict:
+        if mode not in ("live", "paper"):
+            raise Unprocessable("mode must be live or paper")
+        rows = self.entries(mode)
         if start:
             rows = [r for r in rows if (r["date"] or "") >= start]
         if end:
             rows = [r for r in rows if (r["date"] or "") <= end]
-        return {"entries": rows, "summary": self.summarise(rows), "kinds": KINDS}
+        return {"entries": rows, "summary": self.summarise(rows), "kinds": KINDS, "mode": mode}

@@ -23,7 +23,7 @@ class TrackerService:
     def stage(self, o: dict, pos: dict | None) -> tuple[str, int, str]:
         """(stage id, steps completed, one-line explanation)."""
         b = _broker(o)
-        if o.get("mode") == "paper":
+        if o.get("mode") == "paper" and o.get("status") != OrderLogStatus.PAPER_FILLED:
             return "test", 0, "Old test order (never sent to Upstox)"
         if o.get("status") == OrderLogStatus.FAILED or "rejected" in b:
             return "failed", 1, o.get("message") or "Upstox rejected the order"
@@ -86,8 +86,14 @@ class TrackerService:
 
     @staticmethod
     def _row(o, stage, steps, done, detail, position) -> dict:
+        if o.get("mode") == "paper" and o.get("status") == OrderLogStatus.PAPER_FILLED:
+            # paper orders never reach Upstox and fill at once: no "sent" / "waiting" steps
+            if "Waiting for entry price" in steps:
+                steps = [x for x in steps if x != "Waiting for entry price"]
+                done = done - 1 if done >= 2 else done
+            steps = ["Paper order (virtual money)" if x == "Sent to Upstox" else x for x in steps]
         return {
-                "id": o["id"], "time": o["time"], "strategy": o.get("strategy") or "52w", "action": o.get("action"),
+                "id": o["id"], "time": o["time"], "mode": o.get("mode") or "live", "strategy": o.get("strategy") or "52w", "action": o.get("action"),
                 "symbol": o.get("symbol"), "qty": o.get("qty"), "price": o.get("price"), "stop_loss": o.get("stop_loss"),
                 "target": o.get("target"), "value": o.get("value"), "order_id": o.get("order_id"), "gtt_id": o.get("gtt_id"),
                 "status": o.get("status"), "broker_status": o.get("broker_status"), "synced_at": o.get("synced_at"),

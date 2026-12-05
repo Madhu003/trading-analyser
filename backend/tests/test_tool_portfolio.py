@@ -112,3 +112,8 @@ def check(repos):
 
 if __name__ == "__main__":
     main()
+
+
+def test_tool_portfolio_suite():
+    """The original end-to-end checks of this file, run by pytest."""
+    main()

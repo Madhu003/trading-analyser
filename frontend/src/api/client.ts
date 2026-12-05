@@ -1,0 +1,127 @@
+/**
+ * The backend API, one typed function per endpoint (shapes in src/types/api.ts).
+ * Components never call these directly — they use the TanStack Query hooks in ./queries.ts.
+ */
+import { idToken } from '@/lib/firebase'
+import type { StorageGroup, TradingMode } from '@/constants'
+import type {
+  ApiError, Books, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions,
+  EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
+  OptionBuyRequest, OptionOrderPreview, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
+  Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
+  StorageUsage, SyncResult, Tally, Tracker, Trade, TradingState, ToolPositions, UpstoxStatus,
+} from '@/types/api'
+
+/** VITE_API_BASE lets a deployed frontend call a backend on another origin (default: same origin /api). */
+const API_BASE: string = import.meta.env.VITE_API_BASE || '/api'
+
+/** Fired when the backend says the app sign-in is missing / expired / not allowed (AuthProvider listens). */
+export const AUTH_REQUIRED_EVENT = 'auth-required'
+export interface AuthRequiredDetail { status: number; message?: string }
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = await idToken()
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    if (body.auth_required) {
+      window.dispatchEvent(new CustomEvent<AuthRequiredDetail>(AUTH_REQUIRED_EVENT, { detail: { status: res.status, message: body.detail } }))
+    }
+    const detail = typeof body.detail === 'string' ? body.detail
+      : Array.isArray(body.detail) ? body.detail.map((d: { msg?: string }) => d.msg).join('; ') : ''
+    const err = new Error(detail || `HTTP ${res.status}`) as ApiError
+    err.status = res.status
+    throw err
+  }
+  return body as T
+}
+
+const get = <T>(path: string) => request<T>(path)
+const post = <T>(path: string, data: unknown = {}) => request<T>(path, { method: 'POST', body: JSON.stringify(data) })
+const del = <T>(path: string) => request<T>(path, { method: 'DELETE' })
+const qs = (params: Record<string, string | null | undefined>) =>
+  new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString()
+
+export const api = {
+  // system
+  me: () => get<Me>('/me'),
+  settings: () => get<BreakoutSettings>('/settings'),
+  storageStatus: () => get<StorageStatus>('/storage/status'),
+
+  // 52-week runs
+  latest: () => get<RunResult>('/results/latest'),
+  runById: (id: number) => get<RunResult>(`/results/${id}`),
+  runs: () => get<RunListItem[]>('/runs'),
+  run: (overrides: BreakoutOverrides) => post<RunResult>('/run', { overrides }),
+  chart: (symbol: string, tf: string) => get<StockChart>(`/chart/${encodeURIComponent(symbol)}?tf=${tf}`),
+
+  // Upstox login + market data
+  upstoxStatus: () => get<UpstoxStatus>('/upstox/status'),
+  upstoxLoginUrl: () => get<LoginUrl>('/upstox/login-url'),
+  upstoxLogout: () => post<UpstoxStatus>('/upstox/logout'),
+  quotes: (symbols: string[]) => get<Quotes>(`/quotes?symbols=${encodeURIComponent(symbols.join(','))}`),
+
+  // 52-week orders (preview -> confirm -> place)
+  orders: () => get<OrderLog>('/orders'),
+  previewOrder: (order: OrderPreviewRequest) => post<OrderPreview>('/orders/preview', order),
+  placeOrder: (confirmToken: string) => post<PlacedOrder>('/orders/place', { confirm_token: confirmToken }),
+  toolPositions: () => get<ToolPositions>('/tool/positions'),
+
+  // Upstox account (read-only)
+  broker: {
+    overview: () => get<BrokerOverview>('/broker/overview'),
+    orders: () => get<BrokerOrder[]>('/broker/orders'),
+    gtt: () => get<GttOrder[]>('/broker/gtt'),
+    holdings: () => get<Holding[]>('/broker/holdings'),
+    positions: () => get<Position[]>('/broker/positions'),
+    trades: () => get<Trade[]>('/broker/trades'),
+    sync: () => post<SyncResult>('/broker/sync'),
+    tally: () => get<Tally>('/broker/tally'),
+  },
+
+  // 9/21 EMA
+  ema: {
+    options: () => get<EmaOptions>('/ema/options'),
+    signal: (settings: EmaSignalRequest) => post<EmaSignal>('/ema/signal', settings),
+    backtest: (settings: EmaSettings | EmaSettingsForm) => post<EmaBacktestResult>('/ema/backtest', settings),
+    latest: () => get<EmaBacktestResult>('/ema/backtest/latest'),
+    optionPositions: () => get<OptionPositions>('/ema/options/positions'),
+    optionPreview: (body: OptionBuyRequest) => post<OptionOrderPreview>('/ema/options/preview', body),
+    optionExitPreview: (positionId: number) => post<OptionOrderPreview>(`/ema/options/${positionId}/exit/preview`),
+    optionPlace: (confirmToken: string) => post<PlacedOrder>('/ema/options/place', { confirm_token: confirmToken }),
+  },
+
+  // order tracker, books, storage
+  tracker: () => get<Tracker>('/tracker'),
+  books: {
+    list: (start?: string | null, end?: string | null, mode: TradingMode = 'live') => get<Books>(`/books?${qs({ start, end, mode })}`),
+    add: (entry: NewBookEntry) => post<Books>('/books', entry),
+    remove: (entryId: number) => del<Books>(`/books/${entryId}`),
+  },
+  storage: {
+    usage: () => get<StorageUsage>('/storage/usage'),
+    clear: (what: StorageGroup, keepLatest = false) => post<StorageResult>('/storage/clear', { what, keep_latest: keepLatest }),
+    deleteRun: (runId: number) => del<StorageResult>(`/runs/${runId}`),
+  },
+
+  // trading mode (live / paper)
+  trading: {
+    state: () => get<TradingState>('/trading'),
+    setMode: (mode: TradingMode) => post<TradingState>('/trading/mode', { mode }),
+    resetPaper: (startingCash: number) => post<TradingState>('/trading/paper/reset', { starting_cash: startingCash }),
+  },
+
+  // push notifications
+  push: {
+    info: () => get<PushInfo>('/push'),
+    subscribe: (subscription: PushSubscriptionJSON) => post<PushInfo>('/push/subscribe', subscription),
+    unsubscribe: (endpoint: string) => post<PushInfo>('/push/unsubscribe', { endpoint }),
+    test: () => post<PushSendResult>('/push/test'),
+    remindNow: () => post<PushSendResult>('/push/remind-now'),
+  },
+}
+
+export type Api = typeof api

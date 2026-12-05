@@ -10,3 +10,4 @@ from .system import SystemService  # noqa: F401
 from .upstox import UpstoxService  # noqa: F401
 from .storage import StorageService  # noqa: F401
 from .tracker import TrackerService  # noqa: F401
+from .trading import TradingService  # noqa: F401

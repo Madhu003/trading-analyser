@@ -29,10 +29,24 @@ case "${1:-deploy}" in
   logs)   remote 'sudo journalctl -u myapp -f -n 50' ;;
   status) remote 'systemctl is-active myapp nginx; sudo certbot certificates 2>/dev/null | grep -E "Domains|Expiry"; free -m | sed -n "1,3p"' ;;
   deploy)
+    # 1. every test on this machine, and only code that is pushed (the server pulls from git)
+    "$(dirname "$0")/test.sh" || { echo "✗ tests failed — not deploying"; exit 1; }
+    git -C "$(dirname "$0")" fetch -q origin
+    if [[ "$(git -C "$(dirname "$0")" rev-parse HEAD)" != "$(git -C "$(dirname "$0")" rev-parse '@{u}')" ]]; then
+      echo "✗ local commits are not pushed (or the branch is behind) — push first, then deploy"; exit 1
+    fi
+    # 2. pull on the server and run the backend tests THERE; roll back without restarting if they fail
     remote 'set -e
       cd ~/trading-analyser
+      PREV=$(git rev-parse HEAD)
       git pull --ff-only
-      backend/venv/bin/pip install -q -r backend/requirements.txt
+      backend/venv/bin/pip install -q -r backend/requirements-dev.txt
+      if ! (cd backend && venv/bin/python -m pytest -q); then
+        echo "✗ server tests failed — rolling back to $PREV, the running app is untouched"
+        git reset -q --hard "$PREV"
+        backend/venv/bin/pip install -q -r backend/requirements.txt
+        exit 1
+      fi
       sudo systemctl restart myapp
       sleep 3
       systemctl is-active myapp

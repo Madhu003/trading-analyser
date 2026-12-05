@@ -115,13 +115,15 @@ class OrderGuardrails:
                 and r.get("status") != OrderLogStatus.FAILED)
         return Check("Orders today", n < self.s.max_orders_per_day, True, f"{n} of {self.s.max_orders_per_day} allowed per day")
 
-    def no_duplicate(self, symbol: str) -> Check:
+    def no_duplicate(self, symbol: str, action: str | None = None) -> Check:
+        """No repeat of the same order (same stock and side) within the window — an exit right after an entry is fine."""
         cutoff = now_ist() - timedelta(minutes=self.s.duplicate_window_min)
         recent = [r for r in self.orders.all(mode=self.mode) if r.get("symbol") == symbol and r.get("status") != OrderLogStatus.FAILED
-                  and datetime.fromisoformat(str(r["time"])) > cutoff]
+                  and (action is None or r.get("action") == action) and datetime.fromisoformat(str(r["time"])) > cutoff]
+        side = f"{action.lower()} " if action else ""
         return Check("No duplicate", not recent, True,
-                     f"no order for {symbol} in the last {self.s.duplicate_window_min} min" if not recent
-                     else f"{symbol} was already ordered at {recent[0]['time']}")
+                     f"no {side}order for {symbol} in the last {self.s.duplicate_window_min} min" if not recent
+                     else f"a {side}order for {symbol} was already placed at {recent[0]['time']}")
 
     def price_unchanged(self, plan_price: float, ltp: float) -> Check:
         diff = abs(ltp / plan_price - 1) * 100
@@ -164,8 +166,8 @@ class OrderGuardrails:
                                 f"{qty} separately and will only ever sell its own shares"))
         return checks
 
-    def common(self, symbol: str) -> list[Check]:
-        return [self.daily_limit(), self.no_duplicate(symbol), self.market_open()]
+    def common(self, symbol: str, action: str | None = None) -> list[Check]:
+        return [self.daily_limit(), self.no_duplicate(symbol, action), self.market_open()]
 
 
 class UpstoxOrderExecutor:
@@ -268,7 +270,7 @@ class OrderService:
             plan, more = self._buy_plan(stock, int(qty or 0), live_price, stop_loss, target, held)
         else:
             plan, more = self._sell_plan(stock, qty, live_price, held)
-        checks += more + self.guardrails.common(symbol)
+        checks += more + self.guardrails.common(symbol, action)
         return self._finish(action, symbol, plan, checks)
 
     def _ltp(self, stock: Stock) -> float | None:

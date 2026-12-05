@@ -38,6 +38,8 @@ if [[ "$WHAT" != frontend && "$(gcloud billing projects describe "$PROJECT" --fo
 fi
 
 deploy_backend() {
+  echo "▶ tests (backend)"
+  "$ROOT/test.sh" backend || { echo "✗ tests failed — not deploying"; exit 1; }
   echo "▶ enabling APIs"
   gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
     secretmanager.googleapis.com --project "$PROJECT" --quiet
@@ -79,6 +81,8 @@ EOF
 }
 
 deploy_frontend() {
+  echo "▶ tests (frontend)"
+  "$ROOT/test.sh" frontend || { echo "✗ tests failed — not deploying"; exit 1; }
   echo "▶ allowing $SITE domains for Firebase sign-in"
   local token; token="$(gcloud auth print-access-token)"
   "$ROOT/backend/.venv/bin/python" - "$PROJECT" "$SITE" "$token" <<'PY'

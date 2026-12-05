@@ -1,0 +1,4 @@
+# tests (./test.sh runs them before every deploy)
+-r requirements.txt
+pytest==9.2.0
+httpx>=0.27

@@ -62,7 +62,7 @@ def service(s):
     svc.chain.contracts = lambda key: contracts()
     svc.guard.funds = lambda v: Check("Funds available", True, True, "fake")
     svc.guard.market_open = lambda: Check("Market open", True, True, "fake")
-    svc.guard.common = lambda sym: [Check("Market open", True, True, "fake")]
+    svc.guard.common = lambda sym, action=None: [Check("Market open", True, True, "fake")]
     return svc
 
 
@@ -164,4 +164,9 @@ def main():
 
 
 if __name__ == "__main__":
+    main()
+
+
+def test_options_suite():
+    """The original end-to-end checks of this file, run by pytest."""
     main()

@@ -184,7 +184,7 @@ The app is built with `vite-plugin-pwa`, and the icons are in `frontend/public/i
   - **52-week breakout**: Overview, Buy candidates, My positions, Backtest (report, trades, trust and saved runs),
     and Rules & settings.
   - **9/21 EMA crossover**: Live signal and Backtest.
-  - To add a system, add one entry to `frontend/src/strategies/index.jsx` (name, icon, pages). The menu, the Home
+  - To add a system, add one entry to `frontend/src/strategies/index.tsx` (name, icon, pages). The menu, the Home
     card, the strategy tag on orders and the books breakdown all pick it up.
 - **Trading**:
   - **Order tracker** shows every order placed from the app, moving through Sent → Waiting for entry → Bought →
@@ -236,9 +236,55 @@ the notification opens the app and goes straight to the Upstox login page.
   preview`, or on the deployed site.
 - Code: `backend/app/services/push.py`, `/api/push/*`, `frontend/public/push-sw.js`, `frontend/src/lib/push.js`.
 
+## Tests (run before every deploy)
+
+`./test.sh` runs everything and stops at the first failure. `./test.sh backend` or `./test.sh frontend` runs one side.
+
+- **Backend** (`backend/tests`, pytest): about 64 tests covering the API (sign-in enforced on every route,
+  request/response shapes), the order guardrails, paper trading, the EMA engine and sizing, options (contract choice,
+  ticks, charges, lifecycle), books, the order tracker, storage, push reminders and the database. Every test gets a
+  throwaway SQLite file. There's no network, Upstox is faked, and the real database is never touched. Run with
+  `cd backend && .venv/bin/python -m pytest`. Dev packages are in `requirements-dev.txt`.
+- **Frontend** (`frontend/src/**/*.test.ts(x)`, Vitest + Testing Library): strict TypeScript (`npm run typecheck`),
+  then unit tests for formatting, routes (including old links), settings diffs, the API client (errors, sign-in
+  event), cache keys (a regression test for the bug where two queries shared a key) and the freshness policy, book
+  periods and CSV export, Upstox ticks, and components (error boundary recovery, out-of-date notice, confirm dialog,
+  tabs, the sortable table). Run with `npm test`.
+- **Deploy gate:** `deploy.sh` runs the tests first. `deploy-lightsail.sh` runs them locally and refuses to deploy
+  unpushed code. After pulling on the server, it runs the backend tests there too. If they fail, it rolls back to
+  the previous commit and doesn't restart, so the running app stays as it was.
+
+## Paper trading (test mode)
+
+Settings → **Trading mode** switches the whole app between **real orders** (the default) and **paper trading**.
+
+- **Paper orders** go through the same flow as real ones: preview, every guardrail, the confirmation popup, the
+  tracker and the books. They are filled at once at the live Upstox price with virtual money, and **nothing is sent to
+  Upstox's order API**. The order executor is swapped for `PaperExecutor`, and tests check that.
+- **What's checked:** funds are checked against the virtual cash. A closed market is a warning, not a block, so you
+  can try orders any time. 52-week paper stop-losses and targets are checked against the live price whenever
+  positions are viewed.
+- **Separation:** paper rows are tagged `mode = paper` and kept out of every live view, sync and reconciliation.
+  Books have a **Real money / Paper** switch. **Reset paper account** deletes only paper orders and positions.
+- **Visibility:** while paper mode is on, an amber strip shows at the top of every page, and order dialogs say
+  "paper order".
+- Code: `backend/screener/paper.py`, `/api/trading/*`.
+
+## Frontend code (TypeScript)
+
+- **Strict TypeScript everywhere.** Every API request and response is typed in `frontend/src/types/api.ts`, one
+  section per backend router. When a backend response changes, change its interface there and the compiler lists
+  every page to update.
+- **Enums and constants** (trading mode, order stages, statuses, timeframes, sizing, book kinds, polling intervals)
+  are in `frontend/src/constants/index.ts`, as `as const` objects plus union types.
+- **Server calls:** typed endpoints in `src/api/client.ts`. Every read and write goes through the TanStack Query hooks
+  in `src/api/queries.ts`, which also documents the cache policy (FRESH / LIVE / CACHED / FOREVER) and what each
+  write invalidates.
+- **Systems:** `src/strategies/index.tsx` is the registry. Routes are in `src/app/nav.ts`.
+
 ## Toasts
 
-Success and error messages use **react-toastify** through `frontend/src/lib/toast.jsx`. Call it as
+Success and error messages use **react-toastify** through `frontend/src/lib/toast.tsx`. Call it as
 `toast.success(title, { description })`, or as `toast.loading(...)` followed by `toast.success(title, { id })`.
 
 ## Deploy (Lightsail backend + Firebase Hosting frontend)

@@ -1,6 +1,6 @@
 """Routes. Each handler only parses the request, calls a service and returns a typed model."""
-from . import books, broker, charts, ema, orders, push, runs, system, upstox
+from . import books, broker, charts, ema, orders, push, runs, system, trading, upstox
 
 PUBLIC_ROUTERS = [system.public_router, upstox.public_router]   # no sign-in needed
 ROUTERS = [system.router, runs.router, upstox.router, charts.router, orders.router, broker.router, ema.router,
-           push.router, books.router]
+           push.router, books.router, trading.router]
