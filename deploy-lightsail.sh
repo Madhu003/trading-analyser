@@ -52,8 +52,8 @@ case "${1:-deploy}" in
       grep -q "^VAPID_PRIVATE_KEY=." .env || venv/bin/python main.py vapid
       grep -q "^PUSH_REMINDERS=" .env || printf "\nPUSH_REMINDERS=on\nPUSH_REMINDER_TIMES=09:00\n" >> .env
       venv/bin/python -m scripts.backup_sqlite
-      ( crontab -l 2>/dev/null | grep -v scripts.backup_sqlite
-        echo "30 20 * * * cd $HOME/trading-analyser/backend && venv/bin/python -m scripts.backup_sqlite >> db/backup.log 2>&1" ) | crontab -
+      { crontab -l 2>/dev/null | grep -v scripts.backup_sqlite || true
+        echo "30 20 * * * cd $HOME/trading-analyser/backend && venv/bin/python -m scripts.backup_sqlite >> db/backup.log 2>&1"; } | crontab -
       sudo systemctl start myapp
       sleep 3
       systemctl is-active myapp
