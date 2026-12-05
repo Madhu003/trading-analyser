@@ -4,7 +4,7 @@ import { useRun, useRunMutation, useSettings } from '../../api/queries'
 
 const Ctx = createContext(null)
 
-const RUN_KEYS = ['capital', 'sizing_mode', 'capital_per_stock', 'target_action', 'trail_bars', 'timeframe',
+export const RUN_KEYS = ['capital', 'sizing_mode', 'capital_per_stock', 'target_action', 'trail_bars', 'timeframe',
   'signal_price', 'lookback_bars', 'risk_per_trade_pct', 'stop_loss_pct', 'target_pct', 'max_position_pct',
   'max_open_positions', 'near_high_tolerance_pct', 'cost_per_side_pct', 'time_stop_days',
   'backtest_start', 'backtest_end', 'data_source', 'same_bar_rule', 'symbols']

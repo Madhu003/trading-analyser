@@ -4,13 +4,13 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { toast } from '@/lib/toast'
-import { useTracker, useUpstoxStatus } from './api/queries'
+import { useTracker, useUpstoxLogin, useUpstoxStatus } from './api/queries'
 import AppSidebar from './app/AppSidebar'
 import MobileNav from './app/MobileNav'
 import OfflineBanner from './app/OfflineBanner'
 import { parseHash, systemHref } from './app/nav'
 import ErrorBoundary from './components/ErrorBoundary'
-import UpstoxConnect, { goToUpstoxLogin, useUpstoxRedirectResult } from './components/UpstoxConnect'
+import UpstoxConnect, { useUpstoxRedirectResult } from './components/UpstoxConnect'
 import BooksPage from './pages/BooksPage'
 import HelpPage from './pages/HelpPage'
 import HoldingsPage from './pages/HoldingsPage'
@@ -36,14 +36,15 @@ function useRoute() {
 
 /** Opened from the morning notification (?action=connect-upstox): go straight to the Upstox login. */
 function useConnectUpstoxAction(upstox) {
+  const login = useUpstoxLogin()
   const [wanted, setWanted] = useState(() => new URLSearchParams(window.location.search).get('action') === 'connect-upstox')
   useEffect(() => {
     if (!wanted || !upstox) return
     setWanted(false)
     window.history.replaceState(null, '', window.location.pathname + window.location.hash)
     if (upstox.connected) toast.info('Upstox is already connected for today')
-    else goToUpstoxLogin()
-  }, [wanted, upstox])
+    else login.mutate()
+  }, [wanted, upstox]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function Title({ route }) {

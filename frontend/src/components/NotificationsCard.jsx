@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { LuBell, LuBellOff, LuLoaderCircle, LuSend } from 'react-icons/lu'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
-import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '@/lib/push'
-import { api } from '../api/client'
-import { keys, usePushInfo } from '../api/queries'
+import { currentSubscription, isIOS, isStandalone, pushSupported } from '@/lib/push'
+import { usePushActions, usePushInfo } from '../api/queries'
 import Section from './Section'
 import { ToneBadge } from './badges'
 import { dateTime } from '../format'
@@ -25,18 +23,17 @@ export function useThisDevicePush() {
 
 /** Settings card: switch the morning "Connect Upstox" reminder on for this device, test it. */
 export default function NotificationsCard() {
-  const qc = useQueryClient()
   const info = usePushInfo()
   const device = useThisDevicePush()
+  const push = usePushActions()
   const [busy, setBusy] = useState(null)
   const i = info.data
   const onHere = !!device.endpoint && !!i?.devices.some((d) => d.endpoint === device.endpoint)
 
-  const act = (what, fn, ok) => async () => {
+  const act = (what, mutation, arg, ok) => async () => {
     setBusy(what)
     try {
-      const res = await fn()
-      if (res?.devices) qc.setQueryData(keys.push, res)
+      const res = await mutation.mutateAsync(arg)
       await device.refresh()
       if (ok) toast.success(ok(res))
     } catch (e) {
@@ -65,18 +62,18 @@ export default function NotificationsCard() {
 
         <div className="flex flex-wrap gap-2">
           {onHere ? (
-            <Button variant="outline" size="sm" disabled={!!busy} onClick={act('off', disablePush, () => 'Notifications off on this device')}>
+            <Button variant="outline" size="sm" disabled={!!busy} onClick={act('off', push.disable, undefined, () => 'Notifications off on this device')}>
               {busy === 'off' ? <LuLoaderCircle className="animate-spin" /> : <LuBellOff />} Turn off here
             </Button>
           ) : (
-            <Button size="sm" disabled={!!busy || !i?.configured || !pushSupported()} onClick={act('on', () => enablePush(i.public_key), () => 'Notifications on for this device')}>
+            <Button size="sm" disabled={!!busy || !i?.configured || !pushSupported()} onClick={act('on', push.enable, i?.public_key, () => 'Notifications on for this device')}>
               {busy === 'on' ? <LuLoaderCircle className="animate-spin" /> : <LuBell />} Turn on for this device
             </Button>
           )}
-          <Button variant="outline" size="sm" disabled={!!busy || !i?.devices.length} onClick={act('test', api.push.test, (r) => `Test sent to ${r.sent} device${r.sent === 1 ? '' : 's'}`)}>
+          <Button variant="outline" size="sm" disabled={!!busy || !i?.devices.length} onClick={act('test', push.test, undefined, (r) => `Test sent to ${r.sent} device${r.sent === 1 ? '' : 's'}`)}>
             {busy === 'test' ? <LuLoaderCircle className="animate-spin" /> : <LuSend />} Send test
           </Button>
-          <Button variant="outline" size="sm" disabled={!!busy || !i?.devices.length} onClick={act('remind', api.push.remindNow, (r) => `Reminder sent to ${r.sent} device${r.sent === 1 ? '' : 's'}`)}>
+          <Button variant="outline" size="sm" disabled={!!busy || !i?.devices.length} onClick={act('remind', push.remindNow, undefined, (r) => `Reminder sent to ${r.sent} device${r.sent === 1 ? '' : 's'}`)}>
             {busy === 'remind' ? <LuLoaderCircle className="animate-spin" /> : <LuSend />} Try the morning reminder
           </Button>
         </div>

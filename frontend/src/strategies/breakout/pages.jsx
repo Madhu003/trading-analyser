@@ -11,7 +11,9 @@ import SignalsTable from '../../components/SignalsTable'
 import Tabs from '../../components/Tabs'
 import DashboardPage from '../../pages/DashboardPage'
 import ToolPortfolioPage from '../../pages/ToolPortfolioPage'
-import { useBreakout } from './BreakoutContext'
+import { RUN_KEYS, useBreakout } from './BreakoutContext'
+import StaleNotice from '../../components/StaleNotice'
+import { changedSettings } from '@/lib/settingsDiff'
 
 /** "Run scan + backtest" (shown in the header on 52-week pages). */
 export function RunButton({ size = 'sm', label = true }) {
@@ -25,9 +27,12 @@ export function RunButton({ size = 'sm', label = true }) {
 }
 
 function RunInfo() {
-  const { result: r, error } = useBreakout()
+  const { result: r, error, settings, run, running, runId } = useBreakout()
+  // only compare against the newest run (an older run opened from "Saved runs" is meant to differ)
+  const changed = r && !runId && !running ? changedSettings(settings, r.settings || {}, RUN_KEYS) : []
   return (
     <>
+      <StaleNotice changed={changed} onRun={run} running={running} />
       {error && <Alert variant="destructive"><AlertTitle>Something went wrong</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {r && (
         <p className="text-xs text-muted-foreground">

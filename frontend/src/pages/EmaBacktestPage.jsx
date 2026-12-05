@@ -11,6 +11,9 @@ import EmaSettingsForm, { useEmaSettings } from '../components/EmaSettingsForm'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
 import { UpstoxError } from '../components/UpstoxConnect'
+import StaleNotice from '../components/StaleNotice'
+import { changedSettings } from '@/lib/settingsDiff'
+import { cn } from '@/lib/utils'
 import { ToneBadge } from '../components/badges'
 import { inr, num, pct, tone } from '../format'
 
@@ -35,6 +38,7 @@ export default function EmaBacktestPage() {
   if (!settings) return <div className="flex justify-center p-8 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>
   const m = r?.summary
   const rs = r?.settings
+  const changed = bt.isPending ? [] : changedSettings(settings, rs)
 
   return (
     <div className="space-y-4">
@@ -62,7 +66,14 @@ export default function EmaBacktestPage() {
       )}
 
       {r && (
-        <>
+        <StaleNotice changed={changed} onRun={run} running={bt.isPending}
+          labels={{ instrument_key: 'instrument', symbol: 'instrument', fast: 'fast EMA', slow: 'slow EMA', mode: 'direction',
+            stop_loss_pct: 'stop-loss', target_pct: 'target', cost_per_side_pct: 'costs', slippage_pct: 'slippage',
+            backtest_start: 'from date', backtest_end: 'to date', intraday_squareoff: 'square-off', squareoff_time: 'square-off time' }} />
+      )}
+
+      {r && (
+        <div className={cn('space-y-4 transition-opacity', (changed.length || bt.isPending) && 'opacity-50')}>
           <p className="text-xs text-muted-foreground">
             {rs.symbol} · {rs.fast}/{rs.slow} EMA on {rs.timeframe} candles · {m.first_bar.replace('T', ' ')} → {m.last_bar.replace('T', ' ')} ·
             {' '}{m.bars.toLocaleString('en-IN')} candles · run {r.run_at.replace('T', ' ').slice(0, 16)}
@@ -136,7 +147,7 @@ export default function EmaBacktestPage() {
               (delta about 0.5) and loses time value every day, so option-buying results would be smaller than this and hurt more by sideways markets.
             </AlertDescription>
           </Alert>
-        </>
+        </div>
       )}
     </div>
   )

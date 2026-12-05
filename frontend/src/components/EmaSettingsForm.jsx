@@ -93,8 +93,8 @@ export default function EmaSettingsForm({ settings, update, options }) {
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Quantity (units)" hint="e.g. one NIFTY lot"><NumberInput value={settings.quantity} onChange={set('quantity')} min={1} /></Field>
-        <Field label="Capital (₹)"><NumberInput value={settings.capital} onChange={set('capital')} step={10000} min={1} /></Field>
+        <Field label="Quantity (units)" hint="drives the ₹ P&L (e.g. one lot)"><NumberInput value={settings.quantity} onChange={set('quantity')} min={1} /></Field>
+        <Field label="Capital (₹)" hint="only changes % return & drawdown"><NumberInput value={settings.capital} onChange={set('capital')} step={10000} min={1} /></Field>
         <Field label="Stop-loss % (0 = off)"><NumberInput value={settings.stop_loss_pct} onChange={set('stop_loss_pct')} step={0.1} min={0} /></Field>
         <Field label="Target % (0 = off)"><NumberInput value={settings.target_pct} onChange={set('target_pct')} step={0.1} min={0} /></Field>
         <Field label="Costs % per side" hint="brokerage + taxes"><NumberInput value={settings.cost_per_side_pct} onChange={set('cost_per_side_pct')} step={0.005} min={0} /></Field>

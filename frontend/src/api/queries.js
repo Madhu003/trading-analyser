@@ -1,162 +1,216 @@
 /**
- * Every server call goes through TanStack Query: cached, deduplicated, with loading / error
- * state, and mutations that invalidate whatever they change.
+ * Every server call goes through TanStack Query — reads are queries, writes are mutations.
+ *
+ * Freshness policy (the default is "always fresh"):
+ *   FRESH     refetched whenever a page using it mounts, the window regains focus, or the network
+ *             comes back — never shows a stale number for long (this is every query unless noted)
+ *   LIVE(ms)  FRESH + polled while shown — market data that moves on its own (orders, quotes, signals)
+ *   CACHED(ms)  may be served from cache for that long — data where slightly old is fine
+ *               (instrument lists, config defaults, daily chart candles)
+ *   FOREVER   never refetched — immutable data (an old saved run)
+ * Mutations invalidate exactly the queries their change touches (see AFFECTS), so every page
+ * showing that data refetches at once.
  */
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from '@/lib/toast'
+import { disablePush, enablePush } from '@/lib/push'
 import { api } from './client'
+
+const noRetryOnClientError = (count, err) => !(err?.status >= 400 && err?.status < 500) && count < 2
 
 export const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
+    queries: {
+      staleTime: 0,                 // FRESH: data is considered old as soon as it arrives …
+      refetchOnMount: true,         // … so opening a page refetches it,
+      refetchOnWindowFocus: true,   // coming back to the tab / app refetches it,
+      refetchOnReconnect: true,     // and so does getting the network back
+      gcTime: 5 * 60_000,
+      retry: noRetryOnClientError,  // 4xx (not connected, not found …) won't fix itself by retrying
+    },
     mutations: { retry: 0 },
   },
 })
+
+const LIVE = (ms) => ({ refetchInterval: ms, refetchIntervalInBackground: false })
+const CACHED = (ms) => ({ staleTime: ms })
+const FOREVER = { staleTime: Infinity, gcTime: Infinity }
 
 export const keys = {
   settings: ['settings'],
   run: (id) => ['run', id ?? 'latest'],
   runs: ['runs'],
-  storage: ['storage'],
+  storage: ['storage', 'status'],
+  usage: ['storage', 'usage'],
   upstox: ['upstox', 'status'],
+  quote: (symbol) => ['quote', symbol],
   orders: ['orders'],
   broker: (what) => ['broker', what],
   tool: ['tool', 'positions'],
   chart: (symbol, tf) => ['chart', symbol, tf],
-  emaOptions: ['ema', 'options'],           // instrument list / timeframes / defaults
-  optionPositions: ['ema', 'option-positions'], // option trades (must not share a key with emaOptions)
+  emaOptions: ['ema', 'options'],                // instrument list / timeframes / defaults
+  optionPositions: ['ema', 'option-positions'],  // option trades — must not share a key with emaOptions
   emaSignal: (s) => ['ema', 'signal', s],
   emaLatest: ['ema', 'backtest', 'latest'],
   push: ['push'],
   books: (start, end) => ['books', start || '', end || ''],
   tracker: ['tracker'],
-  usage: ['storage', 'usage'],
+}
+
+/** What each kind of change makes out of date. */
+const AFFECTS = {
+  order: [keys.tracker, keys.orders, ['broker'], ['tool'], keys.optionPositions, ['books']],
+  run: [keys.runs, keys.storage, keys.usage],
+  storage: [keys.runs, ['run'], keys.emaLatest, keys.storage, keys.usage],
+  books: [['books']],
+  push: [keys.push],
+  upstox: [keys.upstox, ['broker'], ['tool'], ['quote'], keys.optionPositions, ['ema', 'signal'], keys.tracker],
+}
+
+function useInvalidate() {
+  const qc = useQueryClient()
+  return (...groups) => groups.flatMap((g) => AFFECTS[g]).forEach((queryKey) => qc.invalidateQueries({ queryKey }))
 }
 
 // ── app / runs ───────────────────────────────────────────────────────────────
-export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: api.settings, staleTime: Infinity })
+/** config.yaml defaults — only seed the settings form, so a cached copy is fine. */
+export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: api.settings, ...CACHED(10 * 60_000) })
+/** The latest run is FRESH (a run made in another tab / device shows up); an older run by id never changes. */
 export const useRun = (id) => useQuery({
-  queryKey: keys.run(id), queryFn: () => (id ? api.runById(id) : api.latest()), retry: false, staleTime: Infinity,
+  queryKey: keys.run(id), queryFn: () => (id ? api.runById(id) : api.latest()), ...(id ? FOREVER : {}),
 })
 export const useRuns = () => useQuery({ queryKey: keys.runs, queryFn: api.runs })
 export const useStorage = () => useQuery({ queryKey: keys.storage, queryFn: api.storageStatus })
-export const useUpstoxStatus = () => useQuery({ queryKey: keys.upstox, queryFn: api.upstoxStatus, staleTime: 5 * 60_000 })
-/** Disconnect: revoke today's Upstox token; every broker view becomes "not connected". */
-export function useUpstoxLogout() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: api.upstoxLogout,
-    onSuccess: (status) => {
-      qc.setQueryData(keys.upstox, status)
-      qc.removeQueries({ queryKey: ['broker'] })
-      qc.removeQueries({ queryKey: ['tool'] })
-    },
-  })
-}
-/** Live Upstox LTP for one symbol (refreshes every 15 s while shown). */
-export const useQuote = (symbol) => useQuery({
-  queryKey: ['quote', symbol], queryFn: () => api.quotes([symbol]), enabled: !!symbol,
-  refetchInterval: 15_000, retry: false, staleTime: 10_000,
-})
-export const useChart = (symbol, tf) => useQuery({
-  queryKey: keys.chart(symbol, tf), queryFn: () => api.chart(symbol, tf), enabled: !!symbol, staleTime: 5 * 60_000,
-})
 
 export function useRunMutation() {
   const qc = useQueryClient()
+  const invalidate = useInvalidate()
   return useMutation({
     mutationFn: (overrides) => api.run(overrides),
     onSuccess: (result) => {
       qc.setQueryData(keys.run(null), result)
       if (result.run_id) qc.setQueryData(keys.run(result.run_id), result)
-      qc.invalidateQueries({ queryKey: keys.runs })
-      qc.invalidateQueries({ queryKey: keys.storage })
       qc.removeQueries({ queryKey: ['chart'] })
+      invalidate('run')
     },
   })
 }
+
+// ── Upstox login ─────────────────────────────────────────────────────────────
+/** Polled: the token expires at 3:30 AM and can be connected / revoked from another device. */
+export const useUpstoxStatus = () => useQuery({ queryKey: keys.upstox, queryFn: api.upstoxStatus, ...LIVE(60_000) })
+
+/** Get a one-time Upstox login link and go to Upstox's login page. */
+export function useUpstoxLogin() {
+  return useMutation({
+    mutationFn: api.upstoxLoginUrl,
+    onSuccess: ({ url }) => window.location.assign(url),
+    onError: (e) => toast.error('Can’t start the Upstox login', { description: e.message }),
+  })
+}
+
+/** Disconnect: revoke today's Upstox token; every broker view becomes "not connected". */
+export function useUpstoxLogout() {
+  const qc = useQueryClient()
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: api.upstoxLogout,
+    onSuccess: (status) => {
+      qc.setQueryData(keys.upstox, status)
+      invalidate('upstox')
+    },
+  })
+}
+
+/** After Upstox sends you back logged in: everything that needs the token may now load. */
+export function useAfterUpstoxLogin() {
+  const qc = useQueryClient()
+  return () => qc.invalidateQueries()
+}
+
+// ── market data ──────────────────────────────────────────────────────────────
+/** Live Upstox LTP for one symbol. */
+export const useQuote = (symbol) => useQuery({
+  queryKey: keys.quote(symbol), queryFn: () => api.quotes([symbol]), enabled: !!symbol, ...LIVE(15_000),
+})
+/** Daily / weekly candles: they only change once a day, so 5 minutes of cache is fine. */
+export const useChart = (symbol, tf) => useQuery({
+  queryKey: keys.chart(symbol, tf), queryFn: () => api.chart(symbol, tf), enabled: !!symbol, ...CACHED(5 * 60_000),
+})
 
 // ── broker (read-only views of the Upstox account) ──────────────────────────
-const live = { refetchInterval: 30_000 } // order book / GTTs move during market hours
-export const useBrokerOverview = () => useQuery({ queryKey: keys.broker('overview'), queryFn: api.broker.overview })
-export const useBrokerOrders = () => useQuery({ queryKey: keys.broker('orders'), queryFn: api.broker.orders, ...live })
-export const useBrokerGtt = () => useQuery({ queryKey: keys.broker('gtt'), queryFn: api.broker.gtt, ...live })
-export const useBrokerHoldings = () => useQuery({ queryKey: keys.broker('holdings'), queryFn: api.broker.holdings })
-export const useBrokerPositions = () => useQuery({ queryKey: keys.broker('positions'), queryFn: api.broker.positions, ...live })
-export const useBrokerTrades = () => useQuery({ queryKey: keys.broker('trades'), queryFn: api.broker.trades, ...live })
-export const useTally = () => useQuery({ queryKey: keys.broker('tally'), queryFn: api.broker.tally, staleTime: 0 })
+export const useBrokerOverview = () => useQuery({ queryKey: keys.broker('overview'), queryFn: api.broker.overview, ...LIVE(60_000) })
+export const useBrokerOrders = () => useQuery({ queryKey: keys.broker('orders'), queryFn: api.broker.orders, ...LIVE(30_000) })
+export const useBrokerGtt = () => useQuery({ queryKey: keys.broker('gtt'), queryFn: api.broker.gtt, ...LIVE(30_000) })
+export const useBrokerHoldings = () => useQuery({ queryKey: keys.broker('holdings'), queryFn: api.broker.holdings, ...LIVE(60_000) })
+export const useBrokerPositions = () => useQuery({ queryKey: keys.broker('positions'), queryFn: api.broker.positions, ...LIVE(30_000) })
+export const useBrokerTrades = () => useQuery({ queryKey: keys.broker('trades'), queryFn: api.broker.trades, ...LIVE(30_000) })
+export const useTally = () => useQuery({ queryKey: keys.broker('tally'), queryFn: api.broker.tally })
 export const useOrderLog = () => useQuery({ queryKey: keys.orders, queryFn: api.orders })
-/** The tool's own positions (synced with Upstox on every fetch), with live P&L. */
-export const useToolPositions = () => useQuery({ queryKey: keys.tool, queryFn: api.toolPositions, ...live })
+/** The 52-week tool's own positions (synced with Upstox on every fetch), with live P&L. */
+export const useToolPositions = () => useQuery({ queryKey: keys.tool, queryFn: api.toolPositions, ...LIVE(30_000) })
 
 export function useSyncMutation() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: api.broker.sync,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.orders })
-      qc.invalidateQueries({ queryKey: keys.tracker })
-      qc.invalidateQueries({ queryKey: ['broker'] })
-      qc.invalidateQueries({ queryKey: ['tool'] })
-    },
-  })
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: api.broker.sync, onSuccess: () => invalidate('order') })
 }
 
-// ── orders: preview (no side effects) and place (real Upstox order) ──────────
+// ── 52-week orders: preview (no side effects) and place (real Upstox order) ──
 export const usePreviewOrder = () => useMutation({ mutationFn: api.previewOrder })
-
 export function usePlaceOrder() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: api.placeOrder,
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: keys.tracker })
-      qc.invalidateQueries({ queryKey: keys.orders })
-      qc.invalidateQueries({ queryKey: ['broker'] })
-      qc.invalidateQueries({ queryKey: ['tool'] })
-    },
-  })
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: api.placeOrder, onSettled: () => invalidate('order') })
 }
 
 // ── 9/21 EMA crossover ───────────────────────────────────────────────────────
-export const useEmaOptions = () => useQuery({ queryKey: keys.emaOptions, queryFn: api.ema.options, staleTime: Infinity })
-/** Live signal; refreshes every minute while the page is open. */
+/** Instrument list + timeframes + defaults: changes rarely, an hour of cache is fine. */
+export const useEmaOptions = () => useQuery({ queryKey: keys.emaOptions, queryFn: api.ema.options, ...CACHED(60 * 60_000) })
+/** Live signal: polled every minute while shown. */
 export const useEmaSignal = (settings, enabled = true) => useQuery({
-  queryKey: keys.emaSignal(settings), queryFn: () => api.ema.signal(settings), enabled: enabled && !!settings,
-  refetchInterval: 60_000, retry: false, staleTime: 30_000,
+  queryKey: keys.emaSignal(settings), queryFn: () => api.ema.signal(settings), enabled: enabled && !!settings, ...LIVE(60_000),
 })
-export const useEmaLatest = () => useQuery({ queryKey: keys.emaLatest, queryFn: api.ema.latest, retry: false, staleTime: Infinity })
+export const useEmaLatest = () => useQuery({ queryKey: keys.emaLatest, queryFn: api.ema.latest })
 export function useEmaBacktest() {
   const qc = useQueryClient()
+  const invalidate = useInvalidate()
   return useMutation({
     mutationFn: (settings) => api.ema.backtest(settings),
-    onSuccess: (result) => qc.setQueryData(keys.emaLatest, result),
+    onSuccess: (result) => {
+      qc.setQueryData(keys.emaLatest, result)
+      invalidate('run')
+    },
   })
 }
 
-// ── push notifications ───────────────────────────────────────────────────────
-export const usePushInfo = () => useQuery({ queryKey: keys.push, queryFn: api.push.info, retry: false })
+// ── EMA options (real orders, always previewed + confirmed) ─────────────────
+export const useOptionPositions = () => useQuery({ queryKey: keys.optionPositions, queryFn: api.ema.optionPositions, ...LIVE(20_000) })
+export function useOptionOrder() {
+  const invalidate = useInvalidate()
+  return {
+    preview: useMutation({ mutationFn: ({ exitId, body }) => (exitId ? api.ema.optionExitPreview(exitId) : api.ema.optionPreview(body)) }),
+    place: useMutation({ mutationFn: api.ema.optionPlace, onSettled: () => invalidate('order') }),
+  }
+}
 
 // ── order tracker, books, storage ────────────────────────────────────────────
 /** Every order placed from the app with its stage (reads the database; Sync asks Upstox). */
-export const useTracker = () => useQuery({ queryKey: keys.tracker, queryFn: api.tracker, refetchInterval: 30_000 })
+export const useTracker = () => useQuery({ queryKey: keys.tracker, queryFn: api.tracker, ...LIVE(30_000) })
 export const useBooks = (start, end) => useQuery({ queryKey: keys.books(start, end), queryFn: () => api.books.list(start, end) })
 export function useBookEntry() {
-  const qc = useQueryClient()
-  const done = () => qc.invalidateQueries({ queryKey: ['books'] })
+  const invalidate = useInvalidate()
   return {
-    add: useMutation({ mutationFn: api.books.add, onSuccess: done }),
-    remove: useMutation({ mutationFn: api.books.remove, onSuccess: done }),
+    add: useMutation({ mutationFn: api.books.add, onSuccess: () => invalidate('books') }),
+    remove: useMutation({ mutationFn: api.books.remove, onSuccess: () => invalidate('books') }),
   }
 }
+
 export const useStorageUsage = () => useQuery({ queryKey: keys.usage, queryFn: api.storage.usage })
 export function useStorageActions() {
   const qc = useQueryClient()
+  const invalidate = useInvalidate()
   const done = (res) => {
     qc.setQueryData(keys.usage, res)
-    qc.invalidateQueries({ queryKey: keys.runs })
-    qc.invalidateQueries({ queryKey: keys.storage })
-    qc.invalidateQueries({ queryKey: ['run'] })
-    qc.invalidateQueries({ queryKey: ['ema', 'backtest'] })
+    invalidate('storage')
   }
   return {
     clear: useMutation({ mutationFn: ({ what, keepLatest }) => api.storage.clear(what, keepLatest), onSuccess: done }),
@@ -164,19 +218,16 @@ export function useStorageActions() {
   }
 }
 
-// ── EMA options (real orders, always previewed + confirmed) ─────────────────
-export const useOptionPositions = () => useQuery({ queryKey: keys.optionPositions, queryFn: api.ema.optionPositions, refetchInterval: 20_000 })
-export function useOptionOrder() {
+// ── push notifications ───────────────────────────────────────────────────────
+export const usePushInfo = () => useQuery({ queryKey: keys.push, queryFn: api.push.info })
+export function usePushActions() {
   const qc = useQueryClient()
+  const invalidate = useInvalidate()
+  const saved = (info) => { if (info?.devices) qc.setQueryData(keys.push, info); invalidate('push') }
   return {
-    preview: useMutation({ mutationFn: ({ exitId, body }) => (exitId ? api.ema.optionExitPreview(exitId) : api.ema.optionPreview(body)) }),
-    place: useMutation({
-      mutationFn: api.ema.optionPlace,
-      onSettled: () => {
-        qc.invalidateQueries({ queryKey: keys.optionPositions })
-        qc.invalidateQueries({ queryKey: keys.tracker })
-        qc.invalidateQueries({ queryKey: ['books'] })
-      },
-    }),
+    enable: useMutation({ mutationFn: (publicKey) => enablePush(publicKey), onSuccess: saved }),
+    disable: useMutation({ mutationFn: disablePush, onSuccess: saved }),
+    test: useMutation({ mutationFn: api.push.test, onSuccess: () => invalidate('push') }),
+    remindNow: useMutation({ mutationFn: api.push.remindNow, onSuccess: () => invalidate('push') }),
   }
 }
