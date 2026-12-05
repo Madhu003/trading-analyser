@@ -5,9 +5,11 @@ requests>=2.31
 python-dotenv>=1.0
 pyyaml>=6.0
 
-# database (Supabase Postgres)
+# database: SQLite through SQLAlchemy
+sqlalchemy==2.0.44
+
+# only for the one-time Supabase -> SQLite copy (scripts/migrate_from_postgres.py)
 psycopg[binary]==3.3.9
-psycopg-pool==3.3.3
 
 # market data
 upstox-python-sdk>=2.31
@@ -15,6 +17,9 @@ upstox-python-sdk>=2.31
 # app sign-in (verifies Firebase ID tokens)
 google-auth==2.62.2
 cryptography>=42
+
+# push notifications (morning "connect Upstox" reminder)
+pywebpush==2.5.0
 
 # api
 fastapi>=0.115

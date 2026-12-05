@@ -22,6 +22,13 @@ export const keys = {
   broker: (what) => ['broker', what],
   tool: ['tool', 'positions'],
   chart: (symbol, tf) => ['chart', symbol, tf],
+  emaOptions: ['ema', 'options'],
+  emaSignal: (s) => ['ema', 'signal', s],
+  emaLatest: ['ema', 'backtest', 'latest'],
+  push: ['push'],
+  books: (start, end) => ['books', start || '', end || ''],
+  tracker: ['tracker'],
+  usage: ['storage', 'usage'],
 }
 
 // ── app / runs ───────────────────────────────────────────────────────────────
@@ -86,6 +93,7 @@ export function useSyncMutation() {
     mutationFn: api.broker.sync,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.orders })
+      qc.invalidateQueries({ queryKey: keys.tracker })
       qc.invalidateQueries({ queryKey: ['broker'] })
       qc.invalidateQueries({ queryKey: ['tool'] })
     },
@@ -100,9 +108,74 @@ export function usePlaceOrder() {
   return useMutation({
     mutationFn: api.placeOrder,
     onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.tracker })
       qc.invalidateQueries({ queryKey: keys.orders })
       qc.invalidateQueries({ queryKey: ['broker'] })
       qc.invalidateQueries({ queryKey: ['tool'] })
     },
   })
+}
+
+// ── 9/21 EMA crossover ───────────────────────────────────────────────────────
+export const useEmaOptions = () => useQuery({ queryKey: keys.emaOptions, queryFn: api.ema.options, staleTime: Infinity })
+/** Live signal; refreshes every minute while the page is open. */
+export const useEmaSignal = (settings, enabled = true) => useQuery({
+  queryKey: keys.emaSignal(settings), queryFn: () => api.ema.signal(settings), enabled: enabled && !!settings,
+  refetchInterval: 60_000, retry: false, staleTime: 30_000,
+})
+export const useEmaLatest = () => useQuery({ queryKey: keys.emaLatest, queryFn: api.ema.latest, retry: false, staleTime: Infinity })
+export function useEmaBacktest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (settings) => api.ema.backtest(settings),
+    onSuccess: (result) => qc.setQueryData(keys.emaLatest, result),
+  })
+}
+
+// ── push notifications ───────────────────────────────────────────────────────
+export const usePushInfo = () => useQuery({ queryKey: keys.push, queryFn: api.push.info, retry: false })
+
+// ── order tracker, books, storage ────────────────────────────────────────────
+/** Every order placed from the app with its stage (reads the database; Sync asks Upstox). */
+export const useTracker = () => useQuery({ queryKey: keys.tracker, queryFn: api.tracker, refetchInterval: 30_000 })
+export const useBooks = (start, end) => useQuery({ queryKey: keys.books(start, end), queryFn: () => api.books.list(start, end) })
+export function useBookEntry() {
+  const qc = useQueryClient()
+  const done = () => qc.invalidateQueries({ queryKey: ['books'] })
+  return {
+    add: useMutation({ mutationFn: api.books.add, onSuccess: done }),
+    remove: useMutation({ mutationFn: api.books.remove, onSuccess: done }),
+  }
+}
+export const useStorageUsage = () => useQuery({ queryKey: keys.usage, queryFn: api.storage.usage })
+export function useStorageActions() {
+  const qc = useQueryClient()
+  const done = (res) => {
+    qc.setQueryData(keys.usage, res)
+    qc.invalidateQueries({ queryKey: keys.runs })
+    qc.invalidateQueries({ queryKey: keys.storage })
+    qc.invalidateQueries({ queryKey: ['run'] })
+    qc.invalidateQueries({ queryKey: ['ema', 'backtest'] })
+  }
+  return {
+    clear: useMutation({ mutationFn: ({ what, keepLatest }) => api.storage.clear(what, keepLatest), onSuccess: done }),
+    deleteRun: useMutation({ mutationFn: api.storage.deleteRun, onSuccess: done }),
+  }
+}
+
+// ── EMA options (real orders, always previewed + confirmed) ─────────────────
+export const useOptionPositions = () => useQuery({ queryKey: ['ema', 'options'], queryFn: api.ema.optionPositions, refetchInterval: 20_000 })
+export function useOptionOrder() {
+  const qc = useQueryClient()
+  return {
+    preview: useMutation({ mutationFn: ({ exitId, body }) => (exitId ? api.ema.optionExitPreview(exitId) : api.ema.optionPreview(body)) }),
+    place: useMutation({
+      mutationFn: api.ema.optionPlace,
+      onSettled: () => {
+        qc.invalidateQueries({ queryKey: ['ema', 'options'] })
+        qc.invalidateQueries({ queryKey: keys.tracker })
+        qc.invalidateQueries({ queryKey: ['books'] })
+      },
+    }),
+  }
 }

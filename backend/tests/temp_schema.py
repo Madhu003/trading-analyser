@@ -1,6 +1,6 @@
 """
-Tests run against Supabase in a temporary schema (test_xxxxxxxx) that is dropped afterwards,
-so the app's real data in the `trading` schema is never touched.
+Tests run against a throwaway SQLite file (one per temporary "schema" name, test_xxxxxxxx) that is
+deleted afterwards, so the app's real database is never touched.
 """
 from __future__ import annotations
 

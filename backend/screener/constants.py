@@ -37,16 +37,23 @@ class Env(StrEnum):
     UPSTOX_API_SECRET = "UPSTOX_API_SECRET"
     UPSTOX_REDIRECT_URI = "UPSTOX_REDIRECT_URI"
     UPSTOX_ACCESS_TOKEN = "UPSTOX_ACCESS_TOKEN"   # fallback when there is no token from Connect Upstox
+    UPSTOX_FORCE_IPV4 = "UPSTOX_FORCE_IPV4"       # "0" = allow IPv6 (orders must come from the IPv4 static IP)
     FRONTEND_URL = "FRONTEND_URL"
     CORS_ORIGINS = "CORS_ORIGINS"
     LOG_LEVEL = "LOG_LEVEL"
-    DATABASE_URL = "DATABASE_URL"         # Supabase Postgres connection string
+    DB_PATH = "DB_PATH"                   # SQLite file (default backend/db/app.sqlite3)
+    DATABASE_URL = "DATABASE_URL"         # old Supabase Postgres — read only by scripts/migrate_from_postgres.py
     DB_SCHEMA = "DB_SCHEMA"               # optional: schema for the app's tables (tests use a temporary one)
     FIREBASE_PROJECT_ID = "FIREBASE_PROJECT_ID"     # app sign-in (Firebase Authentication)
     AUTH_ALLOWED_EMAILS = "AUTH_ALLOWED_EMAILS"     # comma-separated e-mails allowed to use the app
     SUPABASE_PROJECT_REF = "SUPABASE_PROJECT_REF"   # informational — the backend talks Postgres directly
     SUPABASE_URL = "SUPABASE_URL"
     SUPABASE_SECRET_KEY = "SUPABASE_SECRET_KEY"
+    VAPID_PUBLIC_KEY = "VAPID_PUBLIC_KEY"           # web push (python main.py vapid writes both keys)
+    VAPID_PRIVATE_KEY = "VAPID_PRIVATE_KEY"
+    VAPID_SUBJECT = "VAPID_SUBJECT"                 # mailto: or https: contact for push services (optional)
+    PUSH_REMINDERS = "PUSH_REMINDERS"               # "on" = send the morning "connect Upstox" reminder (server only)
+    PUSH_REMINDER_TIMES = "PUSH_REMINDER_TIMES"     # IST times, e.g. "09:00,09:20"
 
 
 # defaults used only when the variable isn't set
@@ -54,7 +61,8 @@ DEFAULT_FRONTEND_URL = "http://localhost:5173"
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 DEFAULT_UPSTOX_REDIRECT_URI = "http://localhost:8000/api/upstox/callback"
 DEFAULT_LOG_LEVEL = "INFO"
-DEFAULT_DB_SCHEMA = "trading"   # private schema (not exposed through Supabase's Data API)
+DEFAULT_PUSH_REMINDER_TIMES = "09:00"
+DEFAULT_DB_SCHEMA = "trading"   # the app database; any other name = a throwaway test file
 
 
 class Paths:
@@ -101,7 +109,10 @@ class Upstox:
     ORDER_TAG = "52wh"                # tag on orders placed by this tool
 
     # order fields
-    PRODUCT_DELIVERY = "D"
+    PRODUCT_DELIVERY = "D"            # equity delivery / F&O carry-forward (NRML)
+    PRODUCT_INTRADAY = "I"            # squared off by Upstox before the close
+    ORDER_TYPE_LIMIT = "LIMIT"
+    OPTION_ORDER_TAG = "ema-opt"      # tag on EMA option orders
     ORDER_TYPE_MARKET = "MARKET"
     VALIDITY_DAY = "DAY"
     GTT_TYPE_MULTIPLE = "MULTIPLE"
@@ -216,6 +227,7 @@ TOOL_HOLDING = (ToolStatus.OPEN, ToolStatus.EXITING)   # the tool owns the share
 
 
 class OrderLogStatus(StrEnum):
+    BUY_PLACED = "BUY_PLACED"     # option limit buy (EMA system)
     GTT_PLACED = "GTT_PLACED"
     SELL_PLACED = "SELL_PLACED"
     FAILED = "FAILED"

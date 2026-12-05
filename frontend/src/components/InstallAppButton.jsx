@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { LuDownload } from 'react-icons/lu'
 import { SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 

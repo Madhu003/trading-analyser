@@ -3,7 +3,7 @@
 Finds NIFTY 100 stocks trading at their 52-week high, tells you **how many shares to buy**, where the
 **stop-loss (−30%)** and **target (+60%)** are, and backtests the same rules so you can judge whether
 to believe them. Every number is configurable. Results are shown in the terminal and the web UI, and
-everything is stored in a Supabase (Postgres) database.
+everything is stored in one SQLite database file (through SQLAlchemy).
 
 ```
 trading-analyser/
@@ -12,9 +12,9 @@ trading-analyser/
 ├── firebase.json          ← Firebase Hosting config (.firebaserc: project + site)
 ├── backend/
 │   ├── config.yaml        ← strategy settings (commented)
-│   ├── .env.example       ← secrets & environment values: DATABASE_URL (Supabase), Upstox keys, FRONTEND_URL, …
+│   ├── .env.example       ← secrets & environment values: Upstox keys, FRONTEND_URL, DB_PATH, …
 │   ├── db/                ← old local SQLite file, kept only as a backup (gitignored)
-│   ├── scripts/           ← migrate_sqlite.py: one-time copy of the old SQLite data into Supabase
+│   ├── scripts/           ← migrate_from_postgres.py (one-time Supabase → SQLite copy), backup_sqlite.py
 │   ├── main.py            ← CommandLine: run / login / quote
 │   ├── api.py             ← `uvicorn api:app` entry point (imports app.main)
 │   ├── app/               ← HTTP layer — read top-down:
@@ -25,11 +25,11 @@ trading-analyser/
 │   │   ├── dependencies.py ←  FastAPI Depends(): settings, repositories, services
 │   │   ├── errors.py      ←   NotFound / BadRequest / Unauthorized / … → HTTP status
 │   │   └── config.py      ←   environment values (from .env)
-│   ├── tests/             ← test_db.py, test_tool_portfolio.py, test_upstox_login.py (temporary Supabase schema)
+│   ├── tests/             ← test_db.py, test_tool_portfolio.py, test_upstox_login.py (throwaway SQLite files)
 │   └── screener/          ← domain core (also used by the CLI)
 │       ├── constants.py   ← every fixed value: Upstox/NSE identifiers, statuses, reasons, limits
 │       ├── settings.py    ← Settings.load() (config.yaml + .env + overrides), TokenStore
-│       ├── db.py          ← Database: Supabase connection pool, schema
+│       ├── db.py          ← Database: SQLAlchemy models + the SQLite engine
 │       ├── repositories/  ← ALL SQL: runs, prices, universe, orders, tool positions, kv, stats
 │       ├── universe.py    ← Stock, Universe (NIFTY 100 from NSE Indices → Upstox keys)
 │       ├── upstox.py      ← UpstoxClient (login, candles, LTP, market status)
@@ -118,31 +118,34 @@ holdings and orders. Upstox candles aren't split-adjusted, so `SplitAdjuster` de
 adjusts them (dividends aren't adjusted). The NIFTY 100 *membership list* comes from NSE Indices, because Upstox has no
 index-constituents API; the instrument keys are built from its ISINs.
 
-## Database (Supabase) — all app data
+## Database (SQLite + SQLAlchemy) — all app data
 
-Every piece of data lives in your Supabase project (Postgres), in the private schema `trading`:
+Every piece of data lives in one SQLite file, `backend/db/app.sqlite3` (set `DB_PATH` in `backend/.env` to move it).
+The tables are SQLAlchemy models in `backend/screener/db.py`, and all queries are in `backend/screener/repositories/`.
+The file and its tables are created on first start.
 
 | Table | What |
 |---|---|
-| `prices`, `price_meta` | daily candles per source and symbol, refreshed once a day |
+| `prices`, `price_meta` | daily candles per source and symbol, refreshed once a day (a cache; safe to delete) |
 | `universe` | NIFTY 100 list from NSE Indices, refreshed weekly |
-| `runs` + `signals`, `ledger`, `equity_curve`, `monthly_returns`, `yearly`, `exit_breakdown`, `per_symbol` | every screen + backtest run (last `keep_runs` kept); result rows are stored as JSON so every column comes back exactly |
-| `orders` | every order sent to Upstox + its latest broker status |
-| `tool_positions` | positions opened from the app (qty, fill, GTT, status, P&L), separate from shares you bought in Upstox |
-| `kv` | today's Upstox login token |
+| `runs` + `signals`, `ledger`, `equity_curve`, `monthly_returns`, `yearly`, `exit_breakdown`, `per_symbol` | every 52-week screen + backtest run (last `keep_runs` kept); result rows stored as JSON |
+| `orders` | every order sent to Upstox (both systems, tagged with `strategy`) + its latest broker status |
+| `tool_positions` | 52-week positions opened from the app, separate from shares you bought in Upstox |
+| `option_positions` | NIFTY options bought from the 9/21 EMA signal |
+| `journal` | book entries you added by hand |
+| `push_subscriptions` | devices with notifications on |
+| `kv` | today's Upstox token, the latest EMA backtest, reminder log |
 
-Setup: put the connection string in `backend/.env` as `DATABASE_URL` (Supabase → **Connect** → URI;
-percent-encode special characters in the password, e.g. `@` → `%40`). The tables are created on first start.
-
-- The backend connects to Postgres directly (psycopg 3, with a connection pool). It never uses the Supabase Data API.
-- The `trading` schema isn't exposed to the Data API, and every table has row-level security switched on with no
-  policies. Only the backend can read the data, the Upstox token included.
-- To browse the data, open the Supabase dashboard: **Table Editor**, then the `trading` schema.
-- The UI reads the latest run back from the database, and **Settings → Run history** opens any earlier run.
-- The tests create a temporary `test_…` schema and drop it afterwards.
-
-Moving the old local data: `.venv/bin/python -m scripts.migrate_sqlite` copies `backend/db/trading.sqlite3` into
-Supabase once. Add `--replace` to overwrite. The SQLite file isn't changed, so keep it as a backup.
+- SQLite runs in WAL mode, so reads don't wait for writes, with foreign keys on. One API process on one server is a
+  good fit. The file isn't meant to be shared between machines: your Mac and the Lightsail server each have their own.
+- **Backups:** `python -m scripts.backup_sqlite` takes a consistent copy into `backend/db/backups/` (keeps 7) even while
+  the API runs. On Lightsail a daily cron job does this at 02:00 IST. `./deploy-lightsail.sh backup` downloads the
+  newest copy to your Mac.
+- **Space:** Settings → Data & storage deletes old backtests or the price cache, then runs `VACUUM`, so the file
+  really shrinks.
+- **Coming from Supabase:** `python -m scripts.migrate_from_postgres` copies every table from `DATABASE_URL` into the
+  SQLite file once, keeping row ids, and checks the row counts. Supabase is only read, so it stays as a backup.
+- The tests use throwaway SQLite files and never touch the real one.
 
 ## Sign-in (Firebase Authentication)
 
@@ -173,7 +176,82 @@ never cached**: prices, orders and holdings always come live from the backend. A
 a "new version" toast with a **Reload** button. It never reloads on its own, so it can't interrupt an order.
 The app is built with `vite-plugin-pwa`, and the icons are in `frontend/public/icons/`.
 
-## Deploy (Firebase + Cloud Run)
+## App layout
+
+- **Home**: a start-of-day checklist (Upstox connected? morning reminder on? orders in progress?), the books
+  snapshot, and one card per system.
+- **Systems**: a nested menu with one folder per trading system.
+  - **52-week breakout**: Overview, Buy candidates, My positions, Backtest (report, trades, trust and saved runs),
+    and Rules & settings.
+  - **9/21 EMA crossover**: Live signal and Backtest.
+  - To add a system, add one entry to `frontend/src/strategies/index.jsx` (name, icon, pages). The menu, the Home
+    card, the strategy tag on orders and the books breakdown all pick it up.
+- **Trading**:
+  - **Order tracker** shows every order placed from the app, moving through Sent → Waiting for entry → Bought →
+    Closed (or Failed, with Upstox's reason). It syncs with Upstox every minute while open. Tabs also show today's
+    Upstox order book and the GTT orders.
+  - **Holdings & positions** includes the "Upstox check" reconciliation.
+  - **Books** combines closed app trades with entries you add by hand: trades, charges, income, money added or
+    taken out. It totals by system and month, and exports to CSV.
+- **Settings** holds Upstox, notifications, links to each system's rules, and **Data & storage**: what takes space
+  in the database, with delete buttons for old 52-week runs, the saved EMA backtest and the downloaded price
+  cache. Orders, positions and books are never deleted there.
+- **On phones**: a bottom tab bar (Home · Systems · Orders · Books · Settings) and a banner when you're offline.
+- Database: orders and positions have a `strategy` column (default `52w`), and manual book entries live in the
+  `journal` table. Tests: `.venv/bin/python -m tests.test_books`.
+
+## 9/21 EMA crossover strategy
+
+- **Rules:** when EMA 9 crosses above EMA 21 on a closed candle, the signal is bullish (go long). When it crosses
+  below, it's bearish (exit the long, or go short in long + short mode). The fill is at the next candle's open, so the
+  backtest never acts on a candle that hasn't closed yet.
+- **Live signal** (`#/ema-signal`) shows the current trend, the action (buy / hold / sell), both EMAs, the last
+  crossover and a chart. It refreshes every minute. It only shows signals and never places orders.
+- **EMA backtest** (`#/ema-backtest`) lets you pick the instrument (NIFTY 50, NIFTY Bank, FINNIFTY or any NIFTY 100
+  stock), the timeframe (5 m / 15 m / 30 m / 1 h / 1 d), the EMA periods, the direction, the quantity, an optional
+  stop-loss or target, intraday square-off (default 15:15), costs per side and slippage. The latest result is
+  saved in the database.
+- **Data:** candles come from Upstox. Minute and hour candles are available from January 2022.
+- **Caveat:** trades are simulated on the index or stock price itself, like a futures position. The video trades the
+  signal with NIFTY options, and an option buyer gets less of each move and loses time value, so expect worse results.
+- Code: `backend/screener/ema.py` (engine), `backend/app/services/ema.py`, and `/api/ema/*`. Tests:
+  `.venv/bin/python -m tests.test_ema`.
+
+## Push notifications (morning Upstox reminder)
+
+On trading days, if Upstox isn't connected yet, the server sends a push notification at 09:00 IST: "Connect Upstox
+for today". Weekends and NSE holidays are skipped; the holiday list comes from Upstox's public holiday API. Tapping
+the notification opens the app and goes straight to the Upstox login page.
+
+- **Turn it on for a device:** go to Settings → Notifications → **Turn on for this device**. Do this on each phone or
+  computer. On iPhone, install the app first (Share → Add to Home Screen) and turn notifications on from the
+  installed app.
+- **Server setup (once):**
+  1. Run `python main.py vapid`. This writes `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` into `backend/.env`. Keep
+     these keys: new ones force every device to subscribe again.
+  2. Add `PUSH_REMINDERS=on` (and optionally `PUSH_REMINDER_TIMES=09:00,09:20`) on the server only.
+  3. Restart the API. A background thread checks every minute. Each reminder is sent once per slot per day: the
+     database records it, so two running servers don't send it twice.
+- **Development:** the service worker isn't registered by `npm run dev`. Test push with `npm run build && npm run
+  preview`, or on the deployed site.
+- Code: `backend/app/services/push.py`, `/api/push/*`, `frontend/public/push-sw.js`, `frontend/src/lib/push.js`.
+
+## Toasts
+
+Success and error messages use **react-toastify** through `frontend/src/lib/toast.jsx`. Call it as
+`toast.success(title, { description })`, or as `toast.loading(...)` followed by `toast.success(title, { id })`.
+
+## Deploy (Lightsail backend + Firebase Hosting frontend)
+
+- **Backend → AWS Lightsail**: `./deploy-lightsail.sh` pulls the code on the server, installs packages and restarts
+  `myapp`. The SQLite file lives on the server's disk. Run `./deploy-lightsail.sh setup-sqlite` once to copy the old
+  Supabase data into it and install the daily backup job.
+- **Frontend → Firebase Hosting**: `API_URL=https://15-206-160-110.sslip.io ./deploy.sh frontend`.
+
+> The Cloud Run path below is the old setup. Cloud Run's disk is wiped on every restart, so it can't hold a
+> SQLite file. Use Lightsail for the backend.
+
+### Old: Cloud Run
 
 `./deploy.sh` does both parts (or `./deploy.sh backend` / `./deploy.sh frontend` for one):
 
@@ -220,7 +298,7 @@ with the one-time token from that preview (valid 2 minutes, single use).
 `main.py` exits non-zero on failure and saves every run to the database, so it can run from cron:
 
 ```cron
-# 4:15 PM IST, weekdays, after the close — saves to Supabase
+# 4:15 PM IST, weekdays, after the close — saves to the SQLite database
 45 10 * * 1-5  cd /path/to/backend && .venv/bin/python main.py >> cron.log 2>&1
 ```
 

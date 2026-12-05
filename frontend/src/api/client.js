@@ -50,4 +50,32 @@ export const api = {
   upstoxLoginUrl: () => request('/upstox/login-url'),
   me: () => request('/me'),
   quotes: (symbols) => request(`/quotes?symbols=${encodeURIComponent(symbols.join(','))}`),
+  ema: {
+    options: () => request('/ema/options'),
+    signal: (settings) => post('/ema/signal', settings),
+    backtest: (settings) => post('/ema/backtest', settings),
+    latest: () => request('/ema/backtest/latest'),
+    optionPositions: () => request('/ema/options/positions'),
+    optionPreview: (body) => post('/ema/options/preview', body),
+    optionExitPreview: (id) => post(`/ema/options/${id}/exit/preview`, {}),
+    optionPlace: (token) => post('/ema/options/place', { confirm_token: token }),
+  },
+  books: {
+    list: (start, end) => request(`/books?${new URLSearchParams(Object.entries({ start, end }).filter(([, v]) => v))}`),
+    add: (entry) => post('/books', entry),
+    remove: (id) => request(`/books/${id}`, { method: 'DELETE' }),
+  },
+  tracker: () => request('/tracker'),
+  storage: {
+    usage: () => request('/storage/usage'),
+    clear: (what, keepLatest = false) => post('/storage/clear', { what, keep_latest: keepLatest }),
+    deleteRun: (id) => request(`/runs/${id}`, { method: 'DELETE' }),
+  },
+  push: {
+    info: () => request('/push'),
+    subscribe: (subscription) => post('/push/subscribe', subscription),
+    unsubscribe: (endpoint) => post('/push/unsubscribe', { endpoint }),
+    test: () => post('/push/test', {}),
+    remindNow: () => post('/push/remind-now', {}),
+  },
 }

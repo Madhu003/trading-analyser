@@ -1,5 +1,5 @@
 """
-Database tests on a temporary Supabase schema (your real data is untouched).
+Database tests on a throwaway SQLite file (your real data is untouched).
 Run:  .venv/bin/python -m tests.test_db
 """
 from __future__ import annotations

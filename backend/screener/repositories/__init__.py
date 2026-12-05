@@ -7,14 +7,15 @@ Repositories — the only place SQL is written. Everything else asks a repositor
 from __future__ import annotations
 
 from ..db import Database
+from .books import JournalRepository, StorageRepository
 from .market import PriceRepository, UniverseRepository
 from .runs import RunRepository
-from .system import KeyValueRepository, StatsRepository
-from .trading import OrderRepository, ToolPositionRepository
+from .system import KeyValueRepository, PushSubscriptionRepository, StatsRepository
+from .trading import OptionPositionRepository, OrderRepository, ToolPositionRepository
 
 
 class Repositories:
-    """All repositories over one database schema (Supabase Postgres)."""
+    """All repositories over one database (a SQLite file, see screener/db.py)."""
 
     def __init__(self, db: Database):
         self.db = db
@@ -25,6 +26,10 @@ class Repositories:
         self.tool_positions = ToolPositionRepository(db)
         self.kv = KeyValueRepository(db)
         self.stats = StatsRepository(db)
+        self.push = PushSubscriptionRepository(db)
+        self.journal = JournalRepository(db)
+        self.options = OptionPositionRepository(db)
+        self.storage = StorageRepository(db)
 
     @classmethod
     def for_schema(cls, schema: str | None = None) -> "Repositories":
@@ -32,4 +37,5 @@ class Repositories:
 
 
 __all__ = ["Repositories", "RunRepository", "UniverseRepository", "PriceRepository", "OrderRepository",
-           "ToolPositionRepository", "KeyValueRepository", "StatsRepository"]
+           "ToolPositionRepository", "KeyValueRepository", "StatsRepository", "PushSubscriptionRepository",
+           "JournalRepository", "StorageRepository", "OptionPositionRepository"]

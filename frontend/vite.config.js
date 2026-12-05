@@ -9,12 +9,12 @@ import { VitePWA } from 'vite-plugin-pwa'
 const pwa = VitePWA({
   registerType: 'prompt',                 // ask before swapping versions (never reload mid-order)
   injectRegister: false,                  // registered in src/pwa.js
-  includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon-64.png'],
+  includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon-64.png', 'push-sw.js'],
   manifest: {
     id: '/',
-    name: 'NIFTY 100 Breakouts',
-    short_name: 'Breakouts',
-    description: 'Weekly 52-week-high breakout scanner, backtests and Upstox orders.',
+    name: 'Trading desk',
+    short_name: 'Trading',
+    description: 'Trading systems (52-week breakout, 9/21 EMA), order tracking and books, on Upstox.',
     start_url: '/',
     scope: '/',
     display: 'standalone',
@@ -28,12 +28,14 @@ const pwa = VitePWA({
       { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     shortcuts: [
-      { name: 'Buy candidates', url: '/#/scanner', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
-      { name: 'Orders', url: '/#/orders', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
-      { name: 'Holdings', url: '/#/holdings', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: 'Order tracker', url: '/#/orders', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: 'Books', url: '/#/books', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: '52W buy candidates', url: '/#/s/52w/signals', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: 'EMA live signal', url: '/#/s/ema/signal', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
     ],
   },
   workbox: {
+    importScripts: ['push-sw.js'],        // push + notification click handlers (public/push-sw.js)
     globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
     navigateFallback: '/index.html',
     // /api = backend, /__/ = Firebase Hosting's sign-in handler: always go to the network
@@ -56,7 +58,7 @@ export default defineConfig({
         manualChunks: {
           charts: ['lightweight-charts'],
           tanstack: ['@tanstack/react-query', '@tanstack/react-table'],
-          ui: ['radix-ui', 'sonner', 'next-themes', 'react-icons/lu'],
+          ui: ['radix-ui', 'react-toastify', 'next-themes', 'react-icons/lu'],
         },
       },
     },

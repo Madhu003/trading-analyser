@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import {
   LuArrowLeftRight, LuCheck, LuChevronDown, LuCircleHelp, LuCopy, LuExternalLink, LuInfo, LuMinus, LuPlus, LuShieldCheck,
 } from 'react-icons/lu'

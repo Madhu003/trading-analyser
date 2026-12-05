@@ -68,8 +68,10 @@ class Settings:
     max_orders_per_day: int = 10
     price_tolerance_pct: float = 2.0     # live price may differ from the plan by at most this
     duplicate_window_min: int = 10       # block a repeat order for the same stock within N minutes
+    max_option_order_value: float = 15000  # EMA options: hard cap on the premium of one buy (₹)
+    max_option_lots: int = 2             # EMA options: most lots in one order
 
-    # --- storage: Supabase Postgres (DATABASE_URL in .env) ---
+    # --- storage: SQLite file (DB_PATH in .env, default backend/db/app.sqlite3) ---
     db_schema: str = DEFAULT_DB_SCHEMA
     save_runs: bool = True
     keep_runs: int = 30                  # older runs are deleted (0 = keep all)

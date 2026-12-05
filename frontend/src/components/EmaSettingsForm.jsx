@@ -1,0 +1,124 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useEmaOptions } from '../api/queries'
+
+const STORE = 'ema-settings'
+
+/** EMA strategy settings, kept in this browser (localStorage) and shared by the signal and backtest pages. */
+export function useEmaSettings() {
+  const opts = useEmaOptions()
+  const [saved, setSaved] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} }
+  })
+  const settings = useMemo(() => (opts.data ? { ...opts.data.defaults, ...saved } : null), [opts.data, saved])
+  useEffect(() => { localStorage.setItem(STORE, JSON.stringify(saved)) }, [saved])
+  const update = (patch) => setSaved((s) => ({ ...s, ...patch }))
+  const reset = () => setSaved({})
+  return { settings, update, reset, options: opts.data, optionsError: opts.error }
+}
+
+function Field({ label, hint, children }) {
+  return (
+    <div className="grid gap-1.5">
+      <Label className="text-xs text-muted-foreground">{label}</Label>
+      {children}
+      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
+  )
+}
+
+function NumberInput({ value, onChange, step = 1, min }) {
+  return <Input type="number" inputMode="decimal" step={step} min={min} value={value ?? ''}
+    onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))} />
+}
+
+/** Instrument + timeframe pickers (both pages). */
+export function InstrumentPicker({ settings, update, options }) {
+  const all = [...(options?.indices || []), ...(options?.stocks || [])]
+  const pick = (key) => {
+    const found = all.find((x) => x.key === key)
+    update({ instrument_key: key, symbol: found?.symbol || key })
+  }
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Instrument">
+        <Select value={settings.instrument_key} onValueChange={pick}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent className="max-h-80">
+            <SelectGroup>
+              <SelectLabel>Indices</SelectLabel>
+              {options?.indices.map((x) => <SelectItem key={x.key} value={x.key}>{x.symbol}</SelectItem>)}
+            </SelectGroup>
+            {options?.stocks?.length > 0 && <SelectSeparator />}
+            {options?.stocks?.length > 0 && (
+              <SelectGroup>
+                <SelectLabel>NIFTY 100 stocks</SelectLabel>
+                {options.stocks.map((x) => <SelectItem key={x.key} value={x.key}>{x.symbol}</SelectItem>)}
+              </SelectGroup>
+            )}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Candle timeframe">
+        <Select value={settings.timeframe} onValueChange={(v) => update({ timeframe: v })}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {options?.timeframes.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+    </div>
+  )
+}
+
+/** Every backtest knob. */
+export default function EmaSettingsForm({ settings, update, options }) {
+  const intraday = options?.timeframes.find((t) => t.value === settings.timeframe)?.intraday
+  const set = (key) => (v) => update({ [key]: v })
+  return (
+    <div className="space-y-4">
+      <InstrumentPicker settings={settings} update={update} options={options} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Field label="Fast EMA"><NumberInput value={settings.fast} onChange={set('fast')} min={1} /></Field>
+        <Field label="Slow EMA"><NumberInput value={settings.slow} onChange={set('slow')} min={2} /></Field>
+        <Field label="Direction">
+          <Select value={settings.mode} onValueChange={set('mode')}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="long_short">Long + short</SelectItem>
+              <SelectItem value="long_only">Long only</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field label="Quantity (units)" hint="e.g. one NIFTY lot"><NumberInput value={settings.quantity} onChange={set('quantity')} min={1} /></Field>
+        <Field label="Capital (₹)"><NumberInput value={settings.capital} onChange={set('capital')} step={10000} min={1} /></Field>
+        <Field label="Stop-loss % (0 = off)"><NumberInput value={settings.stop_loss_pct} onChange={set('stop_loss_pct')} step={0.1} min={0} /></Field>
+        <Field label="Target % (0 = off)"><NumberInput value={settings.target_pct} onChange={set('target_pct')} step={0.1} min={0} /></Field>
+        <Field label="Costs % per side" hint="brokerage + taxes"><NumberInput value={settings.cost_per_side_pct} onChange={set('cost_per_side_pct')} step={0.005} min={0} /></Field>
+        <Field label="Slippage % per fill"><NumberInput value={settings.slippage_pct} onChange={set('slippage_pct')} step={0.005} min={0} /></Field>
+        <Field label="From" hint="empty = 1 year ago">
+          <Input type="date" value={settings.backtest_start || ''} onChange={(e) => update({ backtest_start: e.target.value })} />
+        </Field>
+        <Field label="To" hint="empty = today">
+          <Input type="date" value={settings.backtest_end || ''} onChange={(e) => update({ backtest_end: e.target.value })} />
+        </Field>
+        {intraday && (
+          <Field label="Square-off time (IST)">
+            <Input type="time" value={settings.squareoff_time} onChange={(e) => update({ squareoff_time: e.target.value })}
+              disabled={!settings.intraday_squareoff} />
+          </Field>
+        )}
+      </div>
+      {intraday && (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={!!settings.intraday_squareoff} onCheckedChange={(v) => update({ intraday_squareoff: !!v })} />
+          Intraday: close every trade by the square-off time (no overnight positions)
+        </label>
+      )}
+      {intraday && <p className="text-xs text-muted-foreground">Upstox keeps minute and hour candles from January 2022 onwards.</p>}
+    </div>
+  )
+}

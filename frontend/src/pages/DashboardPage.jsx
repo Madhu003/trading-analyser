@@ -25,17 +25,17 @@ export default function DashboardPage({ result, onRun, running }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat href="#/scanner" icon={LuRadar} label="New 52-week highs" value={result.signals.length}
+        <Stat href="#/s/52w/signals" icon={LuRadar} label="New 52-week highs" value={result.signals.length}
           note={`on ${result.market_date || '—'} · ${affordable.length} affordable`} />
-        <Stat href="#/portfolio" icon={LuWallet} label="Backtest net P&L" term="net_pnl" value={inr(pf.net_pnl)}
+        <Stat href="#/s/52w/backtest?tab=trades" icon={LuWallet} label="Backtest net P&L" term="net_pnl" value={inr(pf.net_pnl)}
           valueClass={pf.net_pnl >= 0 ? 'text-success' : 'text-destructive'} note={`from ${inr(pf.starting_capital)} · ${pf.total_trades} trades`} />
-        <Stat href="#/report" icon={LuChartLine} label="Annual return" term="cagr" value={pct(m.cagr_pct)}
+        <Stat href="#/s/52w/backtest?tab=report" icon={LuChartLine} label="Annual return" term="cagr" value={pct(m.cagr_pct)}
           valueClass={m.cagr_pct >= m.benchmark_cagr_pct ? 'text-success' : 'text-destructive'}
           note={`buy & hold ${pct(m.benchmark_cagr_pct)} · max DD ${pct(m.max_drawdown_pct)}`} />
-        <Stat href="#/trust" icon={LuShieldCheck} label="Trust score" term="trust_score" value={`${t.score}/100`} note={t.verdict} />
+        <Stat href="#/s/52w/backtest?tab=trust" icon={LuShieldCheck} label="Trust score" term="trust_score" value={`${t.score}/100`} note={t.verdict} />
       </div>
 
-      <Section title="Top buy candidates" actions={<Button variant="outline" size="sm" asChild><a href="#/scanner">Open scanner</a></Button>}>
+      <Section title="Top buy candidates" actions={<Button variant="outline" size="sm" asChild><a href="#/s/52w/signals">Open scanner</a></Button>}>
         {affordable.length ? (
           <Table>
             <TableHeader><TableRow className="hover:bg-transparent">

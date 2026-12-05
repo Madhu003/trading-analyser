@@ -1,5 +1,5 @@
 """
-Upstox login tests — no Upstox calls; a temporary Supabase schema (your real token is untouched).
+Upstox login tests — no Upstox calls; a throwaway SQLite database (your real token is untouched).
 Run:  .venv/bin/python -m tests.test_upstox_login
 """
 from __future__ import annotations
@@ -31,8 +31,12 @@ def check_store(schema: str):
     info = store.info()
     assert info["token"] == "fresh-token" and not info["expired"] and info["expires_at"]
     # an old login (yesterday morning) has expired
+    from sqlalchemy import update
+
+    from screener.db import KeyValue
+
     with kv.db.conn() as c:
-        c.execute("UPDATE kv SET updated_at = %s WHERE key = %s", ("2020-01-01T09:00:00+05:30", TOKEN_KV_KEY))
+        c.execute(update(KeyValue).where(KeyValue.key == TOKEN_KV_KEY).values(updated_at="2020-01-01T09:00:00+05:30"))
     info = store.info()
     assert info["token"] == "" and info["expired"]
     store.clear()

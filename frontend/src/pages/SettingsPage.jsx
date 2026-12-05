@@ -1,48 +1,42 @@
-import { LuCircleCheck, LuDatabase } from 'react-icons/lu'
-import { Button } from '@/components/ui/button'
-import { useRuns, useStorage } from '../api/queries'
-import DataTable from '../components/DataTable'
-import Info from '../components/Info'
+import { LuCircleCheck, LuPlugZap } from 'react-icons/lu'
+import { useUpstoxStatus } from '../api/queries'
+import NotificationsCard from '../components/NotificationsCard'
 import Section from '../components/Section'
-import SettingsPanel from '../components/SettingsPanel'
+import StorageCard from '../components/StorageCard'
 import UpstoxConnect, { ConnectButton, expiresText } from '../components/UpstoxConnect'
-import { ToneBadge } from '../components/badges'
-import { pct } from '../format'
+import { STRATEGIES } from '../strategies'
+import { systemHref } from '../app/nav'
 
-export default function SettingsPage({ settings, setSettings, onRun, running, upstox, currentRunId, onOpenRun }) {
-  const storage = useStorage()
-  const runs = useRuns()
-  const st = storage.data
-
+/** App-wide settings. Each system's own rules live in its menu. */
+export default function SettingsPage() {
+  const upstox = useUpstoxStatus().data
   return (
-    <div className="space-y-4">
-      <SettingsPanel values={settings} onChange={setSettings} onRun={onRun} running={running} />
-
-      <Section title={<span className="flex items-center gap-2"><LuDatabase /> Database</span>} term="database"
-        description={st ? <>Supabase <code>{st.path}</code> · {st.size_mb} MB · {st.runs} runs (keeps the last {st.keep_runs || 'all'}) · {st.orders} orders · {st.price_rows.toLocaleString('en-IN')} price rows · {st.universe} stocks</> : 'Checking…'}>
-        <h3 className="mb-2 text-sm font-medium">Run history</h3>
-        <DataTable rows={runs.data || []} pageSize={10} empty={runs.isLoading ? 'Loading…' : 'No runs saved yet.'}
-          isSelected={(r) => r.run_id === currentRunId} columns={[
-            { key: 'run_id', label: '#' },
-            { key: 'run_at', label: 'Run at', align: 'left', render: (r) => String(r.run_at).replace('T', ' ') },
-            { key: 'data_source', label: 'Data' },
-            { key: 'market_date', label: 'Market date' },
-            { key: 'cagr_pct', label: <span className="inline-flex items-center">CAGR<Info term="cagr" /></span>, render: (r) => pct(r.cagr_pct) },
-            { key: 'benchmark_cagr_pct', label: 'Buy & hold', render: (r) => pct(r.benchmark_cagr_pct) },
-            { key: 'max_drawdown_pct', label: 'Max DD', render: (r) => pct(r.max_drawdown_pct) },
-            { key: 'closed_trades', label: 'Trades' },
-            { key: 'trust_score', label: 'Trust' },
-            { key: 'open', label: '', sortable: false, render: (r) => (r.run_id === currentRunId ? <ToneBadge tone="success">showing</ToneBadge>
-              : <Button size="xs" variant="outline" onClick={() => { onOpenRun(r.run_id); window.location.hash = '#/dashboard' }}>Open</Button>) },
-          ]} />
-      </Section>
-
-      <Section title="Upstox">
+    <div className="mx-auto max-w-3xl space-y-4">
+      <Section title={<span className="flex items-center gap-2"><LuPlugZap /> Upstox</span>}
+        description="The login lasts until 3:30 AM. Connect again each trading morning.">
         {upstox?.connected
           ? <div className="flex flex-wrap items-center gap-3 text-sm"><LuCircleCheck className="text-success" />
-            <span>Logged in as {upstox.user_name} — {expiresText(upstox)}.</span>
+            <span>Logged in as <b>{upstox.user_name}</b> — {expiresText(upstox)}.</span>
             <UpstoxConnect status={upstox} /></div>
-          : <div className="flex flex-wrap items-center gap-2 text-sm">{upstox?.error || 'Not logged in.'} <ConnectButton /></div>}
+          : <div className="flex flex-wrap items-center gap-2 text-sm">{upstox?.error || 'Not connected.'} <ConnectButton /></div>}
+      </Section>
+
+      <NotificationsCard />
+      <StorageCard />
+
+      <Section title="System rules" description="Each system keeps its own settings.">
+        <ul className="divide-y text-sm">
+          {STRATEGIES.map((s) => {
+            const p = s.pages.find((x) => x.id === 'settings') || s.pages.find((x) => x.id === 'backtest')
+            const Icon = s.icon
+            return (
+              <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <span className="flex items-center gap-2"><Icon className="size-4" /> {s.name}</span>
+                <a className="text-primary underline-offset-4 hover:underline" href={systemHref(s.id, p.id)}>{p.label} →</a>
+              </li>
+            )
+          })}
+        </ul>
       </Section>
     </div>
   )

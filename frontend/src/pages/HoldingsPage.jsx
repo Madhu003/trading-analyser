@@ -11,8 +11,9 @@ import Stat from '../components/Stat'
 import Tabs from '../components/Tabs'
 import { ToneBadge } from '../components/badges'
 import { inr, num, pct, tone } from '../format'
+import TallyPage from './TallyPage'
 
-export default function HoldingsPage() {
+function HoldingsView() {
   const qc = useQueryClient()
   const overview = useBrokerOverview()
   const holdings = useBrokerHoldings()
@@ -109,6 +110,17 @@ export default function HoldingsPage() {
         </Section>
       )}
       {order && <OrderDialog order={order} onClose={() => setOrder(null)} />}
+    </div>
+  )
+}
+
+/** Holdings & positions, plus the "does Upstox match the app?" check. */
+export default function HoldingsPage({ params }) {
+  const [view, setView] = useState(params?.tab === 'check' ? 'check' : 'holdings')
+  return (
+    <div className="space-y-4">
+      <Tabs value={view} onChange={setView} items={[{ id: 'holdings', label: 'Holdings & positions' }, { id: 'check', label: 'Upstox check' }]} />
+      {view === 'holdings' ? <HoldingsView /> : <TallyPage />}
     </div>
   )
 }

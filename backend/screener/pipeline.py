@@ -39,7 +39,7 @@ class ScreenerPipeline:
         return cls(Settings.load(overrides))
 
     def run(self, save: bool | None = None, verbose: bool = True) -> dict:
-        """Returns a JSON-able result, saved to the database (Supabase) unless save=False."""
+        """Returns a JSON-able result, saved to the database unless save=False."""
         s = self.s
         if verbose:
             self.console.settings(s)

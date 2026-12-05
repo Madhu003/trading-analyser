@@ -20,6 +20,7 @@ from .dependencies import get_config
 from .errors import AppError
 from .auth import require_user
 from .handlers import PUBLIC_ROUTERS, ROUTERS
+from .services.push import ReminderScheduler
 
 
 def create_app() -> FastAPI:
@@ -43,6 +44,14 @@ def create_app() -> FastAPI:
         app.include_router(router)
     for router in ROUTERS:                 # everything else: signed-in, allowed users only
         app.include_router(router, dependencies=[Depends(require_user)])
+
+    @app.on_event("startup")
+    def start_reminders():                 # PUSH_REMINDERS=on only on the server that should send them
+        if config.push_reminders and config.push_configured:
+            ReminderScheduler.start(config)
+        elif config.push_reminders:
+            logging.getLogger(LOGGER_NAME).warning("PUSH_REMINDERS is on but VAPID keys are missing — run "
+                                                   "`python main.py vapid`")
     return app
 
 

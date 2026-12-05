@@ -9,7 +9,7 @@ NIFTY 100 52-week-high screener + backtester — command line.
   python main.py quote RELIANCE TCS      # live LTP from Upstox
 
 Good for cron / automation: exits non-zero on failure; every run is saved to the database
-(Supabase). The CLI never places orders — those need the confirmation popup in the app.
+(SQLite). The CLI never places orders — those need the confirmation popup in the app.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class CommandLine:
         a = self.parser.parse_args(argv)
         logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
         try:
-            {"login": self.login, "quote": self.quote}.get(a.cmd, self.run)(a)
+            {"login": self.login, "quote": self.quote, "vapid": self.vapid}.get(a.cmd, self.run)(a)
         except Exception as exc:
             logging.error("%s", exc)
             sys.exit(1)
@@ -55,7 +55,7 @@ class CommandLine:
             overrides.update(data_source=DataSource.DUMMY)
         result = ScreenerPipeline.from_overrides(overrides).run(save=False if a.no_save else None)
         if result.get("run_id"):
-            print(f"\n  Saved as run {result['run_id']} in the database (Supabase)")
+            print(f"\n  Saved as run {result['run_id']} in the database (SQLite)")
         elif result.get("storage_error"):
             print(f"\n  Not saved: {result['storage_error']}")
 
@@ -78,6 +78,24 @@ class CommandLine:
         for x in stocks:
             print(f"  {x.symbol:<12} {prices.get(x.upstox_key, 'n/a')}")
 
+    def vapid(self, _a) -> None:
+        """Create web-push keys and write them into backend/.env (the private key is never printed)."""
+        from app.services.push import vapid_keys
+        from screener.settings import BACKEND_DIR
+
+        env = BACKEND_DIR / ".env"
+        text = env.read_text() if env.exists() else ""
+        if "VAPID_PRIVATE_KEY=" in text and any(l.startswith("VAPID_PRIVATE_KEY=") and l.strip() != "VAPID_PRIVATE_KEY="
+                                                 for l in text.splitlines()):
+            print("VAPID keys already in backend/.env — delete both lines first to make new ones "
+                  "(every device would have to switch notifications on again).")
+            return
+        public, private = vapid_keys()
+        lines = [l for l in text.splitlines() if not l.startswith(("VAPID_PUBLIC_KEY=", "VAPID_PRIVATE_KEY="))]
+        lines += ["", "# --- web push (python main.py vapid) ---", f"VAPID_PUBLIC_KEY={public}", f"VAPID_PRIVATE_KEY={private}"]
+        env.write_text("\n".join(lines).lstrip("\n") + "\n")
+        print(f"VAPID keys written to {env}. Public key: {public}\nRestart the API.")
+
     # ------------------------------------------------------------ arguments
     def _build_parser(self) -> argparse.ArgumentParser:
         p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -88,6 +106,7 @@ class CommandLine:
         sub.add_parser("login", help="Upstox login -> save today's access token")
         q = sub.add_parser("quote", help="Upstox LTP for symbols")
         q.add_argument("symbols", nargs="+")
+        sub.add_parser("vapid", help="create web-push (VAPID) keys in backend/.env")
         return p
 
     @staticmethod

@@ -71,13 +71,15 @@ class ConfirmationTokens:
         return token
 
     @classmethod
-    def redeem(cls, token: str) -> dict:
+    def redeem(cls, token: str, kind: str | None = None) -> dict:
         item = cls._store.pop(token, None)
         if not item:
             raise OrderError("Confirmation expired or already used — preview the order again")
         expires, preview = item
         if time.time() > expires:
             raise OrderError("Confirmation expired — preview the order again")
+        if kind is not None and preview.get("kind") != kind:
+            raise OrderError("This confirmation is for a different kind of order — preview it again")
         return preview
 
 
@@ -313,6 +315,8 @@ class OrderService:
     # ------------------------------------------------------------ place
     def place(self, token: str) -> dict:
         pv = ConfirmationTokens.redeem(token)
+        if pv.get("kind"):
+            raise OrderError("This confirmation is for a different kind of order — preview it again")
         action, symbol, plan = pv["action"], pv["symbol"], pv["plan"]
         row = {"action": action, "symbol": symbol, "qty": plan["qty"], "price": plan["price"],
                "stop_loss": plan.get("stop_loss"), "target": plan.get("target"), "value": plan["value"]}

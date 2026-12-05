@@ -4,6 +4,8 @@
 #   ./deploy-lightsail.sh            # pull + install + restart + health check
 #   ./deploy-lightsail.sh logs       # follow the backend logs
 #   ./deploy-lightsail.sh status     # service / nginx / certificate status
+#   ./deploy-lightsail.sh setup-sqlite   # once: copy Supabase into the server's SQLite file, push keys, daily backup
+#   ./deploy-lightsail.sh backup     # download the newest database backup to backend/db/backups/
 #
 # Server layout (set up once, see the deployment guide):
 #   ~/trading-analyser/backend   code + venv/ + .env (secrets live only on the server)
@@ -38,5 +40,30 @@ case "${1:-deploy}" in
     curl -fsS "https://$DOMAIN/api/health" && echo "  ✓ https://$DOMAIN is up" \
       || echo "✗ https://$DOMAIN not reachable from here — is port 443 open in the Lightsail firewall?"
     ;;
-  *) echo "usage: $0 [deploy|logs|status]"; exit 1 ;;
+  setup-sqlite)
+    # stop the API so nothing is written to Supabase between the copy and the switch, then copy + start
+    remote 'set -e
+      cd ~/trading-analyser
+      sudo systemctl stop myapp
+      git pull --ff-only
+      backend/venv/bin/pip install -q -r backend/requirements.txt
+      cd backend
+      venv/bin/python -m scripts.migrate_from_postgres
+      grep -q "^VAPID_PRIVATE_KEY=." .env || venv/bin/python main.py vapid
+      grep -q "^PUSH_REMINDERS=" .env || printf "\nPUSH_REMINDERS=on\nPUSH_REMINDER_TIMES=09:00\n" >> .env
+      venv/bin/python -m scripts.backup_sqlite
+      ( crontab -l 2>/dev/null | grep -v scripts.backup_sqlite
+        echo "30 20 * * * cd $HOME/trading-analyser/backend && venv/bin/python -m scripts.backup_sqlite >> db/backup.log 2>&1" ) | crontab -
+      sudo systemctl start myapp
+      sleep 3
+      systemctl is-active myapp
+      git log --oneline -1'
+    curl -fsS "https://$DOMAIN/api/health" && echo "  ✓ https://$DOMAIN is up on SQLite"
+    ;;
+  backup)
+    mkdir -p "$(dirname "$0")/backend/db/backups"
+    latest="$(remote 'ls -1t ~/trading-analyser/backend/db/backups/*.sqlite3 | head -1')"
+    scp -i "$KEY" "ubuntu@$HOST:$latest" "$(dirname "$0")/backend/db/backups/" && echo "  ✓ downloaded $(basename "$latest")"
+    ;;
+  *) echo "usage: $0 [deploy|logs|status|setup-sqlite|backup]"; exit 1 ;;
 esac

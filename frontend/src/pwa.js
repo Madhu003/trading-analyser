@@ -1,6 +1,6 @@
 /** Service worker registration: offers a reload when a new version of the app is deployed. */
 import { registerSW } from 'virtual:pwa-register'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 
 export function registerPWA() {
   if (!('serviceWorker' in navigator)) return
