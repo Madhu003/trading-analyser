@@ -68,11 +68,30 @@ def main():
     assert free["trades"] == paid["trades"] and free["charges"] == 0 and paid["net_pnl"] < free["net_pnl"]
     print("costs OK")
 
+    # sizing: capital drives the ₹ P&L (capital mode); fixed quantity ignores capital
+    base = {"timeframe": "15m", "backtest_start": "2025-01-01", "cost_per_side_pct": 0, "slippage_pct": 0}
+    small = EmaBacktester(EmaSettings.from_dict({**base, "capital": 200_000})).run(df)
+    big = EmaBacktester(EmaSettings.from_dict({**base, "capital": 400_000})).run(df)
+    assert small["summary"]["trades"] and small["trades"][0]["qty"] * 2 in range(big["trades"][0]["qty"] - 1, big["trades"][0]["qty"] + 2)
+    assert abs(big["summary"]["net_pnl"]) > abs(small["summary"]["net_pnl"]) * 1.5, "doubling capital should ~double ₹ P&L"
+    assert abs(big["summary"]["return_pct"] - small["summary"]["return_pct"]) < 2, "% return about the same"
+    lev = EmaBacktester(EmaSettings.from_dict({**base, "capital": 200_000, "position_pct": 300})).run(df)
+    assert lev["trades"][0]["qty"] >= 3 * small["trades"][0]["qty"] - 1, "300% = 3x leverage"
+    lots = EmaBacktester(EmaSettings.from_dict({**base, "capital": 2_000_000, "lot_size": 75})).run(df)
+    assert all(t["qty"] % 75 == 0 for t in lots["trades"]), "rounded to whole lots"
+    broke = EmaBacktester(EmaSettings.from_dict({**base, "capital": 1000})).run(df)
+    assert broke["summary"]["trades"] == 0 and broke["summary"]["skipped_entries"] > 0, "can't afford one unit"
+    f1 = EmaBacktester(EmaSettings.from_dict({**base, "sizing": "fixed", "quantity": 75, "capital": 200_000})).run(df)["summary"]
+    f2 = EmaBacktester(EmaSettings.from_dict({**base, "sizing": "fixed", "quantity": 75, "capital": 900_000})).run(df)["summary"]
+    assert f1["net_pnl"] == f2["net_pnl"] and f1["return_pct"] != f2["return_pct"], "fixed qty: capital only changes %"
+    print("sizing OK: capital scales P&L, leverage, lots, can't-afford skips, fixed quantity")
+
     sig = EmaSignal(EmaSettings.from_dict({"timeframe": "15m"})).evaluate(df, now=datetime(2025, 6, 17, 15, 5))
     assert sig["trend"] in ("bullish", "bearish") and sig["forming_bar"] and sig["candles"]
     print("signal OK:", sig["trend"], sig["action"])
 
-    for bad in ({"fast": 30, "slow": 21}, {"timeframe": "2m"}, {"mode": "x"}, {"squareoff_time": "25:00"}):
+    for bad in ({"fast": 30, "slow": 21}, {"timeframe": "2m"}, {"mode": "x"}, {"squareoff_time": "25:00"},
+                {"sizing": "x"}, {"position_pct": 0}, {"position_pct": 5000}, {"lot_size": 0}):
         try:
             EmaSettings.from_dict(bad)
         except ValueError:

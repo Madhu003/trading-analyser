@@ -26,7 +26,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .constants import (
-    IST, LOGGER_NAME, NSE_CLOSE, NSE_OPEN, ORDER_MODE_LIVE, GttLeg, Limits, OrderLogStatus, Side, ToolStatus, Upstox,
+    IST, LOGGER_NAME, NSE_CLOSE, NSE_OPEN, ORDER_MODE_LIVE, ORDER_MODE_PAPER, ExitReason, GttLeg, Limits, OrderLogStatus,
+    Side, ToolStatus, Upstox,
 )
 from .repositories import OrderRepository, Repositories
 from .settings import Settings
@@ -86,27 +87,37 @@ class ConfirmationTokens:
 class OrderGuardrails:
     """Server-side checks that run before any order can be confirmed."""
 
-    def __init__(self, settings: Settings, orders: OrderRepository, client: UpstoxClient):
+    def __init__(self, settings: Settings, orders: OrderRepository, client: UpstoxClient, mode: str = ORDER_MODE_LIVE,
+                 paper_cash=None):
         self.s, self.orders, self.client = settings, orders, client
+        self.mode = mode                     # paper: limits count paper orders, funds = virtual cash
+        self.paper_cash = paper_cash         # callable -> virtual cash (paper mode)
+
+    @property
+    def paper(self) -> bool:
+        return self.mode == ORDER_MODE_PAPER
 
     def market_open(self) -> Check:
         try:
             st = self.client.market_status(Upstox.EXCHANGE)
-            return Check("Market open", st == Upstox.MARKET_OPEN_STATUS, True, f"NSE status: {st}")
+            ok, detail = st == Upstox.MARKET_OPEN_STATUS, f"NSE status: {st}"
         except Exception as exc:
             n = now_ist()
-            open_ = n.weekday() < 5 and NSE_OPEN <= (n.hour, n.minute) < NSE_CLOSE
-            return Check("Market open", open_, True,
-                         f"{n:%a %H:%M} IST — NSE hours are Mon–Fri 09:15–15:30 (status call failed: {exc.__class__.__name__})")
+            ok = n.weekday() < 5 and NSE_OPEN <= (n.hour, n.minute) < NSE_CLOSE
+            detail = f"{n:%a %H:%M} IST — NSE hours are Mon–Fri 09:15–15:30 (status call failed: {exc.__class__.__name__})"
+        if self.paper and not ok:           # paper trading may be tried any time (fills at the last price)
+            return Check("Market open", False, False, detail + " — paper order fills at the last traded price")
+        return Check("Market open", ok, True, detail)
 
     def daily_limit(self) -> Check:
         today = now_ist().date().isoformat()
-        n = sum(1 for r in self.orders.all() if str(r.get("time", "")).startswith(today) and r.get("status") != OrderLogStatus.FAILED)
+        n = sum(1 for r in self.orders.all(mode=self.mode) if str(r.get("time", "")).startswith(today)
+                and r.get("status") != OrderLogStatus.FAILED)
         return Check("Orders today", n < self.s.max_orders_per_day, True, f"{n} of {self.s.max_orders_per_day} allowed per day")
 
     def no_duplicate(self, symbol: str) -> Check:
         cutoff = now_ist() - timedelta(minutes=self.s.duplicate_window_min)
-        recent = [r for r in self.orders.all() if r.get("symbol") == symbol and r.get("status") != OrderLogStatus.FAILED
+        recent = [r for r in self.orders.all(mode=self.mode) if r.get("symbol") == symbol and r.get("status") != OrderLogStatus.FAILED
                   and datetime.fromisoformat(str(r["time"])) > cutoff]
         return Check("No duplicate", not recent, True,
                      f"no order for {symbol} in the last {self.s.duplicate_window_min} min" if not recent
@@ -118,6 +129,9 @@ class OrderGuardrails:
                      f"plan ₹{plan_price:,.2f} vs live ₹{ltp:,.2f} ({diff:.1f}% apart, limit {self.s.price_tolerance_pct}%)")
 
     def funds(self, value: float) -> Check:
+        if self.paper:
+            cash = float(self.paper_cash() if self.paper_cash else 0)
+            return Check("Funds available", value <= cash, True, f"order ₹{value:,.2f} vs ₹{cash:,.2f} virtual paper cash")
         try:
             from .broker import Broker
 
@@ -198,22 +212,30 @@ class OrderService:
     """Preview -> confirm -> place, plus the order log and current positions."""
 
     def __init__(self, settings: Settings):
+        from .paper import PaperAccount, PaperExecutor, TradingMode
+
         self.s = settings
         self.repos = Repositories.for_schema(settings.db_schema)
         self.client = UpstoxClient(settings)
         self.universe = Universe(settings, self.repos)
-        self.guardrails = OrderGuardrails(settings, self.repos.orders, self.client)
-        self.executor = UpstoxOrderExecutor(self.client)
-        self.tool = ToolPortfolio.for_repos(self.repos)
+        self.mode = TradingMode.get(self.repos)
+        self.paper = self.mode == ORDER_MODE_PAPER
+        self.guardrails = OrderGuardrails(settings, self.repos.orders, self.client, self.mode,
+                                          paper_cash=PaperAccount(self.repos).cash)
+        # paper mode never gets an Upstox executor: no code path below can send a real order
+        self.executor = PaperExecutor() if self.paper else UpstoxOrderExecutor(self.client)
+        self.tool = ToolPortfolio.for_repos(self.repos, self.mode)
 
     # ------------------------------------------------------------ log & positions
     def orders(self) -> list[dict]:
         return self.repos.orders.all()
 
     def _record(self, row: dict) -> int:
-        return self.repos.orders.add({"time": now_ist().isoformat(timespec="seconds"), "mode": ORDER_MODE_LIVE, **row})
+        return self.repos.orders.add({"time": now_ist().isoformat(timespec="seconds"), "mode": self.mode, **row})
 
     def held_qty(self) -> dict[str, int]:
+        if self.paper:   # paper positions hold virtual shares only
+            return self.tool.owned_qty()
         from .broker import Broker
 
         return Broker(self.s).held_qty()
@@ -228,11 +250,13 @@ class OrderService:
         checks = [Check("NIFTY 100 stock", stock is not None, True, f"{symbol} is{'' if stock else ' not'} in NIFTY 100")]
         if not stock:
             return self._finish(action, symbol, {}, checks)
-        checks.append(Check("Upstox connected", self.s.has_upstox_token, True,
-                            "logged in" if self.s.has_upstox_token else "log in to Upstox first"))
+        checks.append(Check("Upstox connected", self.s.has_upstox_token, not self.paper,
+                            "logged in" if self.s.has_upstox_token else
+                            ("not connected — the paper fill uses the planned price" if self.paper else "log in to Upstox first")))
         ltp = self._ltp(stock)
         if ltp is None:
-            checks.append(Check("Live price", False, True, "couldn't fetch the live price from Upstox"))
+            checks.append(Check("Live price", False, not self.paper, "couldn't fetch the live price from Upstox"
+                                + (" — using the planned price" if self.paper else "")))
         elif price:
             checks.append(self.guardrails.price_unchanged(price, ltp))
         live_price = ltp or price
@@ -294,8 +318,13 @@ class OrderService:
     def _finish(self, action: str, symbol: str, plan: dict, checks: list[Check]) -> dict:
         out = [c.to_dict() for c in checks]
         blocked = [c["check"] for c in out if c["blocking"] and not c["ok"]]
-        preview = {"mode": ORDER_MODE_LIVE, "action": action, "symbol": symbol, "plan": plan, "checks": out,
-                   "blocked_by": blocked, "steps": self._steps(action, plan)}
+        steps = self._steps(action, plan)
+        if self.paper and plan:
+            steps = [f"PAPER order — filled at once at ~₹{plan['price']:,.2f} with virtual money; nothing is sent to Upstox",
+                     *([f"Stop-loss ₹{plan['stop_loss']:,.2f} and target ₹{plan['target']:,.2f} are watched against the live price"]
+                       if action == Side.BUY else [])]
+        preview = {"mode": self.mode, "action": action, "symbol": symbol, "plan": plan, "checks": out,
+                   "blocked_by": blocked, "steps": steps}
         if not blocked:
             preview.update(confirm_token=ConfirmationTokens.issue(preview), expires_in=ConfirmationTokens.TTL)
         return preview
@@ -313,11 +342,37 @@ class OrderService:
                 f"Market SELL {plan['qty']} (delivery) at ~₹{plan['price']:,.2f} — only the tool's shares"]
 
     # ------------------------------------------------------------ place
+    def _place_paper(self, action: str, symbol: str, plan: dict) -> dict:
+        """Paper order: filled at once at the planned (live) price — never touches Upstox."""
+        fill = self.executor.fill(action, plan["qty"], plan["price"])
+        row = {"action": action, "symbol": symbol, "qty": plan["qty"], "price": plan["price"], "stop_loss": plan.get("stop_loss"),
+               "target": plan.get("target"), "value": plan["value"], "status": OrderLogStatus.PAPER_FILLED,
+               "order_id": fill["order_id"], "message": fill["message"], "broker_status": "paper: filled"}
+        order_row = self._record(row)
+        now = now_ist().isoformat(timespec="seconds")
+        if action == Side.BUY:
+            pid = self.tool.opened(symbol=symbol, qty=plan["qty"], price=plan["price"], stop_loss=plan["stop_loss"],
+                                   target=plan["target"], gtt_id=None, buy_order_row=order_row)
+            self.repos.tool_positions.update(pid, status=ToolStatus.OPEN, fill_price=fill["avg_price"], entry_order_id=fill["order_id"],
+                                             opened_at=now, updated_at=now, note="paper: bought — stop-loss and target watched")
+            row["tool_position_id"] = pid
+        elif plan.get("position_id"):
+            entry = float(plan.get("avg_price") or plan["price"])
+            self.repos.tool_positions.update(plan["position_id"], status=ToolStatus.CLOSED, exit_price=fill["avg_price"],
+                                             exit_reason=ExitReason.SOLD_FROM_TOOL, exit_order_id=fill["order_id"],
+                                             sell_order_row=order_row, closed_at=now, updated_at=now, note="paper: sold",
+                                             pnl=round((fill["avg_price"] - entry) * plan["qty"], 2))
+        return {**row, "mode": self.mode}
+
     def place(self, token: str) -> dict:
         pv = ConfirmationTokens.redeem(token)
         if pv.get("kind"):
             raise OrderError("This confirmation is for a different kind of order — preview it again")
+        if pv.get("mode", ORDER_MODE_LIVE) != self.mode:
+            raise OrderError(f"The app switched to {self.mode} trading after this preview — preview the order again")
         action, symbol, plan = pv["action"], pv["symbol"], pv["plan"]
+        if self.paper:
+            return self._place_paper(action, symbol, plan)
         row = {"action": action, "symbol": symbol, "qty": plan["qty"], "price": plan["price"],
                "stop_loss": plan.get("stop_loss"), "target": plan.get("target"), "value": plan["value"]}
         try:
@@ -334,4 +389,4 @@ class OrderService:
                 gtt_id=row.get("gtt_id"), buy_order_row=order_row)
         elif plan.get("position_id"):
             self.tool.selling(plan["position_id"], order_id=row.get("order_id"), sell_order_row=order_row)
-        return {**row, "mode": ORDER_MODE_LIVE}
+        return {**row, "mode": self.mode}

@@ -4,7 +4,12 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from screener.broker import Broker, Reconciler
+from screener.constants import ORDER_MODE_PAPER, ToolStatus
+from screener.paper import PaperBook, TradingMode
+from screener.repositories import Repositories
 from screener.settings import Settings
+from screener.universe import Universe
+from screener.upstox import UpstoxClient
 
 from ..errors import AppError, Unauthorized, UpstreamError
 
@@ -56,4 +61,29 @@ class BrokerService:
         return self._call(lambda: Reconciler(self._broker()).tally())
 
     def tool_positions(self) -> dict:
-        return self._call(lambda: self._broker().tool_positions())
+        repos = Repositories.for_schema(self.s.db_schema)
+        if TradingMode.is_paper(repos):
+            return self._paper_positions(repos)
+        return {**self._call(lambda: self._broker().tool_positions()), "mode": "live"}
+
+    def _paper_positions(self, repos: Repositories) -> dict:
+        """Paper 52-week positions: live prices from Upstox when connected, stop / target checked against them."""
+        uni = {x.symbol: x for x in Universe(self.s, repos).stocks()}
+        open_syms = {p["symbol"] for p in repos.tool_positions.all(ORDER_MODE_PAPER) if p["status"] == ToolStatus.OPEN}
+        last: dict[str, float] = {}
+        if open_syms and self.s.has_upstox_token:
+            try:
+                keys = {uni[sym].upstox_key: sym for sym in open_syms if sym in uni}
+                last = {keys[k]: v for k, v in UpstoxClient(self.s).ltp(list(keys)).items() if k in keys}
+            except Exception:
+                last = {}
+        changes = PaperBook(repos).check_exits(last)
+        rows = repos.tool_positions.all(ORDER_MODE_PAPER)
+        for p in rows:
+            p["name"] = uni[p["symbol"]].name if p["symbol"] in uni else ""
+            entry = p.get("fill_price") or p.get("plan_price")
+            p["invested"] = round(entry * p["qty"], 2) if entry else None
+            if p["status"] == ToolStatus.OPEN:
+                p["ltp"] = last.get(p["symbol"])
+                p["unrealized_pnl"] = round((p["ltp"] - entry) * p["qty"], 2) if p["ltp"] and entry else None
+        return {"positions": rows, "changes": changes, "mode": ORDER_MODE_PAPER}

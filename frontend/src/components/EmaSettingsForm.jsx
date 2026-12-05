@@ -93,8 +93,26 @@ export default function EmaSettingsForm({ settings, update, options }) {
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Quantity (units)" hint="drives the ₹ P&L (e.g. one lot)"><NumberInput value={settings.quantity} onChange={set('quantity')} min={1} /></Field>
-        <Field label="Capital (₹)" hint="only changes % return & drawdown"><NumberInput value={settings.capital} onChange={set('capital')} step={10000} min={1} /></Field>
+        <Field label="Capital (₹)" hint={settings.sizing === 'fixed' ? 'fixed quantity: only changes % return' : 'trade size comes from this'}>
+          <NumberInput value={settings.capital} onChange={set('capital')} step={10000} min={1} />
+        </Field>
+        <Field label="Position size">
+          <Select value={settings.sizing || 'capital'} onValueChange={set('sizing')}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="capital">From capital (%)</SelectItem>
+              <SelectItem value="fixed">Fixed quantity</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        {settings.sizing === 'fixed' ? (
+          <Field label="Quantity (units)" hint="same every trade (e.g. one lot)"><NumberInput value={settings.quantity} onChange={set('quantity')} min={1} /></Field>
+        ) : (
+          <>
+            <Field label="% of capital per trade" hint="100 = no leverage · 500 = 5×"><NumberInput value={settings.position_pct} onChange={set('position_pct')} step={10} min={1} /></Field>
+            <Field label="Lot size" hint="1 = any units · 75 = whole NIFTY lots"><NumberInput value={settings.lot_size} onChange={set('lot_size')} min={1} /></Field>
+          </>
+        )}
         <Field label="Stop-loss % (0 = off)"><NumberInput value={settings.stop_loss_pct} onChange={set('stop_loss_pct')} step={0.1} min={0} /></Field>
         <Field label="Target % (0 = off)"><NumberInput value={settings.target_pct} onChange={set('target_pct')} step={0.1} min={0} /></Field>
         <Field label="Costs % per side" hint="brokerage + taxes"><NumberInput value={settings.cost_per_side_pct} onChange={set('cost_per_side_pct')} step={0.005} min={0} /></Field>

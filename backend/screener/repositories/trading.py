@@ -1,7 +1,7 @@
 """Trading tables: the order log, the 52-week tool positions and the EMA option positions."""
 from __future__ import annotations
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 
 from ..db import OptionPosition, Order, ToolPosition, clean_value
 from .base import Repository
@@ -37,22 +37,44 @@ class OrderRepository(_Table):
         """Returns the new order row id."""
         return super().add({**row, "strategy": row.get("strategy") or "52w"})
 
-    def all(self, limit: int = 1000) -> list[dict]:
-        """Newest first."""
+    def all(self, limit: int = 1000, mode: str | None = None) -> list[dict]:
+        """Newest first. mode = live | paper filters (None = every order)."""
+        stmt = select(Order).order_by(Order.time.desc(), Order.id.desc()).limit(limit)
+        if mode:
+            stmt = stmt.where(Order.mode == mode)
         with self.db.conn() as c:
-            return self.db.records(c, select(Order).order_by(Order.time.desc(), Order.id.desc()).limit(limit))
+            return self.db.records(c, stmt)
+
+    def delete_mode(self, mode: str) -> int:
+        from sqlalchemy import delete
+
+        with self.db.conn() as c:
+            return c.execute(delete(Order).where(Order.mode == mode)).rowcount
 
 
 class ToolPositionRepository(_Table):
     MODEL = ToolPosition
     COLUMNS = ["symbol", "qty", "plan_price", "fill_price", "stop_loss", "target", "gtt_id", "entry_order_id",
                "exit_order_id", "buy_order_row", "sell_order_row", "status", "exit_price", "exit_reason", "pnl",
-               "note", "outside_qty", "created_at", "opened_at", "closed_at", "updated_at", "strategy"]
+               "note", "outside_qty", "created_at", "opened_at", "closed_at", "updated_at", "strategy", "mode"]
 
-    def all(self) -> list[dict]:
-        """Newest first."""
+    def all(self, mode: str | None = None) -> list[dict]:
+        """Newest first. mode = live | paper (None = both; rows from before paper trading count as live)."""
+        stmt = select(ToolPosition).order_by(ToolPosition.id.desc())
+        if mode:
+            stmt = stmt.where(func.coalesce(ToolPosition.mode, "live") == mode)
         with self.db.conn() as c:
-            return self.db.records(c, select(ToolPosition).order_by(ToolPosition.id.desc()))
+            return self.db.records(c, stmt)
+
+
+def _delete_tool_mode(self, mode: str) -> int:
+    from sqlalchemy import delete
+
+    with self.db.conn() as c:
+        return c.execute(delete(ToolPosition).where(ToolPosition.mode == mode)).rowcount
+
+
+ToolPositionRepository.delete_mode = _delete_tool_mode
 
 
 class OptionPositionRepository(_Table):
@@ -62,13 +84,22 @@ class OptionPositionRepository(_Table):
     COLUMNS = ["strategy", "underlying", "instrument_key", "trading_symbol", "option_type", "strike", "expiry", "lot_size",
                "lots", "qty", "product", "signal", "signal_time", "limit_price", "entry_price", "exit_price",
                "entry_order_id", "exit_order_id", "entry_order_row", "exit_order_row", "status", "pnl", "charges", "note",
-               "created_at", "opened_at", "closed_at", "updated_at"]
+               "created_at", "opened_at", "closed_at", "updated_at", "mode"]
 
     def get(self, position_id: int) -> dict | None:
         with self.db.conn() as c:
             rows = self.db.records(c, select(OptionPosition).where(OptionPosition.id == position_id))
         return rows[0] if rows else None
 
-    def all(self) -> list[dict]:
+    def all(self, mode: str | None = None) -> list[dict]:
+        stmt = select(OptionPosition).order_by(OptionPosition.id.desc())
+        if mode:
+            stmt = stmt.where(func.coalesce(OptionPosition.mode, "live") == mode)
         with self.db.conn() as c:
-            return self.db.records(c, select(OptionPosition).order_by(OptionPosition.id.desc()))
+            return self.db.records(c, stmt)
+
+    def delete_mode(self, mode: str) -> int:
+        from sqlalchemy import delete
+
+        with self.db.conn() as c:
+            return c.execute(delete(OptionPosition).where(OptionPosition.mode == mode)).rowcount

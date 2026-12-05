@@ -20,7 +20,7 @@ import time
 from datetime import date, datetime
 from threading import Lock
 
-from .constants import IST, LOGGER_NAME, ORDER_MODE_LIVE, Limits, OrderLogStatus, Side, Upstox
+from .constants import IST, LOGGER_NAME, ORDER_MODE_LIVE, ORDER_MODE_PAPER, Limits, OrderLogStatus, Side, Upstox
 from .orders import Check, ConfirmationTokens, OrderError, OrderGuardrails, now_ist
 from .repositories import Repositories
 from .settings import Settings
@@ -115,7 +115,13 @@ class OptionOrderService:
         self.repos = Repositories.for_schema(settings.db_schema)
         self.client = UpstoxClient(settings)
         self.chain = OptionChain(self.client)
-        self.guard = OrderGuardrails(settings, self.repos.orders, self.client)
+        from .paper import PaperAccount, PaperExecutor, TradingMode
+
+        self.mode = TradingMode.get(self.repos)
+        self.paper = self.mode == ORDER_MODE_PAPER
+        self.paper_executor = PaperExecutor() if self.paper else None
+        self.guard = OrderGuardrails(settings, self.repos.orders, self.client, self.mode,
+                                     paper_cash=PaperAccount(self.repos).cash)
 
     # ---------------------------------------------------------------- positions
     def positions(self, sync: bool = True) -> list[dict]:
@@ -124,7 +130,7 @@ class OptionOrderService:
                 self.sync()
             except Exception as exc:   # not connected: show what we know
                 log.info("[OPTIONS] sync skipped: %s", exc)
-        rows = self.repos.options.all()
+        rows = self.repos.options.all(self.mode)
         live = [p for p in rows if p["status"] in (OptStatus.OPEN, OptStatus.EXITING)]
         ltp = {}
         if live and self.s.has_upstox_token:
@@ -140,10 +146,12 @@ class OptionOrderService:
         return rows
 
     def active(self) -> list[dict]:
-        return [p for p in self.repos.options.all() if p["status"] in ACTIVE]
+        return [p for p in self.repos.options.all(self.mode) if p["status"] in ACTIVE]
 
     def sync(self) -> int:
         """Read fills from Upstox: pending buys -> open / failed, exits -> closed, square-offs done outside the app."""
+        if self.paper:          # paper positions fill at once; there is nothing at Upstox to sync
+            return 0
         from .broker import Broker
 
         todo = self.active()
@@ -266,11 +274,13 @@ class OptionOrderService:
                  f"Bought at ₹{entry:,.2f} → about ₹{pnl:,.2f} before charges" if pnl is not None else ""]
         return self._finish(KIND_EXIT, Side.SELL, p["trading_symbol"], plan, checks, [x for x in steps if x])
 
-    @staticmethod
-    def _finish(kind, action, symbol, plan, checks, steps) -> dict:
+    def _finish(self, kind, action, symbol, plan, checks, steps) -> dict:
         out = [c.to_dict() for c in checks]
         blocked = [c["check"] for c in out if c["blocking"] and not c["ok"]]
-        preview = {"mode": ORDER_MODE_LIVE, "kind": kind, "action": action, "symbol": symbol, "plan": plan, "checks": out,
+        if self.paper and plan.get("price"):
+            steps = [f"PAPER order — filled at once at the live price ₹{plan.get('ltp') or plan['price']:,.2f} with virtual money; "
+                     "nothing is sent to Upstox", *steps[1:]]
+        preview = {"mode": self.mode, "kind": kind, "action": action, "symbol": symbol, "plan": plan, "checks": out,
                    "blocked_by": blocked, "steps": steps}
         if not blocked:
             preview.update(confirm_token=ConfirmationTokens.issue(preview), expires_in=ConfirmationTokens.TTL)
@@ -286,14 +296,40 @@ class OptionOrderService:
         resp = sdk.OrderApiV3(api).place_order(body)
         return ",".join((resp.data.order_ids if resp and resp.data else None) or [])
 
+    def _place_paper(self, kind: str, plan: dict, side: str, row: dict, now: str) -> dict:
+        """Paper option order: filled at once at the live price — never touches Upstox."""
+        price = float(plan.get("ltp") or plan["price"])
+        fill = self.paper_executor.fill(side, plan["qty"], price)
+        row.update(status=OrderLogStatus.PAPER_FILLED, order_id=fill["order_id"], message=fill["message"],
+                   broker_status="paper: filled", price=price, value=round(price * plan["qty"], 2))
+        order_row = self.repos.orders.add(row)
+        if kind == KIND_BUY:
+            row["position_id"] = self.repos.options.add({
+                "strategy": "ema", "mode": ORDER_MODE_PAPER, "underlying": plan["underlying"], "instrument_key": plan["instrument_key"],
+                "trading_symbol": plan["trading_symbol"], "option_type": plan["option_type"], "strike": plan["strike"],
+                "expiry": plan["expiry"], "lot_size": plan["lot_size"], "lots": plan["lots"], "qty": plan["qty"],
+                "product": plan["product"], "signal": plan["signal"], "signal_time": plan["signal_time"],
+                "limit_price": plan["price"], "entry_price": price, "entry_order_id": fill["order_id"], "entry_order_row": order_row,
+                "status": OptStatus.OPEN, "created_at": now, "opened_at": now, "updated_at": now, "note": "paper: bought"})
+        else:
+            p = self.repos.options.get(plan["position_id"])
+            self.repos.options.update(plan["position_id"], exit_order_id=fill["order_id"], exit_order_row=order_row)
+            self._close({**p, "exit_order_row": order_row}, price, "paper: sold", now)
+            row["position_id"] = plan["position_id"]
+        return row
+
     def place(self, token: str) -> dict:
         pv = ConfirmationTokens.redeem(token)
         if pv.get("kind") not in (KIND_BUY, KIND_EXIT):
             raise OrderError("This confirmation isn't for an EMA option order — preview it again")
+        if pv.get("mode", ORDER_MODE_LIVE) != self.mode:
+            raise OrderError(f"The app switched to {self.mode} trading after this preview — preview the order again")
         plan, side = pv["plan"], pv["action"]
         now = now_ist().isoformat(timespec="seconds")
-        row = {"time": now, "mode": ORDER_MODE_LIVE, "strategy": "ema", "action": side, "symbol": pv["symbol"],
+        row = {"time": now, "mode": self.mode, "strategy": "ema", "action": side, "symbol": pv["symbol"],
                "qty": plan["qty"], "price": plan["price"], "value": plan["value"]}
+        if self.paper:
+            return self._place_paper(pv["kind"], plan, side, row, now)
         try:
             order_id = self._send(plan, side)
         except Exception as exc:

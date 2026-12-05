@@ -39,16 +39,19 @@ def _up(v) -> str:
 
 
 class ToolPortfolio:
-    def __init__(self, repo: ToolPositionRepository):
+    """Positions of one mode: "live" (real, reconciled with Upstox) or "paper" (virtual money)."""
+
+    def __init__(self, repo: ToolPositionRepository, mode: str = "live"):
         self.repo = repo
+        self.mode = mode
 
     @classmethod
-    def for_repos(cls, repos: Repositories) -> "ToolPortfolio":
-        return cls(repos.tool_positions)
+    def for_repos(cls, repos: Repositories, mode: str = "live") -> "ToolPortfolio":
+        return cls(repos.tool_positions, mode)
 
     # ------------------------------------------------------------ queries
     def all(self) -> list[dict]:
-        return self.repo.all()
+        return self.repo.all(self.mode)
 
     def active(self) -> list[dict]:
         return [p for p in self.all() if p["status"] in ACTIVE]
@@ -70,7 +73,7 @@ class ToolPortfolio:
         return self.repo.add({
             "symbol": symbol, "qty": qty, "plan_price": price, "stop_loss": stop_loss, "target": target,
             "gtt_id": gtt_id, "buy_order_row": buy_order_row, "status": ToolStatus.PENDING, "created_at": _now(),
-            "updated_at": _now(), "note": "GTT placed — waiting for the buy to fill",
+            "updated_at": _now(), "note": "GTT placed — waiting for the buy to fill", "mode": self.mode,
         })
 
     def selling(self, position_id: int, *, order_id: str, sell_order_row: int | None = None) -> None:

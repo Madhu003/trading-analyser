@@ -9,8 +9,9 @@ Rules
   • Intraday timeframes can square off at a fixed time (default 15:15 IST) and never hold overnight
   • Costs: brokerage + taxes (% per side) and slippage (% per side) are taken from every fill
 
-The engine runs on the underlying (NIFTY 50 by default), so P&L is index points x quantity — the same
-as one futures position. It's a proxy for the video's ATM option buying: an option moves less than the
+The engine runs on the underlying (NIFTY 50 by default), so P&L is points moved x quantity. Quantity comes
+from capital by default (sizing="capital": position_pct % of the current equity, so gains and losses
+compound) or is fixed (sizing="fixed": `quantity` units every trade, like one futures lot). It's a proxy for the video's ATM option buying: an option moves less than the
 index (delta ~0.5) and loses time value, so treat these numbers as an upper bound for option buyers.
 """
 from __future__ import annotations
@@ -67,8 +68,11 @@ class EmaSettings:
     fast: int = 9
     slow: int = 21
     mode: str = Mode.LONG_SHORT
-    quantity: int = 75                  # units per trade (e.g. one NIFTY lot)
-    capital: float = 200_000            # starting equity, for % returns and drawdown
+    capital: float = 200_000            # starting equity
+    sizing: str = "capital"             # capital: size each trade from equity | fixed: `quantity` units every trade
+    position_pct: float = 100.0         # sizing=capital: % of current equity per trade (100 = no leverage, 500 = 5x)
+    lot_size: int = 1                   # sizing=capital: round the quantity down to whole lots (1 = any number of units)
+    quantity: int = 75                  # sizing=fixed: units per trade (e.g. one NIFTY lot)
     stop_loss_pct: float = 0.0          # 0 = off
     target_pct: float = 0.0             # 0 = off
     intraday_squareoff: bool = True     # intraday timeframes: close everything at squareoff_time
@@ -99,6 +103,12 @@ class EmaSettings:
             errs.append("mode must be long_short or long_only")
         if int(self.quantity) <= 0 or float(self.capital) <= 0:
             errs.append("quantity and capital must be positive")
+        if self.sizing not in ("capital", "fixed"):
+            errs.append("sizing must be capital or fixed")
+        if not (1 <= float(self.position_pct) <= 1000):
+            errs.append("position % must be between 1 and 1000")
+        if int(self.lot_size) < 1:
+            errs.append("lot size must be at least 1")
         for name in ("stop_loss_pct", "target_pct", "cost_per_side_pct", "slippage_pct"):
             if float(getattr(self, name)) < 0:
                 errs.append(f"{name} can't be negative")
@@ -116,8 +126,8 @@ class EmaSettings:
                     errs.append(f"{name} must be a date like 2024-01-01")
         if errs:
             raise ValueError("; ".join(errs))
-        self.fast, self.slow, self.quantity = int(self.fast), int(self.slow), int(self.quantity)
-        for name in ("capital", "stop_loss_pct", "target_pct", "cost_per_side_pct", "slippage_pct"):
+        self.fast, self.slow, self.quantity, self.lot_size = int(self.fast), int(self.slow), int(self.quantity), int(self.lot_size)
+        for name in ("capital", "position_pct", "stop_loss_pct", "target_pct", "cost_per_side_pct", "slippage_pct"):
             setattr(self, name, float(getattr(self, name)))
         self.intraday_squareoff = bool(self.intraday_squareoff)
 
@@ -305,6 +315,7 @@ class _Trade:
     entry_i: int         # bar index of the fill
     entry_price: float   # after slippage
     signal_i: int        # bar index of the crossover
+    qty: int             # units bought / sold short
 
 
 class EmaBacktester:
@@ -326,7 +337,15 @@ class EmaBacktester:
             raise ValueError("No candles inside the backtest window")
         sq_h, sq_m = (int(x) for x in s.squareoff_time.split(":"))
         eod = tf["intraday"] and s.intraday_squareoff
-        qty, cost = s.quantity, s.cost_per_side_pct / 100
+        cost = s.cost_per_side_pct / 100
+        skipped = 0                            # entries skipped: equity too small for one unit / lot
+
+        def size(price: float) -> int:
+            if s.sizing == "fixed":
+                return s.quantity
+            equity = s.capital + realised
+            units = int(equity * s.position_pct / 100 // price)
+            return (units // s.lot_size) * s.lot_size
 
         trades: list[dict] = []
         pos: _Trade | None = None
@@ -339,6 +358,7 @@ class EmaBacktester:
         def close(i, price_raw, reason):
             nonlocal pos, realised
             exit_px = self._fill(price_raw, pos.side, opening=False)
+            qty = pos.qty
             gross = (exit_px - pos.entry_price) * pos.side * qty
             charges = (pos.entry_price + exit_px) * qty * cost
             net = gross - charges
@@ -370,7 +390,12 @@ class EmaBacktester:
                 if pos and pos.side != pending:
                     close(i, o, ExitReason.CROSS)
                 if not pos and not late and (pending > 0 or s.mode == Mode.LONG_SHORT):
-                    pos = _Trade(pending, i, self._fill(o, pending, opening=True), pending_i)
+                    fill = self._fill(o, pending, opening=True)
+                    q = size(fill)
+                    if q >= 1:
+                        pos = _Trade(pending, i, fill, pending_i, q)
+                    else:
+                        skipped += 1
                 pending = 0
 
             # 3. stop-loss / target inside this bar (stop first when both are touched)
@@ -390,29 +415,33 @@ class EmaBacktester:
             if crosses[i] != 0 and not late:
                 pending, pending_i = int(np.sign(crosses[i])), i
 
-            unreal = ((c - pos.entry_price) * pos.side * qty) if pos else 0.0
-            equity_rows.append((t, s.capital + realised + unreal, 1 if pos else 0, (pos.entry_price * qty) if pos else 0.0))
+            unreal = ((c - pos.entry_price) * pos.side * pos.qty) if pos else 0.0
+            equity_rows.append((t, s.capital + realised + unreal, 1 if pos else 0, (pos.entry_price * pos.qty) if pos else 0.0))
 
         open_trade = None
         if pos:
             last_c = float(closes[-1])
             open_trade = {"side": "LONG" if pos.side > 0 else "SHORT", "entry_time": _ts(times[pos.entry_i]),
                           "entry_price": round(pos.entry_price, 2), "last_price": last_c,
-                          "unrealised_pnl": round((last_c - pos.entry_price) * pos.side * qty, 2)}
-        return self._results(df, trades, open_trade, equity_rows)
+                          "qty": pos.qty, "unrealised_pnl": round((last_c - pos.entry_price) * pos.side * pos.qty, 2)}
+        return self._results(df, trades, open_trade, equity_rows, skipped)
 
     @staticmethod
     def _past(t: pd.Timestamp, h: int, m: int) -> bool:
         return (t.hour, t.minute) >= (h, m)
 
-    def _results(self, df, trades, open_trade, equity_rows) -> dict:
+    def _results(self, df, trades, open_trade, equity_rows, skipped: int = 0) -> dict:
         s = self.s
         eq = pd.DataFrame(equity_rows, columns=["Time", "Equity", "Open", "Exposure"])
         daily = eq.groupby(eq["Time"].dt.date).agg(Equity=("Equity", "last"), Open=("Open", "max"),
                                                     Exposure=("Exposure", "max"))
         bench_close = df.groupby(df["Time"].dt.date)["Close"].last()
         first_close = float(df["Close"].iloc[0])
-        bench = s.capital + (bench_close - first_close) * s.quantity          # buy & hold the same quantity
+        if s.sizing == "fixed":
+            bench = s.capital + (bench_close - first_close) * s.quantity          # buy & hold the same quantity
+        else:
+            bench = s.capital * bench_close / first_close * min(1.0, s.position_pct / 100) \
+                + s.capital * max(0.0, 1 - s.position_pct / 100)               # buy & hold the same % of capital
         peak = daily["Equity"].cummax()
         dd = (daily["Equity"] / peak - 1) * 100
         bpeak = bench.cummax()
@@ -467,6 +496,7 @@ class EmaBacktester:
             "exit_reasons": t["exit_reason"].value_counts().to_dict() if n else {},
             "first_bar": _ts(df["Time"].iloc[0]), "last_bar": _ts(df["Time"].iloc[-1]), "bars": int(len(df)),
             "final_equity": round(final, 2),
+            "skipped_entries": skipped, "avg_qty": round(float(t["qty"].mean()), 1) if n else None,
         }
         return {"settings": s.to_dict(), "summary": summary, "trades": trades, "open_trade": open_trade,
                 "equity_curve": curve, "candles": chart_rows(df, s.tf["intraday"], last=600),

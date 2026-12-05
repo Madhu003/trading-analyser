@@ -43,7 +43,7 @@ export default function EmaBacktestPage() {
   return (
     <div className="space-y-4">
       <Section title="Backtest settings"
-        description={`${settings.symbol} · ${settings.fast}/${settings.slow} EMA · ${settings.timeframe} · ${settings.mode === 'long_only' ? 'long only' : 'long + short'} · qty ${settings.quantity}`}
+        description={`${settings.symbol} · ${settings.fast}/${settings.slow} EMA · ${settings.timeframe} · ${settings.mode === 'long_only' ? 'long only' : 'long + short'} · ${settings.sizing === 'fixed' ? `qty ${settings.quantity}` : `${settings.position_pct}% of ₹${Number(settings.capital).toLocaleString('en-IN')}`}`}
         actions={<>
           <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>{open ? <LuChevronUp /> : <LuChevronDown />}<span className="hidden sm:inline">{open ? 'Hide' : 'Edit'}</span></Button>
           <Button size="sm" onClick={run} disabled={bt.isPending}>{bt.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} Run</Button>
@@ -69,7 +69,8 @@ export default function EmaBacktestPage() {
         <StaleNotice changed={changed} onRun={run} running={bt.isPending}
           labels={{ instrument_key: 'instrument', symbol: 'instrument', fast: 'fast EMA', slow: 'slow EMA', mode: 'direction',
             stop_loss_pct: 'stop-loss', target_pct: 'target', cost_per_side_pct: 'costs', slippage_pct: 'slippage',
-            backtest_start: 'from date', backtest_end: 'to date', intraday_squareoff: 'square-off', squareoff_time: 'square-off time' }} />
+            backtest_start: 'from date', backtest_end: 'to date', intraday_squareoff: 'square-off', squareoff_time: 'square-off time',
+            position_pct: '% of capital', lot_size: 'lot size', sizing: 'position size' }} />
       )}
 
       {r && (
@@ -98,6 +99,7 @@ export default function EmaBacktestPage() {
                 <dt className="text-muted-foreground">Largest win</dt><dd className="text-right tabular-nums">{inr(m.largest_win)}</dd>
                 <dt className="text-muted-foreground">Largest loss</dt><dd className="text-right tabular-nums">{inr(m.largest_loss)}</dd>
                 <dt className="text-muted-foreground">Avg points / trade</dt><dd className="text-right tabular-nums">{num(m.avg_points)}</dd>
+                <dt className="text-muted-foreground">Avg quantity</dt><dd className="text-right tabular-nums">{num(m.avg_qty)}{m.skipped_entries ? ` · ${m.skipped_entries} skipped (no money)` : ''}</dd>
                 <dt className="text-muted-foreground">Sharpe (daily)</dt><dd className="text-right tabular-nums">{m.sharpe ?? '—'}</dd>
                 <dt className="text-muted-foreground">CAGR</dt><dd className="text-right tabular-nums">{pct(m.cagr_pct)}</dd>
                 <dt className="text-muted-foreground">Long trades</dt>
@@ -142,8 +144,9 @@ export default function EmaBacktestPage() {
           <Alert>
             <AlertTitle>How to read this</AlertTitle>
             <AlertDescription>
-              Trades are simulated on the {rs.symbol} price itself (like one futures position of {rs.quantity} units), entering at the
-              open of the candle after a crossover. The video trades the signal with NIFTY options. An option moves less than the index
+              Trades are simulated on the {rs.symbol} price itself, entering at the open of the candle after a crossover, with
+              {rs.sizing === 'fixed' ? ` a fixed ${rs.quantity} units per trade (capital only changes the % figures).`
+                : ` ${rs.position_pct}% of the current equity per trade, so the ₹ P&L grows with capital and compounds.`} The video trades the signal with NIFTY options. An option moves less than the index
               (delta about 0.5) and loses time value every day, so option-buying results would be smaller than this and hurt more by sideways markets.
             </AlertDescription>
           </Alert>

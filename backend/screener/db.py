@@ -171,6 +171,7 @@ class ToolPosition(Base):
     closed_at: Mapped[str | None] = mapped_column(String)
     updated_at: Mapped[str | None] = mapped_column(String)
     strategy: Mapped[str | None] = mapped_column(String, default="52w")
+    mode: Mapped[str | None] = mapped_column(String, default="live")       # live | paper
 
 
 class OptionPosition(Base):
@@ -204,6 +205,7 @@ class OptionPosition(Base):
     opened_at: Mapped[str | None] = mapped_column(String)
     closed_at: Mapped[str | None] = mapped_column(String)
     updated_at: Mapped[str | None] = mapped_column(String)
+    mode: Mapped[str | None] = mapped_column(String, default="live")       # live | paper
 
 
 class JournalEntry(Base):
@@ -308,7 +310,26 @@ class Database:
             cur.close()
 
         Base.metadata.create_all(self.engine)
+        self._add_missing_columns()
         log.info("[DB] SQLite %s", self.path)
+
+    def _add_missing_columns(self) -> None:
+        """create_all() makes new tables but never changes old ones: add columns a model gained since."""
+        from sqlalchemy import inspect
+
+        insp = inspect(self.engine)
+        with self.engine.begin() as c:
+            for table in Base.metadata.sorted_tables:
+                have = {col["name"] for col in insp.get_columns(table.name)}
+                for col in table.columns:
+                    if col.name in have or col.primary_key:
+                        continue
+                    ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile(self.engine.dialect)}'
+                    default = getattr(col.default, "arg", None)
+                    if isinstance(default, (str, int, float)):
+                        ddl += f" DEFAULT '{default}'" if isinstance(default, str) else f" DEFAULT {default}"
+                    c.exec_driver_sql(ddl)
+                    log.info("[DB] added column %s.%s", table.name, col.name)
 
     @contextmanager
     def conn(self):

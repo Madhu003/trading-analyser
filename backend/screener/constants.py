@@ -226,13 +226,15 @@ TOOL_HOLDING = (ToolStatus.OPEN, ToolStatus.EXITING)   # the tool owns the share
 
 
 class OrderLogStatus(StrEnum):
+    PAPER_FILLED = "PAPER_FILLED"  # paper order, filled at the live price
     BUY_PLACED = "BUY_PLACED"     # option limit buy (EMA system)
     GTT_PLACED = "GTT_PLACED"
     SELL_PLACED = "SELL_PLACED"
     FAILED = "FAILED"
 
 
-ORDER_MODE_LIVE = "live"      # every order is a real Upstox order (older rows may say "paper")
+ORDER_MODE_LIVE = "live"      # a real Upstox order
+ORDER_MODE_PAPER = "paper"    # simulated with virtual money (paper trading) — never sent to Upstox
 
 
 class PriceOrigin(StrEnum):
