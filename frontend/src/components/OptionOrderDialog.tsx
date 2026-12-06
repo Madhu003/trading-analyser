@@ -21,7 +21,7 @@ function Field({ label, children, className }: { label: ReactNode; children: Rea
 }
 
 /**
- * Confirmation for a REAL Upstox option order (EMA system). request = { body } for a buy, { exitId } for an exit.
+ * Confirmation for an EMA order: an index option buy ({ body }), intraday shares ({ equity }) or an exit ({ exitId }).
  * The order is sent only after: the server's checks pass, you tick the box, and press the red button
  * within the confirmation window. The server also requires the one-time token from this preview.
  */
@@ -44,10 +44,12 @@ export default function OptionOrderDialog({ request, onClose }: { request: Optio
 
   const pv = preview.data
   const p: Partial<OptionOrderPlan> = pv?.plan || {}
+  const shares = p.segment === 'equity' || !!request.equity
+  const paper = pv?.mode === 'paper'
   const done = place.data
   const can = pv?.confirm_token && ack && left > 0 && !place.isPending && !done
   const confirm = () => pv?.confirm_token && place.mutate(pv.confirm_token, {
-    onSuccess: (r) => toast.success(`${exit ? 'Sell' : 'Buy'} ${pv.symbol} sent to Upstox`, { description: r.message }),
+    onSuccess: (r) => toast.success(`${exit ? 'Sell' : 'Buy'} ${pv.symbol} ${paper ? 'filled (paper)' : 'sent to Upstox'}`, { description: r.message }),
     onError: (e) => toast.error('Order failed', { description: e.message }),
   })
 
@@ -59,7 +61,10 @@ export default function OptionOrderDialog({ request, onClose }: { request: Optio
             <span className={exit ? 'text-destructive' : 'text-success'}>{exit ? 'SELL' : 'BUY'}</span>
             {pv?.symbol || (preview.isPending ? 'Checking…' : 'Option order')}
           </DialogTitle>
-          <DialogDescription>{pv?.mode === 'paper' ? 'PAPER order — virtual money, nothing is sent to Upstox.' : 'Real order on your Upstox account. Nothing is sent until you confirm below.'}</DialogDescription>
+          <DialogDescription>
+            {shares ? 'Intraday shares · ' : 'Index option · '}
+            {paper ? 'PAPER order — virtual money, nothing is sent to Upstox.' : 'Real order on your Upstox account. Nothing is sent until you confirm below.'}
+          </DialogDescription>
         </DialogHeader>
 
         {preview.isPending && <div className="flex justify-center p-6"><LuLoaderCircle className="size-6 animate-spin text-muted-foreground" /></div>}
@@ -70,18 +75,20 @@ export default function OptionOrderDialog({ request, onClose }: { request: Optio
             {!exit && pv.signal && (
               <p className="text-sm text-muted-foreground">
                 Signal: <b className={pv.signal.trend === 'bullish' ? 'text-success' : 'text-destructive'}>{pv.signal.trend}</b> on {p.underlying} {p.timeframe}
-                {' '}· spot {num(p.spot)} · ATM strike {num(p.atm_strike)}
+                {shares ? null : <>{' '}· spot {num(p.spot)} · ATM strike {num(p.atm_strike)}</>}
               </p>
             )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <Field label="Contract">{p.option_type} {num(p.strike)}</Field>
-              <Field label="Expiry">{p.expiry}</Field>
-              <Field label="Quantity">{p.lots} lot × {p.lot_size} = {p.qty}</Field>
+              {shares ? <Field label="Quantity">{p.qty} shares</Field> : <>
+                <Field label="Contract">{p.option_type} {num(p.strike)}</Field>
+                <Field label="Expiry">{p.expiry}</Field>
+                <Field label="Quantity">{p.lots} lot × {p.lot_size} = {p.qty}</Field>
+              </>}
               <Field label="Live price">{num(p.ltp)}</Field>
               <Field label={exit ? 'Limit (sell at least)' : 'Limit (pay at most)'}>{num(p.price)}</Field>
-              <Field label={exit ? 'You receive about' : 'Premium (total)'} className={exit ? '' : 'text-warning'}>{inr(p.value)}</Field>
+              <Field label={exit ? 'You receive about' : shares ? 'Order value' : 'Premium (total)'} className={exit ? '' : 'text-warning'}>{inr(p.value)}</Field>
               {exit ? <Field label="P&L before charges" className={(p.pnl_estimate ?? 0) >= 0 ? 'text-success' : 'text-destructive'}>{inr(p.pnl_estimate)}</Field>
-                : <Field label="Most you can lose" className="text-destructive">{inr(p.max_loss)}</Field>}
+                : !shares && <Field label="Most you can lose" className="text-destructive">{inr(p.max_loss)}</Field>}
               <Field label="Product">{p.product === 'I' ? 'Intraday' : 'Carry (NRML)'}</Field>
             </div>
 
@@ -104,14 +111,14 @@ export default function OptionOrderDialog({ request, onClose }: { request: Optio
                 <AlertDescription>Blocked by: {pv.blocked_by.join(', ')}</AlertDescription></Alert>
             )}
             {done && (
-              <Alert><AlertTitle>Sent to Upstox</AlertTitle>
+              <Alert><AlertTitle>{paper ? 'Filled with virtual money' : 'Sent to Upstox'}</AlertTitle>
                 <AlertDescription>{done.message} · order {done.order_id}. Track it in the Order tracker.</AlertDescription></Alert>
             )}
             {pv.confirm_token && !done && (
               <label className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
                 <Checkbox checked={ack} onCheckedChange={(v) => setAck(!!v)} className="mt-0.5" />
                 <span>I understand this places a <b>{pv.mode === 'paper' ? 'paper (virtual money)' : 'real'} {exit ? 'sell' : 'buy'} order</b> for {p.qty} {pv.symbol}
-                  {exit ? '' : <> and I can lose the whole premium of <b>{inr(p.value)}</b></>}.</span>
+                  {exit || shares ? '' : <> and I can lose the whole premium of <b>{inr(p.value)}</b></>}.</span>
               </label>
             )}
           </div>

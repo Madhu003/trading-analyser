@@ -12,8 +12,9 @@ from screener.repositories import Repositories
 from screener.settings import Settings
 
 from .config import AppConfig
-from .services import (BooksService, BrokerService, ChartService, EmaService, OrdersAppService, PushService, RunService,
-                       StorageService, SystemService, TrackerService, TradingService, UpstoxService)
+from .services import (AutoPilotService, BooksService, BrokerService, ChartService, EmaService, OrdersAppService, PushService, RunService,
+                       IndexService, StorageService, SystemService, TrackerService, TradingService,
+                       UpstoxService)
 
 
 @lru_cache
@@ -78,3 +79,12 @@ def get_storage_service(repos: Repositories = Depends(get_repositories)) -> Stor
 
 def get_trading_service(repos: Repositories = Depends(get_repositories)) -> TradingService:
     return TradingService(repos)
+
+
+def get_autopilot_service(settings: Settings = Depends(get_settings),
+                          repos: Repositories = Depends(get_repositories)) -> AutoPilotService:
+    return AutoPilotService(settings, repos)
+
+
+def get_index_service(repos: Repositories = Depends(get_repositories)) -> IndexService:
+    return IndexService(repos)

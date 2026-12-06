@@ -30,6 +30,7 @@ log = logging.getLogger(LOGGER_NAME)
 
 KIND_BUY = "ema_option_buy"
 KIND_EXIT = "ema_option_exit"
+KIND_EQ_BUY = "ema_equity_buy"     # intraday shares bought by hand from the EMA signal of a stock
 
 
 class OptStatus:
@@ -146,7 +147,8 @@ class OptionOrderService:
         return rows
 
     def active(self) -> list[dict]:
-        return [p for p in self.repos.options.all(self.mode) if p["status"] in ACTIVE]
+        """Option positions bought by hand (the autopilot's own positions are managed by the autopilot)."""
+        return [p for p in self.repos.options.all(self.mode) if p["status"] in ACTIVE and not p.get("plan_id")]
 
     def sync(self) -> int:
         """Read fills from Upstox: pending buys -> open / failed, exits -> closed, square-offs done outside the app."""
@@ -196,8 +198,10 @@ class OptionOrderService:
         return changed
 
     def _close(self, p: dict, exit_price: float, reason: str, now: str) -> None:
+        from .autopilot import charges_for
+
         entry = float(p["entry_price"] or p["limit_price"] or 0)
-        charges = estimate_charges(entry * p["qty"], exit_price * p["qty"])
+        charges = charges_for(p.get("segment") or "option", entry * p["qty"], exit_price * p["qty"])
         self.repos.options.update(p["id"], status=OptStatus.CLOSED, exit_price=exit_price, closed_at=now, updated_at=now,
                                   pnl=round((exit_price - entry) * p["qty"], 2), charges=charges, note=reason)
 
@@ -215,7 +219,7 @@ class OptionOrderService:
         qty = lots * contract["lot_size"]
         limit = tick_round(ltp * (1 + buffer_pct / 100), contract["tick_size"], up=True) if ltp else None
         value = round((limit or 0) * qty, 2)
-        active = self.active()
+        active = [p for p in self.active() if (p.get("segment") or "option") == "option"]
         cross = signal.get("last_cross") or {}
         checks = [
             Check("Live option price", bool(ltp), True, f"{contract['trading_symbol']} last traded at ₹{ltp:,.2f}" if ltp
@@ -252,6 +256,42 @@ class OptionOrderService:
                  "Exit from the EMA page when the signal turns (opposite crossover) — the app never sells on its own"]
         return self._finish(KIND_BUY, Side.BUY, contract["trading_symbol"], plan, checks, steps)
 
+    def preview_equity_buy(self, signal: dict, qty: int, buffer_pct: float = 0.3) -> dict:
+        """Intraday (product I) limit buy of a stock's shares from its EMA signal. Sold from the EMA page or at 3:15 PM by Upstox."""
+        key, symbol = signal["instrument_key"], str(signal["symbol"]).upper()
+        if str(key).startswith("NSE_INDEX"):
+            raise OrderError("An index can't be bought as shares — trade it with options")
+        qty = int(qty or 0)
+        ltp = self.client.ltp([key]).get(key)
+        limit = tick_round(ltp * (1 + buffer_pct / 100), 0.05, up=True) if ltp else None
+        value = round((limit or 0) * qty, 2)
+        mine = [p for p in self.active() if p["instrument_key"] == key]
+        cross = signal.get("last_cross") or {}
+        cap = self.s.autopilot_max_budget
+        checks = [
+            Check("Live price", bool(ltp), True, f"{symbol} last traded at ₹{ltp:,.2f}" if ltp else "Upstox returned no price"),
+            Check("Follows the signal", signal["trend"] == "bullish", False,
+                  "trend is bullish" if signal["trend"] == "bullish" else "trend is bearish — buying against the signal"),
+            Check("Fresh crossover", bool(signal.get("fresh_cross")), False,
+                  "the crossover happened on the last closed candle" if signal.get("fresh_cross") else
+                  f"the last crossover was {cross.get('bars_ago', '?')} candles ago — late entry"),
+            Check("Quantity", qty >= 1, True, f"{qty} shares"),
+            Check("Order value cap", value <= cap, True, f"₹{value:,.2f} vs cap ₹{cap:,.0f} (config.yaml autopilot_max_budget)"),
+            Check("Not already holding", not mine, True,
+                  f"no open EMA position in {symbol}" if not mine else f"{symbol} is already {mine[0]['status'].lower()} — exit it first"),
+            self.guard.funds(value),
+            *self.guard.common(symbol, Side.BUY),
+        ]
+        plan = {"underlying": symbol, "underlying_key": key, "spot": ltp, "instrument_key": key, "trading_symbol": symbol,
+                "option_type": None, "strike": None, "atm_strike": None, "expiry": None, "lot_size": 1, "lots": None, "qty": qty,
+                "ltp": ltp, "price": limit, "value": value, "max_loss": value, "product": Upstox.PRODUCT_INTRADAY,
+                "buffer_pct": buffer_pct, "signal": signal["trend"], "signal_time": cross.get("time"),
+                "timeframe": signal.get("timeframe"), "segment": "equity"}
+        steps = [f"LIMIT BUY {qty} {symbol} shares at up to ₹{limit:,.2f} (intraday)" if limit else "—",
+                 "Intraday: sell it from the EMA page when the signal turns — Upstox squares off anything left near 3:15 PM",
+                 f"Money needed: about ₹{value:,.2f}"]
+        return self._finish(KIND_EQ_BUY, Side.BUY, symbol, plan, checks, steps)
+
     def preview_exit(self, position_id: int, buffer_pct: float = 1.0) -> dict:
         p = self.repos.options.get(int(position_id))
         if not p:
@@ -269,7 +309,8 @@ class OptionOrderService:
         plan = {"position_id": p["id"], "instrument_key": p["instrument_key"], "trading_symbol": p["trading_symbol"],
                 "qty": p["qty"], "lots": p["lots"], "lot_size": p["lot_size"], "ltp": ltp, "price": limit,
                 "value": round((limit or 0) * p["qty"], 2), "entry_price": entry, "pnl_estimate": pnl,
-                "product": p["product"], "option_type": p["option_type"], "strike": p["strike"], "expiry": p["expiry"]}
+                "product": p["product"], "option_type": p["option_type"], "strike": p["strike"], "expiry": p["expiry"],
+                "segment": p.get("segment") or "option"}
         steps = [f"LIMIT SELL {p['qty']} {p['trading_symbol']} at no less than ₹{limit:,.2f}" if limit else "—",
                  f"Bought at ₹{entry:,.2f} → about ₹{pnl:,.2f} before charges" if pnl is not None else ""]
         return self._finish(KIND_EXIT, Side.SELL, p["trading_symbol"], plan, checks, [x for x in steps if x])
@@ -303,9 +344,9 @@ class OptionOrderService:
         row.update(status=OrderLogStatus.PAPER_FILLED, order_id=fill["order_id"], message=fill["message"],
                    broker_status="paper: filled", price=price, value=round(price * plan["qty"], 2))
         order_row = self.repos.orders.add(row)
-        if kind == KIND_BUY:
+        if kind in (KIND_BUY, KIND_EQ_BUY):
             row["position_id"] = self.repos.options.add({
-                "strategy": "ema", "mode": ORDER_MODE_PAPER, "underlying": plan["underlying"], "instrument_key": plan["instrument_key"],
+                "strategy": "ema", "mode": ORDER_MODE_PAPER, "segment": plan.get("segment") or "option", "underlying": plan["underlying"], "instrument_key": plan["instrument_key"],
                 "trading_symbol": plan["trading_symbol"], "option_type": plan["option_type"], "strike": plan["strike"],
                 "expiry": plan["expiry"], "lot_size": plan["lot_size"], "lots": plan["lots"], "qty": plan["qty"],
                 "product": plan["product"], "signal": plan["signal"], "signal_time": plan["signal_time"],
@@ -320,7 +361,7 @@ class OptionOrderService:
 
     def place(self, token: str) -> dict:
         pv = ConfirmationTokens.redeem(token)
-        if pv.get("kind") not in (KIND_BUY, KIND_EXIT):
+        if pv.get("kind") not in (KIND_BUY, KIND_EXIT, KIND_EQ_BUY):
             raise OrderError("This confirmation isn't for an EMA option order — preview it again")
         if pv.get("mode", ORDER_MODE_LIVE) != self.mode:
             raise OrderError(f"The app switched to {self.mode} trading after this preview — preview the order again")
@@ -340,9 +381,9 @@ class OptionOrderService:
         row.update(status=OrderLogStatus.BUY_PLACED if side == Side.BUY else OrderLogStatus.SELL_PLACED, order_id=order_id,
                    message=f"limit {side.lower()} {plan['qty']} @ ₹{plan['price']:,.2f}")
         order_row = self.repos.orders.add(row)
-        if pv["kind"] == KIND_BUY:
+        if pv["kind"] in (KIND_BUY, KIND_EQ_BUY):
             row["position_id"] = self.repos.options.add({
-                "strategy": "ema", "underlying": plan["underlying"], "instrument_key": plan["instrument_key"],
+                "strategy": "ema", "segment": plan.get("segment") or "option", "underlying": plan["underlying"], "instrument_key": plan["instrument_key"],
                 "trading_symbol": plan["trading_symbol"], "option_type": plan["option_type"], "strike": plan["strike"],
                 "expiry": plan["expiry"], "lot_size": plan["lot_size"], "lots": plan["lots"], "qty": plan["qty"],
                 "product": plan["product"], "signal": plan["signal"], "signal_time": plan["signal_time"],

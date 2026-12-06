@@ -3,12 +3,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { useBooks, useEmaLatest, useEmaSignal, usePushInfo, useTracker, useUpstoxStatus } from '../api/queries'
+import { useBooks, useEmaLatest, useAutoPilot, useEmaSignal, usePushInfo, useTracker, useUpstoxStatus } from '../api/queries'
 import { href, systemHref } from '../app/nav'
 import { useEmaSettings } from '../components/EmaSettingsForm'
 import { useThisDevicePush } from '../components/NotificationsCard'
 import { ConnectButton } from '../components/UpstoxConnect'
-import { STRATEGIES } from '../strategies'
+import { HORIZON_LABEL, STRATEGIES } from '../strategies'
 import { useBreakout } from '../strategies/breakout/BreakoutContext'
 import { inr, num, pct, tone } from '../format'
 
@@ -100,9 +100,13 @@ function EmaSummary() {
     : null
   const sig = useEmaSignal(req, !!upstox?.connected).data
   const bt = useEmaLatest().data
+  const pilot = useAutoPilot().data
   const bull = sig?.trend === 'bullish'
+  const plan = pilot?.plan
   return (
     <div className="space-y-1.5">
+      <Line label="Autopilot today" value={plan ? `${plan.status}${plan.mode === 'paper' ? ' (paper)' : ''} · P&L ${inr(pilot?.pnl?.total)}` : 'not started'}
+        className={plan ? tone(pilot?.pnl?.total) : ''} />
       {sig ? (
         <div className="flex items-center gap-2 text-sm">
           {bull ? <LuArrowUpRight className="text-success" /> : <LuArrowDownRight className="text-destructive" />}
@@ -126,7 +130,9 @@ function SystemCard({ s }: { s: Strategy }) {
   return (
     <Card className="gap-4">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Icon className="size-4" /> {s.name}</CardTitle>
+        <CardTitle className="flex flex-wrap items-center gap-2"><Icon className="size-4" /> {s.name}
+          <span className={`rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${s.badge}`}>{HORIZON_LABEL[s.horizon]}</span>
+        </CardTitle>
         <CardDescription>{s.blurb}</CardDescription>
       </CardHeader>
       <CardContent className="flex-1">{Summary ? <Summary /> : null}</CardContent>

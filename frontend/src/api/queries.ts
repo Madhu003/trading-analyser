@@ -15,7 +15,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient, type QueryKey } fro
 import { toast } from '@/lib/toast'
 import { disablePush, enablePush } from '@/lib/push'
 import type { StorageGroup, TradingMode } from '@/constants'
-import type { ApiError, EmaSettings, EmaSettingsForm, EmaSignalRequest, OptionBuyRequest, RunResult } from '@/types/api'
+import type { ApiError, EmaSettings, EmaSettingsForm, EmaSignalRequest, EquityBuyRequest, OptionBuyRequest, PlanConfig, PlanForm, RunResult } from '@/types/api'
 import { api } from './client'
 
 const noRetryOnClientError = (count: number, err: ApiError) =>
@@ -59,16 +59,20 @@ export const keys = {
   books: (start?: string | null, end?: string | null, mode: TradingMode = 'live') => ['books', mode, start || '', end || ''],
   tracker: ['tracker'],
   trading: ['trading'],
+  autopilot: ['autopilot'],
+  plan: (id: number | null) => ['autopilot', 'plan', id ?? 0],
+  indices: ['market', 'indices'],
+  indexMembers: (id: string) => ['market', 'indices', id],
 } satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /** What each kind of change makes out of date. */
 const AFFECTS: Record<string, QueryKey[]> = {
-  order: [keys.tracker, keys.orders, ['broker'], ['tool'], keys.optionPositions, ['books'], keys.trading],
+  order: [keys.tracker, keys.orders, ['broker'], ['tool'], keys.optionPositions, ['books'], keys.trading, keys.autopilot],
   run: [keys.runs, keys.storage, keys.usage],
   storage: [keys.runs, ['run'], keys.emaLatest, keys.storage, keys.usage],
   books: [['books']],
   push: [keys.push],
-  upstox: [keys.upstox, ['broker'], ['tool'], ['quote'], keys.optionPositions, ['ema', 'signal'], keys.tracker],
+  upstox: [keys.upstox, ['broker'], ['tool'], ['quote'], keys.optionPositions, ['ema', 'signal'], keys.tracker, keys.autopilot],
 }
 
 type AffectGroup = keyof typeof AFFECTS
@@ -190,18 +194,40 @@ export function useEmaBacktest() {
 
 // ── EMA options (real orders, always previewed + confirmed) ─────────────────
 export const useOptionPositions = () => useQuery({ queryKey: keys.optionPositions, queryFn: api.ema.optionPositions, ...LIVE(20_000) })
-/** A buy (body) or an exit of an open position (exitId). */
-export interface OptionOrderRequest { body?: OptionBuyRequest; exitId?: number }
+/** An option buy (body), an intraday share buy (equity), or an exit of an open position (exitId). */
+export interface OptionOrderRequest { body?: OptionBuyRequest; equity?: EquityBuyRequest; exitId?: number }
 
 export function useOptionOrder() {
   const invalidate = useInvalidate()
   return {
     preview: useMutation({
-      mutationFn: ({ exitId, body }: OptionOrderRequest) => (exitId ? api.ema.optionExitPreview(exitId) : api.ema.optionPreview(body as OptionBuyRequest)),
+      mutationFn: ({ exitId, body, equity }: OptionOrderRequest) => (exitId ? api.ema.optionExitPreview(exitId)
+        : equity ? api.ema.equityPreview(equity) : api.ema.optionPreview(body as OptionBuyRequest)),
     }),
     place: useMutation({ mutationFn: api.ema.optionPlace, onSettled: () => invalidate('order') }),
   }
 }
+
+// ── intraday autopilot (day plans) ─────────────────────────────────────────
+/** Today's plan, positions, log and P&L: polled while shown (it trades by itself). */
+export const useAutoPilot = () => useQuery({ queryKey: keys.autopilot, queryFn: api.autopilot.status, ...LIVE(15_000) })
+export function useAutoPilotActions() {
+  const qc = useQueryClient()
+  const invalidate = useInvalidate()
+  const saved = (st: import('@/types/api').AutoPilotStatus) => { qc.setQueryData(keys.autopilot, st); invalidate('order') }
+  return {
+    preview: useMutation({ mutationFn: (plan: PlanConfig | PlanForm) => api.autopilot.preview(plan) }),
+    arm: useMutation({ mutationFn: api.autopilot.arm, onSuccess: saved }),
+    pause: useMutation({ mutationFn: ({ id, paused }: { id: number; paused: boolean }) => api.autopilot.pause(id, paused), onSuccess: saved }),
+    stop: useMutation({ mutationFn: api.autopilot.stop, onSuccess: saved }),
+  }
+}
+
+// ── index stock lists: change a few times a year, an hour of cache is fine ──
+export const useIndexCatalogue = () => useQuery({ queryKey: keys.indices, queryFn: api.market.indices, ...CACHED(60 * 60_000) })
+export const useIndexMembers = (id: string | null) => useQuery({
+  queryKey: keys.indexMembers(id || ''), queryFn: () => api.market.members(id as string), enabled: !!id, ...CACHED(60 * 60_000),
+})
 
 // ── order tracker, books, storage ────────────────────────────────────────────
 /** Every order placed from the app with its stage (reads the database; Sync asks Upstox). */

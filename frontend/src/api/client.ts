@@ -7,7 +7,7 @@ import type { StorageGroup, TradingMode } from '@/constants'
 import type {
   ApiError, Books, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions,
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
-  OptionBuyRequest, OptionOrderPreview, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
+  OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
   Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
   StorageUsage, SyncResult, Tally, Tracker, Trade, TradingState, ToolPositions, UpstoxStatus,
 } from '@/types/api'
@@ -92,6 +92,23 @@ export const api = {
     optionPreview: (body: OptionBuyRequest) => post<OptionOrderPreview>('/ema/options/preview', body),
     optionExitPreview: (positionId: number) => post<OptionOrderPreview>(`/ema/options/${positionId}/exit/preview`),
     optionPlace: (confirmToken: string) => post<PlacedOrder>('/ema/options/place', { confirm_token: confirmToken }),
+    equityPreview: (body: EquityBuyRequest) => post<OptionOrderPreview>('/ema/equity/preview', body),
+  },
+
+  // intraday autopilot (day plans)
+  autopilot: {
+    status: () => get<AutoPilotStatus>('/autopilot'),
+    preview: (plan: PlanConfig | PlanForm) => post<AutoPilotPreview>('/autopilot/preview', plan),
+    arm: (confirmToken: string) => post<AutoPilotStatus>('/autopilot/arm', { confirm_token: confirmToken }),
+    pause: (planId: number, paused: boolean) => post<AutoPilotStatus>(`/autopilot/${planId}/pause`, { paused }),
+    stop: (planId: number) => post<AutoPilotStatus>(`/autopilot/${planId}/stop`),
+    plan: (planId: number) => get<{ events: PlanEvent[]; positions: OptionPosition[] }>(`/autopilot/${planId}`),
+  },
+
+  // index stock lists (NSE Indices)
+  market: {
+    indices: () => get<IndexCatalogue>('/market/indices'),
+    members: (indexId: string) => get<IndexMembers>(`/market/indices/${indexId}`),
   },
 
   // order tracker, books, storage

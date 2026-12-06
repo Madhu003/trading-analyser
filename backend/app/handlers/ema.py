@@ -41,6 +41,11 @@ def option_preview(body: dict[str, Any] = Body(default_factory=dict), svc: EmaSe
     return svc.option_preview(body)
 
 
+@router.post("/equity/preview", summary="Plan an intraday share buy of a stock from its signal + confirm token (nothing placed)")
+def equity_preview(body: dict[str, Any] = Body(default_factory=dict), svc: EmaService = Depends(get_ema_service)) -> dict[str, Any]:
+    return svc.equity_preview(body)
+
+
 @router.post("/options/{position_id}/exit/preview", summary="Plan selling an EMA option position + confirm token")
 def option_exit_preview(position_id: int, svc: EmaService = Depends(get_ema_service)) -> dict[str, Any]:
     return svc.option_exit_preview(position_id)

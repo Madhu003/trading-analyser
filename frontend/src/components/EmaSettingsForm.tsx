@@ -3,7 +3,8 @@ import type { EmaOptions, EmaSettings, EmaSettingsForm as EmaForm } from '@/type
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { InstrumentSelect } from './StockPicker'
 import { useEmaOptions } from '../api/queries'
 
 const STORE = 'ema-settings'
@@ -51,31 +52,10 @@ function NumberInput({ value, onChange, step = 1, min }: { value: number | ''; o
 interface FormProps { settings: EmaForm; update: (patch: Patch) => void; options: EmaOptions | undefined }
 
 export function InstrumentPicker({ settings, update, options }: FormProps) {
-  const all = [...(options?.indices || []), ...(options?.stocks || [])]
-  const pick = (key: string) => {
-    const found = all.find((x) => x.key === key)
-    update({ instrument_key: key, symbol: found?.symbol || key })
-  }
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Instrument">
-        <Select value={String(settings.instrument_key)} onValueChange={pick}>
-          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-          <SelectContent className="max-h-80">
-            <SelectGroup>
-              <SelectLabel>Indices</SelectLabel>
-              {(options?.indices || []).map((x) => <SelectItem key={x.key} value={x.key}>{x.symbol}</SelectItem>)}
-            </SelectGroup>
-            {!!options?.stocks?.length && <SelectSeparator />}
-            {!!options?.stocks?.length && (
-              <SelectGroup>
-                <SelectLabel>NIFTY 100 stocks</SelectLabel>
-                {options.stocks.map((x) => <SelectItem key={x.key} value={x.key}>{x.symbol}</SelectItem>)}
-              </SelectGroup>
-            )}
-          </SelectContent>
-        </Select>
-      </Field>
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <InstrumentSelect value={String(settings.instrument_key)} symbol={String(settings.symbol)}
+        onChange={(key, symbol) => update({ instrument_key: key, symbol })} />
       <Field label="Candle timeframe">
         <Select value={String(settings.timeframe)} onValueChange={(v) => update({ timeframe: v as EmaSettings['timeframe'] })}>
           <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>

@@ -149,3 +149,29 @@ def test_tracker_labels_paper_orders(paper):
     o = TrackerService(paper).orders()["orders"][0]
     assert o["mode"] == "paper" and o["stage"] == "holding"
     assert o["steps"] == ["Paper order (virtual money)", "Bought", "Closed"] and o["done"] == 2
+
+
+def test_paper_intraday_shares_buy_and_exit(paper):
+    """EMA on a stock: intraday shares (not options), same preview -> confirm -> place flow."""
+    svc = OptionOrderService(Settings.load())
+    svc.client = type("C", (), {"ltp": lambda self, keys: {k: 1000.0 for k in keys}})()
+    svc._send = lambda *a: (_ for _ in ()).throw(AssertionError("paper must never call Upstox"))
+    sig = {"symbol": "TCS", "instrument_key": "NSE_EQ|INE467B01029", "last_price": 1000.0, "trend": "bullish",
+           "fresh_cross": True, "timeframe": "5m", "last_cross": {"time": "2026-12-07T10:05", "bars_ago": 0}}
+    with pytest.raises(Exception):
+        svc.preview_equity_buy({**sig, "instrument_key": "NSE_INDEX|Nifty 50"}, qty=5)
+    assert "Quantity" in svc.preview_equity_buy(sig, qty=0)["blocked_by"]
+    pv = svc.preview_equity_buy(sig, qty=5)
+    assert pv["confirm_token"], pv["blocked_by"]
+    assert pv["plan"]["segment"] == "equity" and pv["plan"]["product"] == "I" and pv["plan"]["price"] == 1003.0
+    row = svc.place(pv["confirm_token"])
+    pos = paper.options.get(row["position_id"])
+    assert pos["segment"] == "equity" and pos["status"] == "OPEN" and pos["entry_price"] == 1000.0
+    assert "Not already holding" in svc.preview_equity_buy(sig, qty=5)["blocked_by"]
+    # options aren't blocked by an open share position (one position per instrument)
+    svc.client = type("C", (), {"ltp": lambda self, keys: {k: 1010.0 for k in keys}})()
+    svc.s.upstox_access_token = "x"
+    svc.guard.market_open = lambda: Check("Market open", True, True, "fake")
+    svc.place(svc.preview_exit(pos["id"])["confirm_token"])
+    done = paper.options.get(pos["id"])
+    assert done["status"] == "CLOSED" and done["pnl"] == 50.0 and 0 < done["charges"] < 20, "equity charges, not option ones"

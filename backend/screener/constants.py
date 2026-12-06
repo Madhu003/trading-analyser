@@ -53,6 +53,7 @@ class Env(StrEnum):
     VAPID_SUBJECT = "VAPID_SUBJECT"                 # mailto: or https: contact for push services (optional)
     PUSH_REMINDERS = "PUSH_REMINDERS"               # "on" = send the morning "connect Upstox" reminder (server only)
     PUSH_REMINDER_TIMES = "PUSH_REMINDER_TIMES"     # IST times, e.g. "09:00,09:20"
+    AUTOPILOT = "AUTOPILOT"                         # "off" = don't run armed day plans in this process (tests)
 
 
 # defaults used only when the variable isn't set
@@ -112,6 +113,7 @@ class Upstox:
     PRODUCT_INTRADAY = "I"            # squared off by Upstox before the close
     ORDER_TYPE_LIMIT = "LIMIT"
     OPTION_ORDER_TAG = "ema-opt"      # tag on EMA option orders
+    AUTOPILOT_ORDER_TAG = "autopilot" # tag on orders the intraday autopilot places
     ORDER_TYPE_MARKET = "MARKET"
     VALIDITY_DAY = "DAY"
     GTT_TYPE_MULTIPLE = "MULTIPLE"

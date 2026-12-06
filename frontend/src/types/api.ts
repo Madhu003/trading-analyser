@@ -6,7 +6,7 @@
  */
 import type {
   BookKind, EmaMode, EmaSizing, EmaTimeframe, OptionStatus, OptionType, OrderAction, OrderBucket, OrderStage,
-  Product, StorageGroup, StrategyId, ToolStatus, TradingMode, Trend,
+  PlanStatus, Product, Segment, StorageGroup, StrategyId, ToolStatus, TradingMode, Trend,
 } from '@/constants'
 
 /** Error thrown by the API client: message = backend `detail`, status = HTTP status. */
@@ -581,15 +581,17 @@ export interface EmaBacktestResult {
 export interface OptionOrderPlan {
   underlying?: string
   underlying_key?: string
-  spot?: number
+  spot?: number | null
   instrument_key: string
   trading_symbol: string
-  option_type: OptionType
-  strike: number
-  atm_strike?: number
-  expiry: string
+  /** option = an index option; equity = intraday shares of a stock (no contract fields) */
+  segment?: Segment
+  option_type: OptionType | null
+  strike: number | null
+  atm_strike?: number | null
+  expiry: string | null
   lot_size: number
-  lots: number
+  lots: number | null
   qty: number
   ltp: number | null
   price: number | null
@@ -614,12 +616,19 @@ export interface OptionBuyRequest {
   option_type: OptionType | null
 }
 
+/** Intraday share buy of a stock from its EMA signal (POST /api/ema/equity/preview). */
+export interface EquityBuyRequest { settings: EmaSignalRequest; qty: number }
+
 export type OptionOrderPreview = OrderPreview<OptionOrderPlan> & { signal?: Omit<EmaSignal, 'candles'> }
 
+/** An EMA position: index option or intraday shares, bought by hand or by the autopilot (plan_id). */
 export interface OptionPosition {
   id: number
   strategy: StrategyId
   mode?: TradingMode | null
+  segment: Segment
+  plan_id?: number | null
+  exit_wanted?: string | null
   underlying?: string | null
   instrument_key: string
   trading_symbol: string
@@ -746,3 +755,70 @@ export interface TradingState { mode: TradingMode; modes: TradingMode[]; paper: 
 export interface PushDevice { endpoint: string; user_agent: string | null; created_at: string | null; last_sent_at: string | null }
 export interface PushInfo { configured: boolean; public_key: string | null; reminders: boolean; reminder_times: string[]; devices: PushDevice[] }
 export interface PushSendResult { sent: number; failed: number; removed: number }
+
+// ─────────────────────────────────────────────────────────────── index stock lists  (/api/market)
+export interface IndexList { id: string; name: string }
+export interface IndexCatalogue { lists: IndexList[]; indices: Instrument[] }
+export interface IndexStock extends Instrument { industry: string }
+export interface IndexMembers { id: string; stocks: IndexStock[] }
+
+// ─────────────────────────────────────────────────────────────── intraday autopilot  (/api/autopilot)
+/** A stock (traded as intraday shares) or an index (traded with options) in a day plan. */
+export interface PlanInstrument { key: string; symbol: string; segment?: Segment }
+
+export interface PlanConfig {
+  system: StrategyId
+  instruments: PlanInstrument[]
+  timeframe: EmaTimeframe
+  fast: number
+  slow: number
+  /** most money in positions at any moment */
+  budget: number
+  max_positions: number
+  max_trades: number
+  /** the day's loss limit (realised + open): everything is sold and the plan stops */
+  max_loss: number
+  stop_loss_pct: number
+  target_pct: number
+  option_stop_pct: number
+  option_target_pct: number
+  option_offset: number
+  option_expiry: 'nearest' | 'next'
+  start_time: string
+  last_entry_time: string
+  squareoff_time: string
+  /** budget / max_positions (read only) */
+  per_trade?: number
+}
+export type PlanForm = { [K in keyof PlanConfig]: PlanConfig[K] | '' }
+
+export interface DayPlan {
+  id: number
+  date: string
+  system: StrategyId
+  mode: TradingMode
+  status: PlanStatus
+  config: PlanConfig
+  state: Record<string, unknown>
+  created_at: string
+  ended_at?: string | null
+  end_reason?: string | null
+}
+
+export interface PlanEvent { id: number; plan_id: number; time: string; level: 'info' | 'trade' | 'warn' | 'error'; symbol?: string | null; message: string }
+export interface PlanPnl { realised: number; unrealised: number; total: number; in_use: number; entries: number; open: number }
+export interface PlanSummary { id: number; date: string; mode: TradingMode; status: PlanStatus; end_reason?: string | null; budget: number; stocks: string[]; pnl: number; trades: number }
+
+export interface AutoPilotStatus {
+  mode: TradingMode
+  plan: DayPlan | null
+  positions: OptionPosition[]
+  events: PlanEvent[]
+  pnl: PlanPnl | null
+  limits: { max_budget: number; max_stocks: number; timeframes: EmaTimeframe[] }
+  defaults: PlanConfig
+  history: PlanSummary[]
+}
+
+/** Checks + a plain-words summary + a one-time token to arm the plan. */
+export type AutoPilotPreview = Omit<OrderPreview<PlanConfig>, 'action'> & { action: 'ARM' }

@@ -31,6 +31,19 @@ export type ToolStatus = (typeof ToolStatus)[keyof typeof ToolStatus]
 export const OptionStatus = { ...ToolStatus, Failed: 'FAILED' } as const
 export type OptionStatus = (typeof OptionStatus)[keyof typeof OptionStatus]
 
+/** What an EMA position holds: index options, or intraday shares of a stock. */
+export const Segment = { Option: 'option', Equity: 'equity' } as const
+export type Segment = (typeof Segment)[keyof typeof Segment]
+
+/** How long a system holds a trade: intraday systems can run on autopilot. */
+export const Horizon = { Intraday: 'intraday', Positional: 'positional' } as const
+export type Horizon = (typeof Horizon)[keyof typeof Horizon]
+
+/** Intraday autopilot day plan lifecycle. */
+export const PlanStatus = { Armed: 'armed', Running: 'running', Paused: 'paused', Stopped: 'stopped', Done: 'done' } as const
+export type PlanStatus = (typeof PlanStatus)[keyof typeof PlanStatus]
+export const ACTIVE_PLAN: readonly PlanStatus[] = [PlanStatus.Armed, PlanStatus.Running, PlanStatus.Paused]
+
 export const OptionType = { Call: 'CE', Put: 'PE' } as const
 export type OptionType = (typeof OptionType)[keyof typeof OptionType]
 
@@ -65,7 +78,7 @@ export const OrderBucket = { Pending: 'pending', Executed: 'executed', Rejected:
 export type OrderBucket = (typeof OrderBucket)[keyof typeof OrderBucket]
 
 /** How often live data is polled while shown (ms). */
-export const POLL = { Quote: 15_000, OptionPositions: 20_000, Orders: 30_000, Signal: 60_000, Account: 60_000 } as const
+export const POLL = { Quote: 15_000, OptionPositions: 20_000, AutoPilot: 15_000, Orders: 30_000, Signal: 60_000, Account: 60_000 } as const
 
 /** Hard limits mirrored from the backend for help text (the backend enforces the real ones). */
 export const MAX_EMA_SLOW = 400

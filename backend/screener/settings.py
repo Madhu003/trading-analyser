@@ -70,6 +70,8 @@ class Settings:
     duplicate_window_min: int = 10       # block a repeat order for the same stock within N minutes
     max_option_order_value: float = 15000  # EMA options: hard cap on the premium of one buy (₹)
     max_option_lots: int = 2             # EMA options: most lots in one order
+    autopilot_max_budget: float = 100000  # intraday autopilot: most money one day plan may use (₹)
+    autopilot_max_stocks: int = 10       # intraday autopilot: most stocks / indices watched by one plan
 
     # --- storage: SQLite file (DB_PATH in .env, default backend/db/app.sqlite3) ---
     db_schema: str = DEFAULT_DB_SCHEMA
@@ -87,7 +89,7 @@ class Settings:
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
     # only changeable by editing config.yaml — never from the UI / API / CLI overrides
     CONFIG_ONLY = ("max_order_value", "max_orders_per_day", "price_tolerance_pct",
-                   "duplicate_window_min", "db_schema")
+                   "duplicate_window_min", "db_schema", "autopilot_max_budget", "autopilot_max_stocks")
 
     # ------------------------------------------------------------------ helpers
     @property

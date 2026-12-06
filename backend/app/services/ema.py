@@ -118,6 +118,20 @@ class EmaService:
         pv["signal"] = {k: v for k, v in signal.items() if k != "candles"}
         return pv
 
+    def equity_preview(self, body: dict[str, Any]) -> dict:
+        """Intraday share buy of a stock from its EMA signal (preview + confirm token; nothing placed)."""
+        from screener.orders import OrderError
+
+        signal = self.signal(body.get("settings") or {})
+        try:
+            pv = self._options().preview_equity_buy(signal, qty=int(body.get("qty") or 0))
+        except OrderError as exc:
+            raise Unprocessable(str(exc))
+        except RuntimeError as exc:
+            raise Unauthorized(str(exc))
+        pv["signal"] = {k: v for k, v in signal.items() if k != "candles"}
+        return pv
+
     def option_exit_preview(self, position_id: int) -> dict:
         from screener.orders import OrderError
 

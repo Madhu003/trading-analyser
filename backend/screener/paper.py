@@ -95,6 +95,7 @@ class PaperAccount:
         n = self.repos.orders.delete_mode(ORDER_MODE_PAPER)
         n += self.repos.tool_positions.delete_mode(ORDER_MODE_PAPER)
         n += self.repos.options.delete_mode(ORDER_MODE_PAPER)
+        n += self.repos.plans.delete_mode(ORDER_MODE_PAPER)
         self.repos.kv.set(ACCOUNT_KEY, json.dumps({"starting_cash": cash, "since": _now()}))
         log.info("[PAPER] account reset to ₹%s (%d rows removed)", cash, n)
         return self.summary()

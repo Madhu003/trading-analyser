@@ -8,7 +8,7 @@ export default function MobileNav({ route, activeOrders }: { route: Route; activ
   const { setOpenMobile } = useSidebar()
   const items = [
     { id: 'home', label: 'Home', icon: LuHouse, to: href('home'), active: route.key === 'home' },
-    { id: 'systems', label: 'Systems', icon: LuLayers, onClick: () => setOpenMobile(true), active: !!route.strategy },
+    { id: 'systems', label: 'System', icon: LuLayers, onClick: () => setOpenMobile(true), active: !!route.strategy },
     { id: 'orders', label: 'Orders', icon: LuListChecks, to: href('orders'), active: route.key === 'orders', badge: activeOrders },
     { id: 'books', label: 'Books', icon: LuBookOpenCheck, to: href('books'), active: route.key === 'books' },
     { id: 'settings', label: 'Settings', icon: LuSettings, to: href('settings'), active: route.key === 'settings' },

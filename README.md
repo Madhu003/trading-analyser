@@ -180,12 +180,13 @@ The app is built with `vite-plugin-pwa`, and the icons are in `frontend/public/i
 
 - **Home**: a start-of-day checklist (Upstox connected? morning reminder on? orders in progress?), the books
   snapshot, and one card per system.
-- **Systems**: a nested menu with one folder per trading system.
-  - **52-week breakout**: Overview, Buy candidates, My positions, Backtest (report, trades, trust and saved runs),
-    and Rules & settings.
-  - **9/21 EMA crossover**: Live signal and Backtest.
-  - To add a system, add one entry to `frontend/src/strategies/index.tsx` (name, icon, pages). The menu, the Home
-    card, the strategy tag on orders and the books breakdown all pick it up.
+- **System**: one switcher (sidebar, and the system name in the header) and the **same menu for every system**:
+  **Today** (signals now + orders by hand) · **Autopilot** (intraday systems only) · **Positions** · **Backtest** ·
+  **Rules & settings**. Switching system keeps you on the same page when the other system has it.
+  - **52-week breakout** (positional): Today = Overview + Buy candidates tabs.
+  - **9/21 EMA crossover** (intraday): Today = live signal + trade it (index options, or intraday shares of any stock).
+  - To add a system, add one entry to `frontend/src/strategies/index.tsx` (name, icon, `horizon`, a component per page
+    slot). The menu, the switcher, the Home card, the strategy tag on orders and the books breakdown all pick it up.
 - **Trading**:
   - **Order tracker** shows every order placed from the app, moving through Sent → Waiting for entry → Bought →
     Closed (or Failed, with Upstox's reason). It syncs with Upstox every minute while open. Tabs also show today's
@@ -205,8 +206,22 @@ The app is built with `vite-plugin-pwa`, and the icons are in `frontend/public/i
 - **Rules:** when EMA 9 crosses above EMA 21 on a closed candle, the signal is bullish (go long). When it crosses
   below, it's bearish (exit the long, or go short in long + short mode). The fill is at the next candle's open, so the
   backtest never acts on a candle that hasn't closed yet.
-- **Live signal** (`#/ema-signal`) shows the current trend, the action (buy / hold / sell), both EMAs, the last
-  crossover and a chart. It refreshes every minute. It only shows signals and never places orders.
+- **Today** (`#/s/ema/today`): pick a list (indices, or the stocks of NIFTY 50 / Next 50 / 100 / Bank / IT / Auto /
+  Pharma / FMCG / Metal / Energy / Realty / Midcap — from NSE Indices, refreshed weekly), then the instrument. Shows the
+  trend, both EMAs, the last crossover and a chart (refreshes every minute). **Trade it now**: an index is traded with
+  options (CE on bullish, PE on bearish); a stock with intraday shares (product I, long only). Every order opens the
+  confirmation popup.
+- **Autopilot** (`#/s/ema/autopilot`): a **day plan** — up to `autopilot_max_stocks` stocks / indices, a budget
+  (≤ `autopilot_max_budget`), positions at once, trades per day, a day loss limit, stop-loss / target (shares and
+  option premium), candle timeframe, EMA periods, start / last-entry / square-off times. "Review plan" runs the checks
+  and shows the plan in plain words; you tick the box (and type START in live mode) to arm it. Then a background
+  thread in the API (every 30 s) buys on fresh bullish crossovers, sells on bearish ones / stop-loss / target,
+  flips CE↔PE for indices, stops new entries after the last-entry time, sells everything at square-off or when the
+  loss limit is hit. **Pause** and **Stop & sell all** are always there; every action is in the plan's activity log
+  and sent as a push notification. In paper mode it fills at the live price with virtual money. Live: shares are
+  market orders, options limit orders; unfilled buys are cancelled after 3 min, unfilled sells re-sent after 90 s.
+  `AUTOPILOT=off` in `.env` disables the thread. Code: `backend/screener/autopilot.py`, `/api/autopilot/*`,
+  `/api/market/indices`; tests `tests/test_autopilot.py`.
 - **EMA backtest** (`#/ema-backtest`) lets you pick the instrument (NIFTY 50, NIFTY Bank, FINNIFTY or any NIFTY 100
   stock), the timeframe (5 m / 15 m / 30 m / 1 h / 1 d), the EMA periods, the direction, the quantity, an optional
   stop-loss or target, intraday square-off (default 15:15), costs per side and slippage. The latest result is
@@ -318,7 +333,7 @@ Requirements:
 - `DATABASE_URL` must use Supabase's **session pooler** (IPv4), because Cloud Run can't reach the IPv6-only direct
   host.
 
-## Orders (Upstox) — real orders, never automatic
+## Orders (Upstox) — every order confirmed (the autopilot: the day plan is confirmed)
 
 **Buy + GTT** on the Buy candidates page and **Sell & clear GTT** on Orders & positions open a confirmation popup with
 quantity, price, stop-loss, target, max loss, the exact steps, and every guardrail check. Nothing is sent until you tick

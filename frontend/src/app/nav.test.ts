@@ -1,4 +1,5 @@
-import { href, parseHash, systemHref } from './nav'
+import { STRATEGIES } from '../strategies'
+import { href, parseHash, switchHref, systemHref } from './nav'
 
 describe('routes', () => {
   it('parses app pages and defaults to home', () => {
@@ -11,7 +12,7 @@ describe('routes', () => {
     expect(r.key).toBe('s/ema/backtest')
     expect(r.strategy?.id).toBe('ema')
     expect(r.page?.label).toBe('Backtest')
-    expect(parseHash('#/s/52w/whatever').key).toBe('s/52w/overview')
+    expect(parseHash('#/s/52w/whatever').key).toBe('s/52w/today')
     expect(parseHash('#/s/unknown/x').key).toBe('home')
   })
   it('reads ?params', () => {
@@ -19,11 +20,31 @@ describe('routes', () => {
     expect(parseHash('#/holdings?tab=check').params.tab).toBe('check')
   })
   it('keeps old links working', () => {
-    expect(parseHash('#/scanner').key).toBe('s/52w/signals')
-    expect(parseHash('#/dashboard').key).toBe('s/52w/overview')
+    expect(parseHash('#/scanner').key).toBe('s/52w/today')
+    expect(parseHash('#/scanner').params.tab).toBe('candidates')
+    expect(parseHash('#/dashboard').key).toBe('s/52w/today')
     expect(parseHash('#/portfolio').params.tab).toBe('trades')
-    expect(parseHash('#/ema-signal').key).toBe('s/ema/signal')
+    expect(parseHash('#/ema-signal').key).toBe('s/ema/today')
     expect(parseHash('#/tally').key).toBe('holdings')
+  })
+  it('maps old page ids of a system to the unified menu', () => {
+    expect(parseHash('#/s/52w/overview').key).toBe('s/52w/today')
+    expect(parseHash('#/s/52w/signals').params.tab).toBe('candidates')
+    expect(parseHash('#/s/52w/settings').key).toBe('s/52w/rules')
+    expect(parseHash('#/s/ema/signal').key).toBe('s/ema/today')
+  })
+  it('every system has the same core pages, in the same order', () => {
+    for (const s of STRATEGIES) {
+      const ids = s.pages.map((p) => p.id).filter((id) => id !== 'autopilot')
+      expect(ids).toEqual(['today', 'positions', 'backtest', 'rules'])
+      expect(s.pages.some((p) => p.id === 'autopilot')).toBe(s.horizon === 'intraday')
+    }
+  })
+  it('switching system keeps the page when the other system has it', () => {
+    const [b, e] = STRATEGIES
+    expect(switchHref(b, 'backtest')).toBe('#/s/52w/backtest')
+    expect(switchHref(b, 'autopilot')).toBe('#/s/52w/today')
+    expect(switchHref(e, 'autopilot')).toBe('#/s/ema/autopilot')
   })
   it('builds links', () => {
     expect(href('books')).toBe('#/books')

@@ -9,7 +9,8 @@ import { href } from './app/nav'
 import AppSidebar from './app/AppSidebar'
 import MobileNav from './app/MobileNav'
 import OfflineBanner from './app/OfflineBanner'
-import { parseHash, systemHref, type AppPageId, type Route } from './app/nav'
+import { parseHash, rememberSystem, type AppPageId, type Route } from './app/nav'
+import SystemSwitcher from './app/SystemSwitcher'
 import type { ComponentType } from 'react'
 import type { UpstoxStatus } from './types/api'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -28,7 +29,9 @@ function useRoute() {
   const [route, setRoute] = useState(() => parseHash())
   useEffect(() => {
     const onHash = () => {
-      setRoute(parseHash())
+      const r = parseHash()
+      if (r.strategy) rememberSystem(r.strategy.id)
+      setRoute(r)
       window.scrollTo({ top: 0 })
     }
     window.addEventListener('hashchange', onHash)
@@ -52,12 +55,11 @@ function useConnectUpstoxAction(upstox: UpstoxStatus | undefined) {
 
 function Title({ route }: { route: Route }) {
   if (!route.strategy) return <h1 className="truncate text-base font-semibold">{route.label}</h1>
-  const s = route.strategy
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
-      <a href={systemHref(s.id, s.pages[0].id)} className="hidden truncate text-sm text-muted-foreground hover:text-foreground sm:inline">{s.name}</a>
-      <LuChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:inline" />
-      <h1 className="truncate text-base font-semibold"><span className="sm:hidden">{s.short} · </span>{route.label}</h1>
+    <div className="flex min-w-0 items-center gap-1">
+      <SystemSwitcher current={route.strategy} page={route.page?.id} compact className="shrink-0" />
+      <LuChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+      <h1 className="truncate text-base font-semibold">{route.label}</h1>
     </div>
   )
 }

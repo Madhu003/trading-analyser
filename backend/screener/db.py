@@ -206,6 +206,35 @@ class OptionPosition(Base):
     closed_at: Mapped[str | None] = mapped_column(String)
     updated_at: Mapped[str | None] = mapped_column(String)
     mode: Mapped[str | None] = mapped_column(String, default="live")       # live | paper
+    segment: Mapped[str | None] = mapped_column(String, default="option")  # option | equity (intraday shares)
+    plan_id: Mapped[int | None] = mapped_column(Integer, index=True)        # set when the day-plan autopilot traded it
+    exit_wanted: Mapped[str | None] = mapped_column(String)                 # autopilot: why it should be sold (retried)
+
+
+class DayPlan(Base):
+    """An intraday autopilot plan for one trading day: budget, stocks, rules. Armed only after a confirmation."""
+    __tablename__ = "day_plans"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    date: Mapped[str] = mapped_column(String, index=True)
+    system: Mapped[str] = mapped_column(String, default="ema")
+    mode: Mapped[str] = mapped_column(String)                 # live | paper, fixed when armed
+    status: Mapped[str] = mapped_column(String)               # armed | running | paused | stopped | done
+    config: Mapped[str] = mapped_column(Text)                 # JSON PlanConfig
+    state: Mapped[str | None] = mapped_column(Text)           # JSON engine state (last candle seen per stock ...)
+    created_at: Mapped[str | None] = mapped_column(String)
+    ended_at: Mapped[str | None] = mapped_column(String)
+    end_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class PlanEvent(Base):
+    """What the autopilot did and why (shown as the plan's activity log)."""
+    __tablename__ = "plan_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(Integer, index=True)
+    time: Mapped[str] = mapped_column(String)
+    level: Mapped[str] = mapped_column(String, default="info")   # info | trade | warn | error
+    symbol: Mapped[str | None] = mapped_column(String)
+    message: Mapped[str] = mapped_column(Text)
 
 
 class JournalEntry(Base):

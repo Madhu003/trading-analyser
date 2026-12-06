@@ -29,7 +29,7 @@ export default function SettingsPage() {
       <Section title="System rules" description="Each system keeps its own settings.">
         <ul className="divide-y text-sm">
           {STRATEGIES.map((s) => {
-            const p = s.pages.find((x) => x.id === 'settings') || s.pages.find((x) => x.id === 'backtest') || s.pages[0]
+            const p = s.pages.find((x) => x.id === 'rules') || s.pages[0]
             const Icon = s.icon
             return (
               <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">

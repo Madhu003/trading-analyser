@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react'
-import { Collapsible } from 'radix-ui'
 import { useTheme } from 'next-themes'
-import { LuChartCandlestick, LuChevronRight, LuLogOut, LuMoon, LuSun } from 'react-icons/lu'
+import { LuChartCandlestick, LuLogOut, LuMoon, LuSun } from 'react-icons/lu'
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu,
-  SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarRail,
+  SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useAuth } from '../auth/AuthProvider'
 import InstallAppButton from '../components/InstallAppButton'
 import { STRATEGIES } from '../strategies'
-import { APP_PAGES, href, systemHref, type AppPageId, type Route } from './nav'
+import { APP_PAGES, href, lastSystem, rememberSystem, systemHref, type AppPageId, type Route } from './nav'
+import SystemSwitcher from './SystemSwitcher'
 import type { Strategy } from '../strategies'
 
 interface LinkProps { to: string; page: AppPageId; active: boolean; badge?: number; onNavigate: () => void }
@@ -27,44 +26,22 @@ function Link({ to, page, active, badge, onNavigate }: LinkProps) {
   )
 }
 
-/** One trading system: a folder that opens to its pages. */
-function SystemMenu({ s, route, onNavigate }: { s: Strategy; route: Route; onNavigate: () => void }) {
-  const active = route.strategy?.id === s.id
-  const [open, setOpen] = useState(active)
-  const { state, isMobile } = useSidebar()
-  useEffect(() => { if (active) setOpen(true) }, [active])
-  const Icon = s.icon
-  if (state === 'collapsed' && !isMobile) {   // icon-only sidebar: the icon opens the system's first page
-    return (
-      <SidebarMenuItem>
-        <SidebarMenuButton asChild tooltip={s.name} isActive={active}>
-          <a href={systemHref(s.id, s.pages[0].id)}><Icon /><span>{s.name}</span></a>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    )
-  }
+/** The current system's pages: the same menu for every system. */
+function SystemPages({ s, route, onNavigate }: { s: Strategy; route: Route; onNavigate: () => void }) {
+  const here = route.strategy?.id === s.id
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} asChild>
-      <SidebarMenuItem className="group/collapsible">
-        <Collapsible.Trigger asChild>
-          <SidebarMenuButton tooltip={s.name} isActive={active && !open}>
-            <Icon /><span className="truncate">{s.name}</span>
-            <LuChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-          </SidebarMenuButton>
-        </Collapsible.Trigger>
-        <Collapsible.Content>
-          <SidebarMenuSub>
-            {s.pages.map((p) => (
-              <SidebarMenuSubItem key={p.id}>
-                <SidebarMenuSubButton asChild isActive={active && route.page?.id === p.id}>
-                  <a href={systemHref(s.id, p.id)} onClick={onNavigate}><span>{p.label}</span></a>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
-            ))}
-          </SidebarMenuSub>
-        </Collapsible.Content>
-      </SidebarMenuItem>
-    </Collapsible.Root>
+    <>
+      {s.pages.map((p) => {
+        const Icon = p.icon
+        return (
+          <SidebarMenuItem key={p.id}>
+            <SidebarMenuButton asChild isActive={here && route.page?.id === p.id} tooltip={`${s.short} · ${p.label}`}>
+              <a href={systemHref(s.id, p.id)} onClick={() => { rememberSystem(s.id); onNavigate() }}><Icon /><span>{p.label}</span></a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        )
+      })}
+    </>
   )
 }
 
@@ -80,8 +57,9 @@ function ThemeToggle() {
 
 export default function AppSidebar({ route, activeOrders }: { route: Route; activeOrders: number }) {
   const { user, signOut } = useAuth()
-  const { isMobile, setOpenMobile } = useSidebar()
+  const { isMobile, setOpenMobile, state } = useSidebar()
   const close = () => { if (isMobile) setOpenMobile(false) }
+  const system = route.strategy || lastSystem()
   const is = (k: string) => route.key === k
 
   return (
@@ -112,11 +90,11 @@ export default function AppSidebar({ route, activeOrders }: { route: Route; acti
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel>Systems</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {STRATEGIES.map((s) => <SystemMenu key={s.id} s={s} route={route} onNavigate={close} />)}
-            </SidebarMenu>
+          <SidebarGroupLabel>System</SidebarGroupLabel>
+          <SidebarGroupContent className="space-y-1">
+            {state === 'collapsed' && !isMobile ? null
+              : <SystemSwitcher current={system} page={route.page?.id} onNavigate={close} />}
+            <SidebarMenu><SystemPages s={system} route={route} onNavigate={close} /></SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 

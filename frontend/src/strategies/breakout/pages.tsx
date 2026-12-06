@@ -73,6 +73,20 @@ export function Signals() {
   return <NeedsRun>{b.result && <SignalsTable result={b.result} />}</NeedsRun>
 }
 
+type TodayTab = 'overview' | 'candidates'
+const TODAY_TABS: { id: TodayTab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'candidates', label: 'Buy candidates' }]
+
+/** Today: the latest scan's overview and the stocks to buy now (each buy opens the confirmation popup). */
+export function Today({ params }: { params?: Record<string, string> }) {
+  const [tab, setTab] = useState<TodayTab>(params?.tab === 'candidates' ? 'candidates' : 'overview')
+  return (
+    <div className="space-y-4">
+      <Tabs value={tab} onChange={setTab} items={TODAY_TABS} />
+      {tab === 'overview' ? <Overview /> : <Signals />}
+    </div>
+  )
+}
+
 export function Positions() {
   return <ToolPortfolioPage />
 }

@@ -11,7 +11,7 @@ from .books import JournalRepository, StorageRepository
 from .market import PriceRepository, UniverseRepository
 from .runs import RunRepository
 from .system import KeyValueRepository, PushSubscriptionRepository, StatsRepository
-from .trading import OptionPositionRepository, OrderRepository, ToolPositionRepository
+from .trading import DayPlanRepository, OptionPositionRepository, OrderRepository, ToolPositionRepository
 
 
 class Repositories:
@@ -30,6 +30,7 @@ class Repositories:
         self.journal = JournalRepository(db)
         self.options = OptionPositionRepository(db)
         self.storage = StorageRepository(db)
+        self.plans = DayPlanRepository(db)
 
     @classmethod
     def for_schema(cls, schema: str | None = None) -> "Repositories":
@@ -38,4 +39,4 @@ class Repositories:
 
 __all__ = ["Repositories", "RunRepository", "UniverseRepository", "PriceRepository", "OrderRepository",
            "ToolPositionRepository", "KeyValueRepository", "StatsRepository", "PushSubscriptionRepository",
-           "JournalRepository", "StorageRepository", "OptionPositionRepository"]
+           "JournalRepository", "StorageRepository", "OptionPositionRepository", "DayPlanRepository"]
