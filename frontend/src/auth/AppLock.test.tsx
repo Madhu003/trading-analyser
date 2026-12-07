@@ -13,9 +13,16 @@ vi.mock('./AuthProvider', () => ({
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); signOut.mockClear() })
 
 describe('AppLock', () => {
-  it('shows the app straight away when no lock is set', () => {
+  it('is on by default: with no lock yet it asks to set one up before showing the app', async () => {
     render(<AppLock><p>the app</p></AppLock>)
-    expect(screen.getByText('the app')).toBeInTheDocument()
+    expect(screen.queryByText('the app')).not.toBeInTheDocument()
+    expect(screen.getByText('Lock this app')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Set an app PIN/ }))
+    await userEvent.type(screen.getByLabelText('New PIN'), '1357')
+    await userEvent.type(screen.getByLabelText('Repeat PIN'), '1357')
+    await userEvent.click(screen.getByRole('button', { name: /Save PIN/ }))
+    expect(await screen.findByText('the app')).toBeInTheDocument()
+    expect(loadLock('u1')?.method).toBe('pin')
   })
 
   it('asks for the PIN on start and opens with the right one', async () => {

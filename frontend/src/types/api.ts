@@ -824,7 +824,7 @@ export interface AutoPilotStatus {
 export type AutoPilotPreview = Omit<OrderPreview<PlanConfig>, 'action'> & { action: 'ARM' }
 
 // ── family wealth dashboard ──────────────────────────────────────────────────
-export type WealthCategory = 'equity' | 'debt' | 'mf'
+export type WealthCategory = 'equity' | 'mf' | 'gold' | 'bonds' | 'bank' | 'debt'
 export interface WealthItem {
   id: number
   owner: string
@@ -837,12 +837,24 @@ export interface WealthItem {
 }
 export interface NewWealthItem { owner: string; category: WealthCategory; name: string; value: number | string; invested?: number | string | null; note?: string }
 export type WealthTotals = Record<WealthCategory, number> & { total: number; invested: number }
-export interface WealthUpstox { ok: boolean; error: string | null; value: number; invested: number; count: number }
+export interface WealthUpstoxRow { name: string; detail: string | null; qty: number | null; value: number; invested: number }
+export interface WealthUpstoxPart { ok: boolean; error: string | null; count: number; value: number; invested: number; items: WealthUpstoxRow[] }
+export interface WealthUpstox {
+  ok: boolean
+  error: string | null
+  value: number
+  invested: number
+  count: number
+  /** equity = demat shares, gold = sovereign gold bonds / gold ETFs, mf = mutual funds */
+  parts: Partial<Record<WealthCategory, WealthUpstoxPart>>
+}
 export interface Wealth {
   people: string[]
   /** whose equity includes the live Upstox demat holdings (null = nobody) */
   upstox_owner: string | null
   categories: Record<WealthCategory, string>
+  /** types that come live from Upstox for its owner */
+  upstox_categories: WealthCategory[]
   items: WealthItem[]
   upstox: WealthUpstox | null
   by_person: Record<string, WealthTotals>

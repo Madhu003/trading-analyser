@@ -165,7 +165,7 @@ the app has no e-mail/password form, and the backend refuses tokens from any oth
 
 ### App lock (per device)
 
-**Settings → App lock** adds a lock on top of the Google sign-in. It uses the phone's own unlock (fingerprint, face or
+The app lock is **always on**, on top of the Google sign-in. The first time the app opens on a device, it asks you to set the lock up before it shows anything. **Settings → App lock** changes the unlock method or the lock time. It uses the phone's own unlock (fingerprint, face or
 screen-lock PIN, through WebAuthn) or an app PIN of 4–8 digits. The app locks when it is opened, and again after it has
 been in the background for the time you pick: right away, or after 1, 5 or 15 minutes. A reload inside that time,
 such as coming back from the Upstox login, doesn't lock it again.
@@ -173,8 +173,8 @@ such as coming back from the Upstox login, doesn't lock it again.
 - Only this device keeps the lock. It is stored in localStorage for each Google account, and the PIN is saved only as
   a PBKDF2 hash. The server still checks the Google sign-in on every call.
 - After 3 wrong PINs you have to wait, and the wait gets longer each time. After 10 wrong PINs the app signs out.
-  **Can't unlock? Sign in with Google again** turns the lock off on that device.
-- Turning the lock off needs the same unlock first. Phone unlock needs https (the deployed site) or localhost.
+  **Can't unlock? Sign in with Google again** lets you set a new lock on that device.
+- Changing the unlock method needs the current unlock first. Phone unlock needs https (the deployed site) or localhost.
 
 ## Install as an app (PWA)
 
@@ -216,18 +216,25 @@ The app is built with `vite-plugin-pwa`, and the icons are in `frontend/public/i
 
 ## Family wealth (menu: Family wealth)
 
-This page is a dashboard of what the family owns. Each person (Madhu and Meena by default) has three types:
-**equity**, **debt** and **mutual funds**. The page shows:
+This page is a dashboard of what the family owns. Each person (Madhu and Meena by default) is split into six types:
+**Equity**, **Mutual funds**, **Gold bonds**, **Corporate bonds**, **Bank accounts** and **FD / PPF / other**.
 
-- the family total and each type's share of it;
-- a card for each person with a bar that splits their money by type;
-- a person × type table with totals for each row and column;
-- the list of entries.
+The page shows:
 
-You type the entries in yourself (FDs, PPF, mutual fund statements, another demat account). Each entry has today's
-value and, if you want, the amount invested, which is used to show the gain. The live **Upstox demat holdings** of
-this app's account are added to one person's equity automatically. **People** on the page sets who that is, or turns it
-off. If Upstox isn't connected, the rest of the dashboard still shows.
+- the family total with an allocation ring;
+- a card for each person with their share of the family total;
+- a type × person table with totals for each row and column;
+- the entries, grouped by type.
+
+- **Madhu (owner of this app's Upstox account):** equity, mutual funds and gold bonds come live from Upstox.
+  - Demat holdings: sovereign gold bonds (`SGB…`) and gold ETFs count as gold, and everything else counts as equity.
+  - Mutual funds: from `GET /v2/mf/holdings`.
+  - Corporate bonds and bank accounts are typed in.
+- **Meena:** everything is typed in.
+- **Entries you type in:** each one is any name with today's value. The amount invested is optional and is used to
+  show the gain.
+- **People** on the page changes the list of people, and whose account the Upstox holdings belong to.
+- **When Upstox can't be read:** only that part is left out, and the page says so.
 
 - API: `GET /api/wealth`, `POST/PUT/DELETE /api/wealth/items[/{id}]`, `PUT /api/wealth/settings`.
 - Storage: the entries are in the `wealth_items` table, and the people list is in kv `wealth_settings`.

@@ -17,3 +17,12 @@ describe('wealth page', () => {
     expect(gainPct({ total: 50, invested: 0 })).toBeNull()
   })
 })
+
+describe('compact money', () => {
+  it('uses lakh and crore', async () => {
+    const { compact } = await import('./WealthPage')
+    expect(compact(1234567)).toBe('₹12.35 L')
+    expect(compact(25_000_000)).toBe('₹2.50 Cr')
+    expect(compact(5000)).toBe('₹5,000')
+  })
+})

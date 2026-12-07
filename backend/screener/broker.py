@@ -140,6 +140,26 @@ class Broker:
                         "gtt_id": plan.get("gtt_id"), "tool_position_id": plan.get("id")})
         return sorted(out, key=lambda r: -(r["value"] or 0))
 
+    def mf_holdings(self) -> list[dict]:
+        """Mutual funds held through Upstox (name, units, NAV, value)."""
+        rows = self.sdk.MutualFundApi(self.api).get_mutual_fund_holdings().data or []
+        out = []
+        for h in rows:
+            get = (lambda k: h.get(k)) if isinstance(h, dict) else (lambda k: getattr(h, k, None))
+            fund = get("fund")
+            if isinstance(fund, dict):
+                name = fund.get("name") or fund.get("fund_name") or fund.get("scheme_name") or fund.get("isin")
+            else:
+                name = fund
+            qty = float(get("quantity") or 0)
+            if qty <= 0:
+                continue
+            avg, last = float(get("average_price") or 0), float(get("last_price") or 0)
+            out.append({"name": str(name or get("instrument_key") or "Mutual fund"), "qty": qty,
+                        "folio": get("folio"), "avg_price": avg, "last_price": last,
+                        "invested": round(avg * qty, 2), "value": round(last * qty, 2)})
+        return sorted(out, key=lambda r: -r["value"])
+
     def positions(self) -> list[dict]:
         rows = self.sdk.PortfolioApi(self.api).get_positions(V).data or []
         return [{"symbol": _sym(p), "product": p.product, "qty": p.quantity, "avg_price": p.average_price,

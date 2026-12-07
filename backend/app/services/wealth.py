@@ -1,8 +1,9 @@
 """
 Family wealth dashboard: what each person (Madhu, Meena …) holds in equity, debt and mutual funds, and the totals.
 
-Entries are typed in by hand (FDs, PPF, MF statements, another demat …). One person's equity can also include the
-live Upstox demat holdings of this app's account, so that part never needs updating.
+Entries are typed in by hand (bank accounts, corporate bonds, FDs …). For the person who owns this app's Upstox
+account (Madhu by default) equity, mutual funds and sovereign gold bonds also come live from Upstox, so those never
+need updating; everyone else's are typed in.
 """
 from __future__ import annotations
 
@@ -15,7 +16,23 @@ from screener.settings import Settings
 from ..errors import AppError, NotFound, Unprocessable
 from .broker import BrokerService
 
-CATEGORIES = {"equity": "Equity", "debt": "Debt", "mf": "Mutual funds"}
+CATEGORIES = {
+    "equity": "Equity",
+    "mf": "Mutual funds",
+    "gold": "Gold bonds",
+    "bonds": "Corporate bonds",
+    "bank": "Bank accounts",
+    "debt": "FD / PPF / other",
+}
+# types Upstox fills in for its owner
+UPSTOX_CATEGORIES = ("equity", "mf", "gold")
+
+
+def is_gold(h: dict) -> bool:
+    """Sovereign gold bonds (SGB…) and gold ETFs count as gold, everything else in the demat as equity."""
+    sym = str(h.get("symbol") or "").upper()
+    name = str(h.get("name") or "").upper()
+    return sym.startswith("SGB") or "SOVEREIGN GOLD" in name or ("GOLD" in sym and ("ETF" in name or "BEES" in sym))
 DEFAULT_PEOPLE = ["Madhu", "Meena"]
 SETTINGS_KEY = "wealth_settings"
 MAX_PEOPLE = 8
@@ -85,10 +102,10 @@ class WealthService:
             raise Unprocessable(f"Owner must be one of {', '.join(people)}")
         category = str(raw.get("category") or "")
         if category not in CATEGORIES:
-            raise Unprocessable("Type must be equity, debt or mf")
+            raise Unprocessable(f"Type must be one of {', '.join(CATEGORIES)}")
         name = " ".join(str(raw.get("name") or "").split())[:120]
         if not name:
-            raise Unprocessable("Name is required (e.g. SBI FD, PPF, Parag Parikh Flexi Cap)")
+            raise Unprocessable("Name is required (e.g. HDFC savings, SBI FD, a bond's name)")
         return {"owner": owner, "category": category, "name": name,
                 "value": _money(raw.get("value"), "Current value", True),
                 "invested": _money(raw.get("invested"), "Invested"),
@@ -109,23 +126,42 @@ class WealthService:
         return self.dashboard(live=False)
 
     # ---------------------------------------------------------------- dashboard
-    def _upstox(self) -> dict:
-        """Live demat holdings of the connected Upstox account (or why they couldn't be read)."""
+    def _part(self, fn) -> tuple[list[dict], str | None]:
         try:
-            rows = BrokerService(self.s).holdings()
+            return fn(), None
         except AppError as exc:
-            return {"ok": False, "error": exc.detail, "value": 0.0, "invested": 0.0, "count": 0}
+            return [], exc.detail
         except Exception as exc:  # never let the dashboard fail because of Upstox
-            return {"ok": False, "error": f"{exc.__class__.__name__}: {exc}"[:200], "value": 0.0, "invested": 0.0, "count": 0}
-        return {"ok": True, "error": None, "count": len(rows),
-                "value": round(sum(r.get("value") or 0 for r in rows), 2),
-                "invested": round(sum(r.get("invested") or 0 for r in rows), 2)}
+            return [], f"{exc.__class__.__name__}: {exc}"[:200]
+
+    def _upstox(self) -> dict:
+        """Live Upstox holdings by type: demat shares (equity), sovereign gold bonds / gold ETFs (gold), mutual funds."""
+        broker = BrokerService(self.s)
+        demat, demat_err = self._part(broker.holdings)
+        funds, mf_err = self._part(broker.mf_holdings) if not demat_err else ([], demat_err)
+        rows = {"equity": [], "gold": [], "mf": []}
+        for h in demat:
+            rows["gold" if is_gold(h) else "equity"].append(
+                {"name": h.get("symbol"), "detail": h.get("name"), "qty": h.get("qty"),
+                 "value": round(h.get("value") or 0, 2), "invested": round(h.get("invested") or 0, 2)})
+        for f in funds:
+            rows["mf"].append({"name": f["name"], "detail": f"folio {f['folio']}" if f.get("folio") else None, "qty": f["qty"],
+                               "value": f["value"], "invested": f["invested"]})
+        parts = {}
+        for cat, items in rows.items():
+            err = mf_err if cat == "mf" else demat_err
+            parts[cat] = {"ok": err is None, "error": err, "count": len(items), "items": items,
+                          "value": round(sum(x["value"] for x in items), 2), "invested": round(sum(x["invested"] for x in items), 2)}
+        ok = [p for p in parts.values() if p["ok"]]
+        return {"ok": bool(ok), "error": demat_err or mf_err, "parts": parts,
+                "value": round(sum(p["value"] for p in ok), 2), "invested": round(sum(p["invested"] for p in ok), 2),
+                "count": sum(p["count"] for p in ok)}
 
     def dashboard(self, live: bool = True) -> dict:
         cfg = self.settings()
         items = self.repos.wealth.all()
         upstox = self._upstox() if live and cfg["upstox_owner"] else None
-        return {**cfg, "categories": CATEGORIES, "items": items, "upstox": upstox,
+        return {**cfg, "categories": CATEGORIES, "upstox_categories": list(UPSTOX_CATEGORIES), "items": items, "upstox": upstox,
                 **self.totals(cfg["people"], items, cfg["upstox_owner"], upstox)}
 
     @staticmethod
@@ -138,9 +174,11 @@ class WealthService:
                 continue
             t[it["category"]] += it["value"] or 0
             t["invested"] += it["invested"] if it.get("invested") is not None else (it["value"] or 0)
-        if upstox and upstox.get("ok") and upstox_owner in by_person:
-            by_person[upstox_owner]["equity"] += upstox["value"]
-            by_person[upstox_owner]["invested"] += upstox["invested"]
+        if upstox and upstox_owner in by_person:
+            for cat, part in (upstox.get("parts") or {}).items():
+                if part.get("ok"):
+                    by_person[upstox_owner][cat] += part["value"]
+                    by_person[upstox_owner]["invested"] += part["invested"]
         overall = _blank_totals()
         for t in by_person.values():
             t["total"] = sum(t[c] for c in CATEGORIES)

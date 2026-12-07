@@ -8,6 +8,7 @@ import {
   type LockConfig, MAX_FAILS, PIN_LENGTH, checkPin, clearLock, deviceError, failCount, loadLock, markSeen,
   recordFail, resetFails, saveLock, shouldRelock, startsLocked, verifyDevice, waitAfter,
 } from '@/lib/applock'
+import { LockSetup } from '../components/AppLockCard'
 import { useAuth } from './AuthProvider'
 import { AuthShell } from './LoginPage'
 
@@ -24,6 +25,26 @@ export function useAppLock(): AppLockState {
   const c = useContext(Ctx)
   if (!c) throw new Error('useAppLock must be used inside <AppLock>')
   return c
+}
+
+/** First open on a device: the lock is required, so choose how to unlock before the app shows. */
+function SetupScreen({ onSave }: { onSave: (c: LockConfig) => void }) {
+  const { user, signOut } = useAuth()
+  return (
+    <AuthShell>
+      <Card>
+        <CardHeader className="items-center text-center">
+          <span className="mx-auto mb-1 flex size-12 items-center justify-center rounded-full bg-muted"><LuLock className="size-5" /></span>
+          <CardTitle>Lock this app</CardTitle>
+          <CardDescription>This app shows your money and places real orders, so it is locked on every device. Choose how {user?.email ? <b>{user.email}</b> : 'you'} unlock it here.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <LockSetup onSave={onSave} />
+          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => signOut()}><LuLogOut /> Sign out</Button>
+        </CardContent>
+      </Card>
+    </AuthShell>
+  )
 }
 
 /** Inside the Google sign-in: shows the lock screen instead of the app while this device is locked. */
@@ -68,7 +89,8 @@ export default function AppLock({ children }: { children: ReactNode }) {
   const unlock = useCallback(() => { resetFails(uid); markSeen(uid); setLocked(false) }, [uid])
 
   const value = useMemo(() => ({ config, setConfig, lockNow }), [config, setConfig, lockNow])
-  if (config && locked) return <LockScreen uid={uid} config={config} onUnlock={unlock} />
+  if (!config) return <SetupScreen onSave={(c) => { setConfig(c); setLocked(false) }} />
+  if (locked) return <LockScreen uid={uid} config={config} onUnlock={unlock} />
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
@@ -158,7 +180,7 @@ function LockScreen({ uid, config, onUnlock }: { uid: string; config: LockConfig
           </Button>
         </CardContent>
       </Card>
-      <p className="mt-4 text-center text-xs text-muted-foreground">Signing in with Google again turns the lock off on this device; set it again in Settings.</p>
+      <p className="mt-4 text-center text-xs text-muted-foreground">After signing in with Google again you set a new unlock on this device.</p>
     </AuthShell>
   )
 }

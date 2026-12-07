@@ -48,6 +48,9 @@ class BrokerService:
     def holdings(self) -> list[dict]:
         return self._call(lambda: self._broker().holdings())
 
+    def mf_holdings(self) -> list[dict]:
+        return self._call(lambda: self._broker().mf_holdings())
+
     def positions(self) -> list[dict]:
         return self._call(lambda: self._broker().positions())
 
