@@ -149,16 +149,22 @@ The file and its tables are created on first start.
 
 ## Sign-in (Firebase Authentication)
 
-The web app opens on a sign-in page with two ways in: **Continue with Google**, or **e-mail + password** (Firebase).
-The page can also create a password account and send a reset link for a forgotten password.
+The web app opens on a sign-in page with only two ways in: **Continue with Google**, or **e-mail + password**
+(Firebase). The page can't create accounts or reset passwords, because real money is involved.
 
-A new password account must verify its e-mail first. Firebase sends a link, and the app stays on a "Verify your e-mail"
-screen until the link is opened. The backend refuses any token whose e-mail isn't verified, so nobody can register
-someone else's address. Other providers (anonymous, phone) are refused.
+- **New accounts:** sign-up is switched off in Firebase (`disabledUserSignup`), so a sign-up attempt gets
+  `ADMIN_ONLY_OPERATION`. The owner adds accounts and sets passwords in the Firebase console (**Authentication → Users**).
+- **Passwords:** Firebase requires at least 12 characters with upper and lower case letters and a number.
+- **Account discovery:** Firebase's email-enumeration protection is on, so the sign-in page doesn't reveal which emails
+  have accounts.
+- **Verified email:** a password account still needs a verified email. The backend refuses unverified tokens.
+- **Sessions:** a session lasts `AUTH_MAX_SESSION_DAYS` (default 30, at most 90). After that you sign in again.
+- **Other providers** (anonymous, phone) are refused.
+- **Emails:** the app never emails, texts or calls for a password, PIN or OTP, and never sends sign-in links.
 
 - **Backend check:** every API call carries the Firebase ID token. The backend verifies it against Google's public
   keys, the project (`FIREBASE_PROJECT_ID`) and the expiry. The sign-in provider must be `google.com` or `password`,
-  `email_verified` must be true, and only emails listed in `AUTH_ALLOWED_EMAILS` get in. If either setting is missing,
+  `email_verified` must be true, the sign-in must be newer than `AUTH_MAX_SESSION_DAYS` (default 30), and only emails listed in `AUTH_ALLOWED_EMAILS` get in. If either setting is missing,
   every call is refused.
 - **Public routes:** only `/api/health` and the Upstox redirect work without signing in.
 - **Setup:**

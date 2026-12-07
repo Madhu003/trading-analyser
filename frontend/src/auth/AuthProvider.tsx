@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  type User, type UserCredential, createUserWithEmailAndPassword, getRedirectResult, onIdTokenChanged, reload, sendEmailVerification,
-  sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut as fbSignOut,
+  type User, type UserCredential, getRedirectResult, onIdTokenChanged, reload, sendEmailVerification,
+  signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut as fbSignOut,
 } from 'firebase/auth'
 import { auth, googleProvider } from '@/lib/firebase'
 import { queryClient } from '../api/queries'
@@ -17,9 +17,6 @@ export interface AuthState {
   google: () => Promise<UserCredential | void>
   /** e-mail + password */
   emailSignIn: (email: string, password: string) => Promise<UserCredential>
-  /** new password account: also sends the verification e-mail (the app opens only after it is clicked) */
-  emailSignUp: (email: string, password: string) => Promise<UserCredential>
-  resetPassword: (email: string) => Promise<void>
   resendVerification: () => Promise<void>
   /** after clicking the verification link: reload the user and get a token that says "verified" */
   refreshUser: () => Promise<boolean>
@@ -54,9 +51,9 @@ export function authMessage(e: unknown): string {
     'auth/user-not-found': 'Wrong e-mail or password.',
     'auth/invalid-email': 'That doesn’t look like an e-mail address.',
     'auth/missing-password': 'Enter your password.',
-    'auth/weak-password': 'Use a longer password (at least 8 characters).',
-    'auth/email-already-in-use': 'There is already an account with this e-mail — sign in, or use “Forgot password”.',
-    'auth/missing-email': 'Enter your e-mail first.',
+    'auth/weak-password': 'That password is too weak — use at least 12 characters with upper and lower case letters and a number.',
+    'auth/password-does-not-meet-requirements': 'That password is too weak — use at least 12 characters with upper and lower case letters and a number.',
+    'auth/admin-restricted-operation': 'New accounts are added by the owner only.',
     'auth/web-storage-unsupported': 'This browser blocks the storage sign-in needs — turn off private mode and try again.',
   }
   return messages[code] || err?.message || 'Something went wrong'
@@ -111,21 +108,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return signInWithEmailAndPassword(auth, email.trim(), password)
   }, [])
 
-  const emailSignUp = useCallback(async (email: string, password: string) => {
-    setDenied(null)
-    if (!auth) throw new Error('Sign-in isn’t configured')
-    if (password.length < 8) throw Object.assign(new Error('weak'), { code: 'auth/weak-password' })
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
-    await sendEmailVerification(cred.user)
-    return cred
-  }, [])
-
-  const resetPassword = useCallback(async (email: string) => {
-    if (!auth) throw new Error('Sign-in isn’t configured')
-    if (!email.trim()) throw Object.assign(new Error('missing'), { code: 'auth/missing-email' })
-    await sendPasswordResetEmail(auth, email.trim())
-  }, [])
-
   const resendVerification = useCallback(async () => {
     if (auth?.currentUser) await sendEmailVerification(auth.currentUser)
   }, [])
@@ -146,12 +128,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     redirectError,
     google,
     emailSignIn,
-    emailSignUp,
-    resetPassword,
     resendVerification,
     refreshUser,
     signOut,
-  }), [user, version, denied, redirectError, google, emailSignIn, emailSignUp, resetPassword, resendVerification, refreshUser, signOut])
+  }), [user, version, denied, redirectError, google, emailSignIn, resendVerification, refreshUser, signOut])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

@@ -21,84 +21,58 @@ export function AuthShell({ children }: { children: ReactNode }) {
   )
 }
 
-type Mode = 'signin' | 'signup' | 'reset'
-
-/** Google, or e-mail + password (Firebase). Only approved e-mails get in — the backend checks every call. */
+/** Sign in only — no sign-up, no password reset here. Accounts and passwords are set by the owner in Firebase.
+ *  Google, or e-mail + password; only approved e-mails get in (the backend checks every call). */
 export default function LoginPage() {
   const a = useAuth()
-  const [mode, setMode] = useState<Mode>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [info, setInfo] = useState('')
 
   const run = (what: string, fn: () => Promise<unknown>) => async () => {
-    setBusy(what); setError(''); setInfo('')
+    setBusy(what); setError('')
     try { await fn() } catch (err) { setError(authMessage(err)) } finally { setBusy(null) }
   }
   const google = run('google', () => a.google())
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (mode === 'signin') run('email', () => a.emailSignIn(email, password))()
-    else if (mode === 'signup') run('email', () => a.emailSignUp(email, password))()
-    else run('email', async () => { await a.resetPassword(email); setInfo(`If ${email.trim()} has an account, a reset link is on its way. Open it, set a new password, then sign in.`); setMode('signin') })()
-  }
+  const submit = (e: FormEvent) => { e.preventDefault(); run('email', () => a.emailSignIn(email, password))() }
   const shown = error || a.redirectError
-  const title = mode === 'signup' ? 'Create an account' : mode === 'reset' ? 'Reset your password' : 'Sign in'
 
   return (
     <AuthShell>
       <Card>
         <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>{mode === 'signup' ? 'With your e-mail and a password. We’ll send a link to verify the e-mail.'
-            : mode === 'reset' ? 'We’ll e-mail you a link to set a new password.' : 'With Google, or your e-mail and password.'}</CardDescription>
+          <CardTitle>Sign in</CardTitle>
+          <CardDescription>With Google, or your e-mail and password.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {a.denied && <Alert variant="destructive"><AlertTitle>Access refused</AlertTitle><AlertDescription>{a.denied}</AlertDescription></Alert>}
           {shown && <Alert variant="destructive"><AlertDescription>{shown}</AlertDescription></Alert>}
-          {info && <Alert><AlertDescription>{info}</AlertDescription></Alert>}
 
-          {mode === 'signin' && (
-            <>
-              <Button size="lg" variant="outline" className="h-12 text-base" onClick={google} disabled={!!busy}>
-                {busy === 'google' ? <LuLoaderCircle className="animate-spin" /> : <FcGoogle className="size-5" />} Continue with Google
-              </Button>
-              <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
-            </>
-          )}
+          <Button size="lg" variant="outline" className="h-12 text-base" onClick={google} disabled={!!busy}>
+            {busy === 'google' ? <LuLoaderCircle className="animate-spin" /> : <FcGoogle className="size-5" />} Continue with Google
+          </Button>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
 
           <form onSubmit={submit} className="grid gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="login-email">E-mail</Label>
-              <Input id="login-email" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+              <Input id="login-email" type="email" autoComplete="username" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
-            {mode !== 'reset' && (
-              <div className="grid gap-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="login-password">Password</Label>
-                  {mode === 'signin' && <button type="button" className="text-xs text-primary underline-offset-4 hover:underline" onClick={() => { setMode('reset'); setError('') }}>Forgot password?</button>}
-                </div>
-                <Input id="login-password" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  minLength={mode === 'signup' ? 8 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} required />
-                {mode === 'signup' && <p className="text-xs text-muted-foreground">At least 8 characters.</p>}
-              </div>
-            )}
+            <div className="grid gap-1.5">
+              <Label htmlFor="login-password">Password</Label>
+              <Input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </div>
             <Button type="submit" size="lg" className="h-11" disabled={!!busy}>
-              {busy === 'email' ? <LuLoaderCircle className="animate-spin" /> : <LuMail />}
-              {mode === 'signup' ? 'Create account' : mode === 'reset' ? 'Send reset link' : 'Sign in with e-mail'}
+              {busy === 'email' ? <LuLoaderCircle className="animate-spin" /> : <LuMail />} Sign in
             </Button>
           </form>
-
-          <p className="text-center text-sm text-muted-foreground">
-            {mode === 'signin'
-              ? <>No password yet? <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => { setMode('signup'); setError('') }}>Create one</button></>
-              : <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => { setMode('signin'); setError('') }}>Back to sign in</button>}
-          </p>
         </CardContent>
       </Card>
-      <p className="mt-4 text-center text-xs text-muted-foreground">Only approved e-mails can use this app — it places real orders.</p>
+      <div className="mt-4 space-y-1 text-center text-xs text-muted-foreground">
+        <p>Only approved accounts can use this app — it places real orders.</p>
+        <p>This app never e-mails, texts or calls you for a password, PIN or OTP, and never sends sign-in links. Ignore anything that does.</p>
+      </div>
     </AuthShell>
   )
 }

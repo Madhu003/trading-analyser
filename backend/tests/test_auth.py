@@ -70,6 +70,10 @@ def main():
     assert refused(v, token(signer, aud="other-project"), SignInRequired), "other project"
     assert refused(v, token(signer, iss="https://securetoken.google.com/other"), SignInRequired), "wrong issuer"
     assert refused(v, token(signer, exp=int(time.time()) - 60, iat=int(time.time()) - 3700), SignInRequired), "expired"
+    old = int(time.time()) - 31 * 86400
+    assert refused(v, token(signer, auth_time=old), SignInRequired), "signed in more than 30 days ago"
+    assert v.verify(token(signer, auth_time=int(time.time()) - 29 * 86400)).email == "me@example.com"
+    assert refused(v, token(signer, auth_time=0), SignInRequired), "no sign-in time"
     other, _ = make_key()
     assert refused(v, token(other), SignInRequired), "signed by someone else's key"
     assert refused(v, "not-a-token", SignInRequired)

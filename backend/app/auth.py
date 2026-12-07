@@ -10,6 +10,8 @@ public signing certificates, and then checks:
     was clicked — otherwise anyone could create a password account with your address)
   • the e-mail is in AUTH_ALLOWED_EMAILS — anyone can create a Firebase account, but only the
     addresses listed there can use this app (it places real orders)
+  • the sign-in itself is recent: older than AUTH_MAX_SESSION_DAYS (default 30) -> sign in again, so a stolen
+    session can't be used for long (Firebase keeps a session forever on its own)
 Missing configuration fails closed: no FIREBASE_PROJECT_ID / AUTH_ALLOWED_EMAILS -> every call is refused.
 """
 from __future__ import annotations
@@ -52,14 +54,19 @@ class FirebaseVerifier:
     _certs_until = 0.0
     _lock = Lock()
 
-    def __init__(self, project_id: str, allowed_emails: set[str]):
+    def __init__(self, project_id: str, allowed_emails: set[str], max_session_days: float = 30):
         self.project_id = project_id
         self.allowed = allowed_emails
+        self.max_session_s = max_session_days * 86400
 
     @classmethod
     def from_env(cls) -> "FirebaseVerifier":
         emails = {e.strip().lower() for e in os.getenv(Env.AUTH_ALLOWED_EMAILS, "").split(",") if e.strip()}
-        return cls(os.getenv(Env.FIREBASE_PROJECT_ID, "").strip(), emails)
+        try:
+            days = float(os.getenv(Env.AUTH_MAX_SESSION_DAYS, "") or 30)
+        except ValueError:
+            days = 30
+        return cls(os.getenv(Env.FIREBASE_PROJECT_ID, "").strip(), emails, min(max(days, 0.01), 90))
 
     @classmethod
     def certs(cls) -> dict[str, str]:
@@ -83,6 +90,8 @@ class FirebaseVerifier:
             raise SignInRequired(f"Sign-in expired or invalid — sign in again ({exc.__class__.__name__})")
         if claims.get("iss") != ISSUER.format(project=self.project_id) or not claims.get("sub"):
             raise SignInRequired("Sign-in token is not from this app's Firebase project")
+        if time.time() - float(claims.get("auth_time") or 0) > self.max_session_s:
+            raise SignInRequired("For safety you sign in again every few weeks — sign in again")
         email = str(claims.get("email") or "").lower()
         provider = (claims.get("firebase") or {}).get("sign_in_provider")
         if provider not in ALLOWED_PROVIDERS:

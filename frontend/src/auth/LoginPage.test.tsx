@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const a = {
   user: null as unknown, denied: null, redirectError: null,
-  google: vi.fn(async () => {}), emailSignIn: vi.fn(async () => {}), emailSignUp: vi.fn(async () => {}),
-  resetPassword: vi.fn(async () => {}), resendVerification: vi.fn(async () => {}), refreshUser: vi.fn(async () => false), signOut: vi.fn(async () => {}),
+  google: vi.fn(async () => {}), emailSignIn: vi.fn(async () => {}), 
+  resendVerification: vi.fn(async () => {}), refreshUser: vi.fn(async () => false), signOut: vi.fn(async () => {}),
 }
 vi.mock('./AuthProvider', async (orig) => ({ ...(await orig<typeof import('./AuthProvider')>()), useAuth: () => a }))
 vi.mock('@/lib/firebase', () => ({ auth: null, googleProvider: {}, firebaseConfigured: true, idToken: async () => '' }))
@@ -31,26 +31,16 @@ describe('login page', () => {
     render(<LoginPage />)
     await userEvent.type(screen.getByLabelText('E-mail'), 'me@example.com')
     await userEvent.type(screen.getByLabelText('Password'), 'secret123')
-    await userEvent.click(screen.getByRole('button', { name: /Sign in with e-mail/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Sign in$/ }))
     expect(a.emailSignIn).toHaveBeenCalledWith('me@example.com', 'secret123')
   })
 
-  it('creates an account', async () => {
+  it('only signs in: no create account, no password reset', () => {
     render(<LoginPage />)
-    await userEvent.click(screen.getByRole('button', { name: 'Create one' }))
-    await userEvent.type(screen.getByLabelText('E-mail'), 'meena@example.com')
-    await userEvent.type(screen.getByLabelText('Password'), 'longpassword')
-    await userEvent.click(screen.getByRole('button', { name: /Create account/ }))
-    expect(a.emailSignUp).toHaveBeenCalledWith('meena@example.com', 'longpassword')
-  })
-
-  it('sends a password reset link', async () => {
-    render(<LoginPage />)
-    await userEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
-    await userEvent.type(screen.getByLabelText('E-mail'), 'me@example.com')
-    await userEvent.click(screen.getByRole('button', { name: /Send reset link/ }))
-    expect(a.resetPassword).toHaveBeenCalledWith('me@example.com')
-    expect(await screen.findByText(/reset link is on its way/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Create|Forgot|reset/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Create|Forgot/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Continue with Google', 'Sign in'])
+    expect(screen.getByText(/never e-mails, texts or calls you/)).toBeInTheDocument()
   })
 
   it('still offers Google', async () => {
