@@ -62,7 +62,10 @@ def main():
 
     assert refused(v, token(signer, email="someone@else.com"), NotAllowed), "not in the allow-list"
     assert refused(v, token(signer, email_verified=False), NotAllowed), "unverified e-mail"
-    assert refused(v, token(signer, firebase={"sign_in_provider": "password"}), NotAllowed), "password sign-in"
+    assert v.verify(token(signer, firebase={"sign_in_provider": "password"})).provider == "password", "verified password sign-in"
+    assert refused(v, token(signer, firebase={"sign_in_provider": "password"}, email_verified=False), NotAllowed), "unverified password account"
+    assert refused(v, token(signer, firebase={"sign_in_provider": "anonymous"}), NotAllowed), "anonymous sign-in"
+    assert refused(v, token(signer, firebase={"sign_in_provider": "phone"}), NotAllowed), "phone sign-in"
     assert refused(v, token(signer, firebase={}), NotAllowed), "no sign-in provider"
     assert refused(v, token(signer, aud="other-project"), SignInRequired), "other project"
     assert refused(v, token(signer, iss="https://securetoken.google.com/other"), SignInRequired), "wrong issuer"

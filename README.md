@@ -149,17 +149,22 @@ The file and its tables are created on first start.
 
 ## Sign-in (Firebase Authentication)
 
-The web app opens on a sign-in page with a single **Continue with Google** button. Google is the only sign-in method:
-the app has no e-mail/password form, and the backend refuses tokens from any other provider.
+The web app opens on a sign-in page with two ways in: **Continue with Google**, or **e-mail + password** (Firebase).
+The page can also create a password account and send a reset link for a forgotten password.
+
+A new password account must verify its e-mail first. Firebase sends a link, and the app stays on a "Verify your e-mail"
+screen until the link is opened. The backend refuses any token whose e-mail isn't verified, so nobody can register
+someone else's address. Other providers (anonymous, phone) are refused.
 
 - **Backend check:** every API call carries the Firebase ID token. The backend verifies it against Google's public
-  keys, the project (`FIREBASE_PROJECT_ID`) and the expiry. The sign-in provider must be `google.com`, and only
-  emails listed in `AUTH_ALLOWED_EMAILS` get in, and if either setting is missing, every call is refused.
+  keys, the project (`FIREBASE_PROJECT_ID`) and the expiry. The sign-in provider must be `google.com` or `password`,
+  `email_verified` must be true, and only emails listed in `AUTH_ALLOWED_EMAILS` get in. If either setting is missing,
+  every call is refused.
 - **Public routes:** only `/api/health` and the Upstox redirect work without signing in.
 - **Setup:**
   - `backend/.env`: `FIREBASE_PROJECT_ID` and `AUTH_ALLOWED_EMAILS`.
   - `frontend/.env.local`: the Firebase web config (`VITE_FIREBASE_*`, see `frontend/.env.example`).
-  - Firebase console, **Authentication → Sign-in method**: enable Google. You can disable Email/Password.
+  - Firebase console, **Authentication → Sign-in method**: enable Google and Email/Password.
 - **Installed app:** sign-in uses a Google pop-up. Where pop-ups are blocked (some installed phone apps), it falls back
   to a full-page redirect.
 
