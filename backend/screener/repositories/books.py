@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import String, cast, delete, func, insert, select
+from sqlalchemy import String, cast, delete, func, insert, select, update
 
 from ..constants import IST
-from ..db import SECTIONS, Base, JournalEntry, KeyValue, Price, PriceMeta, Run, clean_value
+from ..db import SECTIONS, Base, JournalEntry, KeyValue, Price, PriceMeta, Run, WealthItem, clean_value
 from .base import Repository
 
 
@@ -26,6 +26,39 @@ class JournalRepository(Repository):
     def all(self) -> list[dict]:
         with self.db.conn() as c:
             return self.db.records(c, select(JournalEntry).order_by(JournalEntry.date.desc(), JournalEntry.id.desc()))
+
+
+class WealthRepository(Repository):
+    """Family wealth entries (equity / debt / mutual funds per person)."""
+    COLUMNS = ["owner", "category", "name", "invested", "value", "note"]
+
+    def all(self) -> list[dict]:
+        with self.db.conn() as c:
+            return self.db.records(c, select(WealthItem).order_by(WealthItem.owner, WealthItem.category, WealthItem.value.desc()))
+
+    def add(self, row: dict) -> int:
+        values = {k: row.get(k) for k in self.COLUMNS}
+        values["updated_at"] = datetime.now(IST).isoformat(timespec="seconds")
+        with self.db.conn() as c:
+            return c.execute(insert(WealthItem).values(**values).returning(WealthItem.id)).scalar_one()
+
+    def update(self, item_id: int, row: dict) -> bool:
+        values = {k: row.get(k) for k in self.COLUMNS}
+        values["updated_at"] = datetime.now(IST).isoformat(timespec="seconds")
+        with self.db.conn() as c:
+            return c.execute(update(WealthItem).where(WealthItem.id == item_id).values(**values).returning(WealthItem.id)).first() is not None
+
+    def delete(self, item_id: int) -> bool:
+        with self.db.conn() as c:
+            return c.execute(delete(WealthItem).where(WealthItem.id == item_id).returning(WealthItem.id)).first() is not None
+
+    def count_for(self, owner: str) -> int:
+        with self.db.conn() as c:
+            return int(c.execute(select(func.count()).select_from(WealthItem).where(WealthItem.owner == owner)).scalar() or 0)
+
+    def rename_owner(self, old: str, new: str) -> None:
+        with self.db.conn() as c:
+            c.execute(update(WealthItem).where(WealthItem.owner == old).values(owner=new))
 
 
 class StorageRepository(Repository):

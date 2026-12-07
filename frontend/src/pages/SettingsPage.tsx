@@ -1,5 +1,6 @@
 import { LuCircleCheck, LuPlugZap } from 'react-icons/lu'
 import { useUpstoxStatus } from '../api/queries'
+import AppLockCard from '../components/AppLockCard'
 import NotificationsCard from '../components/NotificationsCard'
 import TradingModeCard from '../components/TradingModeCard'
 import Section from '../components/Section'
@@ -23,6 +24,7 @@ export default function SettingsPage() {
       </Section>
 
       <TradingModeCard />
+      <AppLockCard />
       <NotificationsCard />
       <StorageCard />
 

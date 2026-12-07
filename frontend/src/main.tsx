@@ -9,6 +9,7 @@ import './index.css'
 import App from './App.jsx'
 import { AuthProvider } from './auth/AuthProvider'
 import AuthGate from './auth/AuthGate'
+import AppLock from './auth/AppLock'
 import { registerPWA } from './pwa'
 import ErrorBoundary from './components/ErrorBoundary'
 
@@ -20,7 +21,7 @@ createRoot(document.getElementById('root') as HTMLElement).render(
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
       <TooltipProvider delayDuration={150}>
         <AuthProvider>
-          <ErrorBoundary name="app" fullScreen><AuthGate><App /></AuthGate></ErrorBoundary>
+          <ErrorBoundary name="app" fullScreen><AuthGate><AppLock><App /></AppLock></AuthGate></ErrorBoundary>
         </AuthProvider>
         <Toasts />
       </TooltipProvider>

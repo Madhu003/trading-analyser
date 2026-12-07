@@ -1,15 +1,16 @@
 /**
- * Hash routes:  #/home · #/s/<system>/<page>[?tab=..] · #/orders · #/holdings · #/books · #/settings · #/help
+ * Hash routes:  #/home · #/wealth · #/s/<system>/<page>[?tab=..] · #/orders · #/holdings · #/books · #/settings · #/help
  * Old links (#/scanner, #/dashboard …) still work.
  */
-import { LuBookOpenCheck, LuBriefcase, LuCircleHelp, LuHouse, LuListChecks, LuSettings } from 'react-icons/lu'
+import { LuBookOpenCheck, LuBriefcase, LuCircleHelp, LuHouse, LuListChecks, LuSettings, LuWallet } from 'react-icons/lu'
 import type { IconType } from 'react-icons'
 import { STRATEGIES, type Strategy, type StrategyPage } from '../strategies'
 
-export type AppPageId = 'home' | 'orders' | 'holdings' | 'books' | 'settings' | 'help'
+export type AppPageId = 'home' | 'wealth' | 'orders' | 'holdings' | 'books' | 'settings' | 'help'
 
 export const APP_PAGES: Record<AppPageId, { label: string; icon: IconType }> = {
   home: { label: 'Home', icon: LuHouse },
+  wealth: { label: 'Family wealth', icon: LuWallet },
   orders: { label: 'Order tracker', icon: LuListChecks },
   holdings: { label: 'Holdings & positions', icon: LuBriefcase },
   books: { label: 'Books', icon: LuBookOpenCheck },

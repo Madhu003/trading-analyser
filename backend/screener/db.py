@@ -265,6 +265,19 @@ class PushSubscription(Base):
     last_sent_at: Mapped[str | None] = mapped_column(String)
 
 
+class WealthItem(Base):
+    """One holding on the family wealth dashboard, typed in by hand: whose, what kind, how much."""
+    __tablename__ = "wealth_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner: Mapped[str] = mapped_column(String, index=True)
+    category: Mapped[str] = mapped_column(String)        # equity | debt | mf
+    name: Mapped[str] = mapped_column(String)
+    invested: Mapped[float | None] = mapped_column(Float)
+    value: Mapped[float] = mapped_column(Float)
+    note: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[str | None] = mapped_column(String)
+
+
 APP_TABLES = tuple(Base.metadata.tables)
 
 
@@ -391,5 +404,5 @@ class Database:
 
 
 __all__ = ["Base", "Database", "Price", "PriceMeta", "UniverseStock", "Run", "SECTIONS", "Order", "KeyValue",
-           "ToolPosition", "OptionPosition", "JournalEntry", "PushSubscription", "RUN_SECTION_TABLES", "APP_TABLES",
+           "ToolPosition", "OptionPosition", "JournalEntry", "PushSubscription", "WealthItem", "RUN_SECTION_TABLES", "APP_TABLES",
            "clean_value", "json_safe", "rows", "select", "json"]

@@ -5,7 +5,7 @@
 import { idToken } from '@/lib/firebase'
 import type { StorageGroup, TradingMode } from '@/constants'
 import type {
-  ApiError, Books, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions,
+  ApiError, Books, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions,
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
   Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
@@ -42,6 +42,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 const get = <T>(path: string) => request<T>(path)
 const post = <T>(path: string, data: unknown = {}) => request<T>(path, { method: 'POST', body: JSON.stringify(data) })
 const del = <T>(path: string) => request<T>(path, { method: 'DELETE' })
+const put = <T>(path: string, data: unknown = {}) => request<T>(path, { method: 'PUT', body: JSON.stringify(data) })
 const qs = (params: Record<string, string | null | undefined>) =>
   new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString()
 
@@ -117,6 +118,13 @@ export const api = {
     list: (start?: string | null, end?: string | null, mode: TradingMode = 'live') => get<Books>(`/books?${qs({ start, end, mode })}`),
     add: (entry: NewBookEntry) => post<Books>('/books', entry),
     remove: (entryId: number) => del<Books>(`/books/${entryId}`),
+  },
+  wealth: {
+    get: () => get<Wealth>('/wealth'),
+    add: (item: NewWealthItem) => post<Wealth>('/wealth/items', item),
+    update: ({ id, ...item }: NewWealthItem & { id: number }) => put<Wealth>(`/wealth/items/${id}`, item),
+    remove: (id: number) => del<Wealth>(`/wealth/items/${id}`),
+    settings: (body: WealthSettings) => put<Wealth>('/wealth/settings', body),
   },
   storage: {
     usage: () => get<StorageUsage>('/storage/usage'),

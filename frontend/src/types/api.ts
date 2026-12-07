@@ -822,3 +822,30 @@ export interface AutoPilotStatus {
 
 /** Checks + a plain-words summary + a one-time token to arm the plan. */
 export type AutoPilotPreview = Omit<OrderPreview<PlanConfig>, 'action'> & { action: 'ARM' }
+
+// ── family wealth dashboard ──────────────────────────────────────────────────
+export type WealthCategory = 'equity' | 'debt' | 'mf'
+export interface WealthItem {
+  id: number
+  owner: string
+  category: WealthCategory
+  name: string
+  invested: number | null
+  value: number
+  note: string | null
+  updated_at: string | null
+}
+export interface NewWealthItem { owner: string; category: WealthCategory; name: string; value: number | string; invested?: number | string | null; note?: string }
+export type WealthTotals = Record<WealthCategory, number> & { total: number; invested: number }
+export interface WealthUpstox { ok: boolean; error: string | null; value: number; invested: number; count: number }
+export interface Wealth {
+  people: string[]
+  /** whose equity includes the live Upstox demat holdings (null = nobody) */
+  upstox_owner: string | null
+  categories: Record<WealthCategory, string>
+  items: WealthItem[]
+  upstox: WealthUpstox | null
+  by_person: Record<string, WealthTotals>
+  overall: WealthTotals
+}
+export interface WealthSettings { people?: string[]; upstox_owner?: string | null }

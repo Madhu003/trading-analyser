@@ -1,4 +1,4 @@
-import { LuBookOpenCheck, LuHouse, LuLayers, LuListChecks, LuSettings } from 'react-icons/lu'
+import { LuBookOpenCheck, LuHouse, LuLayers, LuListChecks, LuSettings, LuWallet } from 'react-icons/lu'
 import { useSidebar } from '@/components/ui/sidebar'
 import { cn } from '@/lib/utils'
 import { href, type Route } from './nav'
@@ -9,6 +9,7 @@ export default function MobileNav({ route, activeOrders }: { route: Route; activ
   const items = [
     { id: 'home', label: 'Home', icon: LuHouse, to: href('home'), active: route.key === 'home' },
     { id: 'systems', label: 'System', icon: LuLayers, onClick: () => setOpenMobile(true), active: !!route.strategy },
+    { id: 'wealth', label: 'Wealth', icon: LuWallet, to: href('wealth'), active: route.key === 'wealth' },
     { id: 'orders', label: 'Orders', icon: LuListChecks, to: href('orders'), active: route.key === 'orders', badge: activeOrders },
     { id: 'books', label: 'Books', icon: LuBookOpenCheck, to: href('books'), active: route.key === 'books' },
     { id: 'settings', label: 'Settings', icon: LuSettings, to: href('settings'), active: route.key === 'settings' },
@@ -16,7 +17,7 @@ export default function MobileNav({ route, activeOrders }: { route: Route; activ
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       aria-label="Main">
-      <ul className="grid grid-cols-5">
+      <ul className="grid grid-cols-6">
         {items.map(({ id, label, icon: Icon, to, onClick, active, badge }) => {
           const body = (
             <>

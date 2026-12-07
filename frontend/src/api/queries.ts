@@ -63,16 +63,17 @@ export const keys = {
   plan: (id: number | null) => ['autopilot', 'plan', id ?? 0],
   indices: ['market', 'indices'],
   indexMembers: (id: string) => ['market', 'indices', id],
+  wealth: ['wealth'],
 } satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /** What each kind of change makes out of date. */
 const AFFECTS: Record<string, QueryKey[]> = {
-  order: [keys.tracker, keys.orders, ['broker'], ['tool'], keys.optionPositions, ['books'], keys.trading, keys.autopilot],
+  order: [keys.tracker, keys.orders, ['broker'], keys.wealth, ['tool'], keys.optionPositions, ['books'], keys.trading, keys.autopilot],
   run: [keys.runs, keys.storage, keys.usage],
   storage: [keys.runs, ['run'], keys.emaLatest, keys.storage, keys.usage],
   books: [['books']],
   push: [keys.push],
-  upstox: [keys.upstox, ['broker'], ['tool'], ['quote'], keys.optionPositions, ['ema', 'signal'], keys.tracker, keys.autopilot],
+  upstox: [keys.upstox, ['broker'], keys.wealth, ['tool'], ['quote'], keys.optionPositions, ['ema', 'signal'], keys.tracker, keys.autopilot],
 }
 
 type AffectGroup = keyof typeof AFFECTS
@@ -239,6 +240,20 @@ export function useBookEntry() {
   return {
     add: useMutation({ mutationFn: api.books.add, onSuccess: () => invalidate('books') }),
     remove: useMutation({ mutationFn: api.books.remove, onSuccess: () => invalidate('books') }),
+  }
+}
+
+// ── family wealth: entries change only when you edit them; the Upstox part moves with prices ──
+export const useWealth = () => useQuery({ queryKey: keys.wealth, queryFn: api.wealth.get, ...LIVE(5 * 60_000) })
+export function useWealthActions() {
+  const qc = useQueryClient()
+  // writes answer without the Upstox part: refetch the whole dashboard (the mutation waits for it, so totals never flicker)
+  const done = () => qc.invalidateQueries({ queryKey: keys.wealth })
+  return {
+    add: useMutation({ mutationFn: api.wealth.add, onSuccess: done }),
+    update: useMutation({ mutationFn: api.wealth.update, onSuccess: done }),
+    remove: useMutation({ mutationFn: api.wealth.remove, onSuccess: done }),
+    settings: useMutation({ mutationFn: api.wealth.settings, onSuccess: done }),
   }
 }
 

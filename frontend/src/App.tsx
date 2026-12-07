@@ -21,9 +21,10 @@ import HoldingsPage from './pages/HoldingsPage'
 import HomePage from './pages/HomePage'
 import OrdersPage from './pages/OrdersPage'
 import SettingsPage from './pages/SettingsPage'
+import WealthPage from './pages/WealthPage'
 import { BreakoutProvider } from './strategies/breakout/BreakoutContext'
 
-const APP_COMPONENTS: Record<AppPageId, ComponentType<{ params?: Record<string, string> }>> = { home: HomePage, orders: OrdersPage, holdings: HoldingsPage, books: BooksPage, settings: SettingsPage, help: HelpPage }
+const APP_COMPONENTS: Record<AppPageId, ComponentType<{ params?: Record<string, string> }>> = { home: HomePage, wealth: WealthPage, orders: OrdersPage, holdings: HoldingsPage, books: BooksPage, settings: SettingsPage, help: HelpPage }
 
 function useRoute() {
   const [route, setRoute] = useState(() => parseHash())

@@ -85,7 +85,10 @@ export default function AppSidebar({ route, activeOrders }: { route: Route; acti
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
-            <SidebarMenu><Link to={href('home')} page="home" active={is('home')} onNavigate={close} /></SidebarMenu>
+            <SidebarMenu>
+              <Link to={href('home')} page="home" active={is('home')} onNavigate={close} />
+              <Link to={href('wealth')} page="wealth" active={is('wealth')} onNavigate={close} />
+            </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 

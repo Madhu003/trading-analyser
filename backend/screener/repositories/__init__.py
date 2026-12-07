@@ -7,7 +7,7 @@ Repositories — the only place SQL is written. Everything else asks a repositor
 from __future__ import annotations
 
 from ..db import Database
-from .books import JournalRepository, StorageRepository
+from .books import JournalRepository, StorageRepository, WealthRepository
 from .market import PriceRepository, UniverseRepository
 from .runs import RunRepository
 from .system import KeyValueRepository, PushSubscriptionRepository, StatsRepository
@@ -31,6 +31,7 @@ class Repositories:
         self.options = OptionPositionRepository(db)
         self.storage = StorageRepository(db)
         self.plans = DayPlanRepository(db)
+        self.wealth = WealthRepository(db)
 
     @classmethod
     def for_schema(cls, schema: str | None = None) -> "Repositories":
