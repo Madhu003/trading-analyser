@@ -51,6 +51,7 @@ class ScreenerPipeline:
         log.info("Loaded %d bars for %d symbols from %s", len(prices), prices["Symbol"].nunique(), source)
         tf_bars = self.strategy.bars(prices)
         live = self._live_prices(stocks, prices, source)
+        regime, market = self.strategy.market_regime(prices, self.market.market_index())
 
         result = {
             "run_at": datetime.now().isoformat(timespec="seconds"),
@@ -59,8 +60,9 @@ class ScreenerPipeline:
             "settings": s.public_dict(),
             "market_date": prices["Date"].max().date().isoformat(),
             "signals": self.strategy.scan(prices, tf_bars, {x.symbol: (x.name, x.industry) for x in stocks}, live),
-            "backtest": self.backtester.run(prices, tf_bars, live),
+            "backtest": self.backtester.run(prices, tf_bars, live, regime),
         }
+        result["backtest"]["summary"]["market"] = market   # saved with the run (summary JSON)
         if verbose:
             self.console.result(result)
         result = ResultSerializer.to_jsonable(result)

@@ -3,6 +3,7 @@ import type { RunResult, Signal } from '@/types/api'
 import type { OrderRequest } from './OrderDialog'
 import type { Column } from './DataTable'
 import { LuClipboardList, LuShoppingCart } from 'react-icons/lu'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import Section from './Section'
 import DataTable from './DataTable'
@@ -24,6 +25,8 @@ export default function SignalsTable({ result }: { result: RunResult }) {
   const sel = rows.find((r) => r.symbol === picked)
   const marketDate = result.market_date || rows[0]?.hit_date
   const today = new Date().toISOString().slice(0, 10)
+  const market = result.backtest?.summary?.market
+  const marketBlocks = market && market.filter !== 'off' && market.buys_allowed === false
 
   const columns: Column<Signal>[] = [
     {
@@ -33,7 +36,9 @@ export default function SignalsTable({ result }: { result: RunResult }) {
           <div className="flex items-center gap-1.5 font-medium">{r.symbol}
             {r.fresh_breakout && <ToneBadge tone="success">NEW</ToneBadge>}
             {r.hit_on === 'live' && <ToneBadge tone="warning">LIVE</ToneBadge>}
+            {r.filters_ok === false && <span title={r.filter_note || ''}><ToneBadge>filtered<Info term="filtered" /></ToneBadge></span>}
           </div>
+          {r.filters_ok === false && r.filter_note && <div className="text-xs text-muted-foreground">{r.filter_note}</div>}
           <div className="text-xs text-muted-foreground">{r.name}</div>
         </div>
       ),
@@ -74,6 +79,16 @@ export default function SignalsTable({ result }: { result: RunResult }) {
 
   return (
     <div className="space-y-4">
+      {market && market.filter !== 'off' && (
+        <Alert variant={marketBlocks ? 'destructive' : 'default'}>
+          <AlertTitle>{marketBlocks ? 'Market filter: no new buys' : 'Market filter: buys allowed'}</AlertTitle>
+          <AlertDescription>
+            {market.index} closed at {num(market.close ?? 0)} on {market.date}, {marketBlocks ? 'below' : 'above'} its {market.ema_days}-day EMA
+            {market.ema != null && <> ({num(market.ema)})</>}. {marketBlocks ? 'The system waits until it is back above.' : ''}
+            {market.note && <> {market.note}.</>}
+          </AlertDescription>
+        </Alert>
+      )}
       <Section
         title={<span className="flex flex-wrap items-center gap-2">New 52-week highs {marketDate && <>on {fmtDate(marketDate)}</>}
           {marketDate && marketDate !== today && <ToneBadge>last trading day</ToneBadge>}</span>}

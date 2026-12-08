@@ -38,6 +38,19 @@ export interface BreakoutSettings {
   target_action: 'exit' | 'hold'
   same_bar_rule: 'stop_first' | 'target_first'
   time_stop_days: number
+  /** time stop sells only if the gain is below this % (null = always sells) */
+  time_stop_min_gain_pct: number | null
+  market_filter: 'off' | 'nifty50' | 'universe'
+  market_ema_days: number
+  trend_filter: boolean
+  min_volume_ratio: number
+  volume_avg_bars: number
+  min_price: number
+  min_turnover_cr: number
+  atr_stop_mult: number
+  trail_mode: 'low' | 'ema' | 'pct'
+  trail_ema_days: number
+  trail_pct: number
   backtest_start: string
   backtest_end: string
   data_source: 'upstox' | 'dummy'
@@ -96,6 +109,25 @@ export interface Signal {
   max_loss: number
   potential_gain: number
   size_capped: boolean
+  /** breakout bar volume ÷ average of the prior bars */
+  volume_ratio?: number | null
+  /** false = a 52-week high that fails the extra entry rules (volume / trend / liquidity) */
+  filters_ok?: boolean
+  filter_note?: string | null
+}
+
+/** Market filter state of a run: new buys only while the index is above its EMA. */
+export interface MarketState {
+  filter: 'off' | 'nifty50' | 'universe'
+  used?: string
+  index?: string
+  ema_days?: number
+  date?: string
+  close?: number
+  ema?: number | null
+  buys_allowed?: boolean
+  days_blocked_pct?: number
+  note?: string
 }
 
 /** One backtest trade (open trades are priced at the current price, cmp). */
@@ -165,6 +197,9 @@ export interface BacktestSummary {
   signals_total: number
   skipped_no_slot: number
   skipped_no_cash: number
+  /** strategy bars on which the market filter blocked new buys */
+  market_blocked_bars?: number
+  market?: MarketState | null
 }
 
 export interface BacktestPortfolio {

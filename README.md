@@ -80,6 +80,41 @@ traded weekly with Zerodha GTT orders. All of it is configurable in `config.yaml
 Exits are checked on **daily** prices (a GTT triggers on whatever day the price is touched), while new buys and
 stop updates happen once a week, exactly as you'd run it by hand.
 
+### Extra rules (all off by default)
+
+Switchable in `config.yaml` and in **Rules & settings**, with three one-click rule sets: *LearnApp original*,
+*Best tested: EMA-50 exit*, *Strict filters*.
+
+| Rule | Setting |
+|---|---|
+| Market filter: no new buys while NIFTY 50 (Upstox daily candles) is below its 200-day EMA | `MARKET_FILTER` (`off` / `nifty50` / `universe`), `MARKET_EMA_DAYS` |
+| Volume: breakout bar's volume ≥ 1.5 × the prior 20 bars' average | `MIN_VOLUME_RATIO`, `VOLUME_AVG_BARS` |
+| Stage-2 trend: SMA50 > SMA150 > SMA200 | `TREND_FILTER` |
+| Liquidity floors: price, median daily turnover (₹ crore) | `MIN_PRICE`, `MIN_TURNOVER_CR` |
+| Initial stop = entry − N × ATR(14) | `ATR_STOP_MULT` |
+| Trailing exit: lowest low of N bars / bar close below the N-day EMA / N% below the peak | `TRAIL_MODE` (`low` / `ema` / `pct`), `TRAIL_EMA_DAYS`, `TRAIL_PCT` |
+| Time stop: after N days, sell only if up less than X% | `TIME_STOP_DAYS`, `TIME_STOP_MIN_GAIN_PCT` |
+
+Today's buy list marks 52-week highs that fail the entry filters as **filtered** (with the reason), and shows whether
+the market filter allows buys.
+
+### Backtest rule comparison (NIFTY 100, Upstox data, ₹1L, ₹5k × 20 stocks, 0.1% costs per side)
+
+| Rules | 2018–2026 CAGR | Max DD | 2018–21 CAGR | 2022–26 CAGR |
+|---|---|---|---|---|
+| LearnApp original (SL 30%, target 60%, 10-week-low trail) | 10.9% | −18.5% | 13.3% | 13.7% |
+| **EMA-50 exit, no fixed target** | **12.9%** | −19.5% | **18.6%** | **14.9%** |
+| + NIFTY 50 > 200-EMA market filter | 12.1% | −20.0% | | |
+| + stage-2 trend filter | 12.2% | −18.1% | | |
+| Strict set (market + close breakout on 1.5× volume + trend + SL 10% + EMA-50 + 20-day time stop) | 8.5% | −12.4% | | |
+| Equal-weight buy & hold of the same stocks | 18.5% | −36.7% | | |
+
+What this shows: the EMA-50 exit is the only change that helped in both halves. The market filter cost returns in
+these years: it was out during quick recoveries such as 2020. The strict set has the smallest drawdown, but it sits
+mostly in cash (about 26% invested). Most of the gap to buy & hold is idle cash: ₹5,000 × 20 slots keeps only about
+50% invested. Caveats: today's NIFTY 100 list is used for all years (survivorship bias flatters every row), and
+there are no taxes. The EMA exit can't be a GTT order: you check it every Friday and sell by hand.
+
 The UI has a left menu: **Dashboard**, **Buy candidates** (stocks whose 52-week high was hit today / on the last
 trading day, with Initial SL / TSL / StopLoss / Target and a
 candle chart, Buy + GTT), **Orders & positions**, **Backtest trades** (summary + full ledger in the tracking-sheet layout; click a trade to see

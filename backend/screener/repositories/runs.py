@@ -26,7 +26,7 @@ RUN_JSON = {  # runs column -> result path
     "settings": ("settings",), "summary": ("backtest", "summary"), "portfolio": ("backtest", "portfolio"),
     "trust": ("backtest", "trust"), "report": ("backtest", "report"),
 }
-BOOL_SIGNAL_FIELDS = ("fresh_breakout", "size_capped")
+BOOL_SIGNAL_FIELDS = ("fresh_breakout", "size_capped", "filters_ok")
 
 
 def _get(d: dict, path: tuple):

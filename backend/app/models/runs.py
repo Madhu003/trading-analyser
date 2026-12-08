@@ -29,6 +29,9 @@ class Signal(ApiModel):
     stop_loss: float | None = None
     target: float | None = None
     fresh_breakout: bool | None = None
+    volume_ratio: float | None = None
+    filters_ok: bool | None = None
+    filter_note: str | None = None
 
 
 class LedgerRow(ApiModel):

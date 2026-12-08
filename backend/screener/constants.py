@@ -182,6 +182,18 @@ class TargetAction(StrEnum):
     HOLD = "hold"
 
 
+class TrailMode(StrEnum):
+    LOW = "low"      # stop = lowest Low of the last TRAIL_BARS bars, raised each bar
+    EMA = "ema"      # sell on a strategy-bar close below the TRAIL_EMA_DAYS-day EMA
+    PCT = "pct"      # stop = highest High since entry - TRAIL_PCT %
+
+
+class MarketFilter(StrEnum):
+    OFF = "off"
+    NIFTY50 = "nifty50"     # NIFTY 50 index (Upstox) above its MARKET_EMA_DAYS-day EMA
+    UNIVERSE = "universe"   # equal-weight index of the scanned stocks above its EMA
+
+
 class SizingMode(StrEnum):
     FIXED_AMOUNT = "fixed_amount"
     RISK_PCT = "risk_pct"
@@ -203,6 +215,7 @@ class ExitReason(StrEnum):
     TSL_HIT = "TSL Hit"
     TGT_HIT = "TGT Hit"
     TIME_STOP = "Time Stop"
+    EMA_EXIT = "EMA Exit"
     OPEN = "Open"
     SOLD_FROM_TOOL = "Sold from tool"
     CLOSED_OUTSIDE = "Closed outside tool"
@@ -290,4 +303,14 @@ class Limits:
     SPLIT_MATCH_TOLERANCE = 0.04
     CHART_YEARS = 12                    # candles returned for a stock chart
     RECENT_HIT_DAYS = 5                 # "highs in the last N sessions"
+    ATR_DAYS = 14                       # ATR period for an ATR-based initial stop
+    TURNOVER_DAYS = 20                  # median daily turnover window for the liquidity filter
+    TREND_SMAS = (50, 150, 200)         # stage-2 uptrend: SMA50 > SMA150 > SMA200
+
     ORDER_MESSAGE_MAX = 500
+
+
+
+class MarketIndex:
+    KEY = "NSE_INDEX|Nifty 50"
+    SYMBOL = "^NIFTY50"                 # stored in the prices table under this name

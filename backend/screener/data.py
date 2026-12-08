@@ -14,7 +14,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
-from .constants import LOGGER_NAME, DataSource, Limits, Timeframe
+from .constants import LOGGER_NAME, DataSource, Limits, MarketFilter, MarketIndex, Timeframe
 from .repositories import Repositories
 from .settings import Settings
 from .universe import Stock
@@ -124,6 +124,9 @@ class MarketData:
         """Backtest start minus the lookback warm-up (a 52-week high needs a year of history first)."""
         bars = max(self.s.lookback_bars, self.s.trail_bars) + 2
         warmup = bars * 7 + 14 if self.s.timeframe == Timeframe.WEEKLY else int(bars * 1.5) + 10  # -> calendar days
+        if self.s.trend_filter or self.s.market_filter != MarketFilter.OFF or self.s.trail_mode != "low":
+            # 200-day averages need ~200 trading days before the first backtest day
+            warmup = max(warmup, int(max(Limits.TREND_SMAS[-1], self.s.market_ema_days, self.s.trail_ema_days) * 1.5) + 20)
         return (date.fromisoformat(self.s.backtest_start) - timedelta(days=warmup)).isoformat()
 
     def source_order(self) -> list[str]:
@@ -150,6 +153,27 @@ class MarketData:
             "No price data from Upstox. Log in to Upstox (Connect Upstox in the app, or `python main.py login`) "
             "— tokens expire every day around 3:30 AM IST."
         )
+
+    def market_index(self) -> pd.DataFrame | None:
+        """NIFTY 50 daily candles from Upstox for the market filter (cached like stock prices); None if unavailable."""
+        if self.s.market_filter != MarketFilter.NIFTY50 or self.s.data_source != DataSource.UPSTOX:
+            return None
+        start, end, sym = self.history_start(), self.s.end_date, MarketIndex.SYMBOL
+        df = self._cached(DataSource.UPSTOX, [sym], start).get(sym)
+        if df is None:
+            if not self.s.has_upstox_token:
+                return None
+            try:
+                df = UpstoxClient(self.s).daily_candles(MarketIndex.KEY, start, end)
+            except Exception as exc:
+                log.warning("[UPSTOX] NIFTY 50 history failed: %s", exc)
+                return None
+            if df.empty:
+                return None
+            self.prices.replace(DataSource.UPSTOX, sym, df, requested_from=start)
+        df = df.copy()
+        df["Date"] = pd.to_datetime(df["Date"])
+        return df[(df["Date"] >= start) & (df["Date"] <= end) & (df["Close"] > 0)].reset_index(drop=True)
 
     # ------------------------------------------------------------ internals
     def _frames(self, source: PriceSource, stocks, start, end) -> dict[str, pd.DataFrame]:

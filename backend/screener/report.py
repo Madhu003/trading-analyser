@@ -125,7 +125,14 @@ class ConsoleReport:
             ("Sizing", f"₹{s.capital_per_stock:,.0f} per stock" if s.sizing_mode == SizingMode.FIXED_AMOUNT
                        else f"{s.risk_per_trade_pct}% of equity at risk"),
             ("Timeframe", f"{s.timeframe} — buy on a new {s.lookback_bars}-bar high ({s.signal_price})"),
-            ("Trailing SL", f"lowest low of last {s.trail_bars} bars" if s.trail_bars else "off"),
+            ("Trailing exit", {"ema": f"weekly/daily close below the {s.trail_ema_days}-day EMA",
+                               "pct": f"{s.trail_pct}% below the highest high"}.get(
+                s.trail_mode, f"lowest low of last {s.trail_bars} bars" if s.trail_bars else "off")),
+            ("Market filter", "off" if s.market_filter == "off" else f"{s.market_filter} above its {s.market_ema_days}-day EMA"),
+            ("Entry filters", ", ".join(x for x in [
+                f"volume ≥ {s.min_volume_ratio}x" if s.min_volume_ratio else "", "stage-2 trend" if s.trend_filter else "",
+                f"price ≥ ₹{s.min_price:g}" if s.min_price else "", f"turnover ≥ ₹{s.min_turnover_cr:g} Cr" if s.min_turnover_cr else "",
+            ] if x) or "none"),
             ("At target", "keep holding (trailing SL only)" if s.target_action == TargetAction.HOLD else "sell (GTT OCO)"),
             ("Stop loss / Target", f"-{s.stop_loss_pct}% / +{s.target_pct}%"),
             ("Max position / slots", f"{s.max_position_pct}% / {s.max_open_positions}"),

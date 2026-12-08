@@ -27,7 +27,23 @@ trail_bars: 10               # trailing stop = lowest Low of the last 10 bars (0
 target_pct: 60.0             # target = entry + 60%
 target_action: exit          # exit: sell at target (GTT OCO) | hold: keep holding, trailing stop only
 same_bar_rule: stop_first    # stop and target touched the same day: stop_first (safer) | target_first
-time_stop_days: 0            # exit after N calendar days (0 = off)
+time_stop_days: 0            # check each trade once after N calendar days (0 = off) …
+time_stop_min_gain_pct: null #   … and sell it only if up less than this % (null = always sell)
+trail_mode: low              # low: lowest low of trail_bars | ema: sell on a bar close below trail_ema_days EMA | pct: trail_pct below the peak
+trail_ema_days: 50
+trail_pct: 15
+atr_stop_mult: 0             # initial stop = entry − N × ATR(14) instead of stop_loss_pct (0 = off)
+
+# ── Extra entry filters (all off = the plain LearnApp system) ────────────────
+# Backtest 2018-2026 on NIFTY 100 (README → "Backtest rule comparison"): the EMA-50 exit with no
+# fixed target helped in both halves; the market filter and the strict set lowered returns.
+market_filter: "off"         # off | nifty50 (NIFTY 50 from Upstox) | universe — no new buys while it is below its EMA
+market_ema_days: 200
+trend_filter: false          # stage-2 uptrend only: SMA50 > SMA150 > SMA200
+min_volume_ratio: 0          # breakout bar volume ≥ N × average of the prior volume_avg_bars bars (0 = off)
+volume_avg_bars: 20
+min_price: 0                 # skip stocks below ₹N (0 = off)
+min_turnover_cr: 0           # skip stocks with median daily turnover below ₹N crore (0 = off)
 
 # ── Backtest window ──────────────────────────────────────────────────────────
 backtest_start: "2018-01-01"

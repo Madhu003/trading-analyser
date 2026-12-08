@@ -14,8 +14,8 @@ from typing import Any
 
 from .constants import (
     DEFAULT_DB_SCHEMA, DEFAULT_UPSTOX_REDIRECT_URI, IST, TOKEN_EXPIRY_IST, TOKEN_KV_KEY, DataSource, Env, Paths,
-    SameBarRule, SignalPrice, SizingMode,
-    TargetAction, Timeframe, values,
+    MarketFilter, SameBarRule, SignalPrice, SizingMode,
+    TargetAction, Timeframe, TrailMode, values,
 )
 from .db import SCHEMA_NAME
 
@@ -51,7 +51,21 @@ class Settings:
     trail_bars: int = 10                 # trailing SL = lowest Low of last N bars (0 = off)
     target_action: str = TargetAction.EXIT          # exit: sell at target (GTT OCO) | hold: keep, trail only
     same_bar_rule: str = SameBarRule.STOP_FIRST    # if SL and target both touched in one bar
-    time_stop_days: int = 0              # 0 = off; else exit after N calendar days
+    time_stop_days: int = 0              # 0 = off; else check once after N calendar days
+    time_stop_min_gain_pct: float | None = None  # time stop sells only if gain < this % (None = always sells)
+
+    # --- extra rules (all off by default = the plain LearnApp system) ---
+    market_filter: str = MarketFilter.OFF   # off | nifty50 | universe: no new buys while the market is below its EMA
+    market_ema_days: int = 200
+    trend_filter: bool = False           # buy only in a stage-2 uptrend: SMA50 > SMA150 > SMA200 (daily)
+    min_volume_ratio: float = 0.0        # breakout bar's volume >= this x average of the prior VOLUME_AVG_BARS bars (0 = off)
+    volume_avg_bars: int = 20
+    min_price: float = 0.0               # skip stocks below this price (₹)
+    min_turnover_cr: float = 0.0         # skip stocks whose median daily turnover (20 days) is below this (₹ crore)
+    atr_stop_mult: float = 0.0           # initial stop = entry - N x ATR(14) instead of STOP_LOSS_PCT (0 = off)
+    trail_mode: str = TrailMode.LOW      # low: lowest Low of TRAIL_BARS | ema: close below TRAIL_EMA_DAYS EMA | pct: % from peak
+    trail_ema_days: int = 50
+    trail_pct: float = 15.0
 
     # --- backtest window ---
     backtest_start: str = "2018-01-01"
@@ -86,6 +100,7 @@ class Settings:
     upstox_access_token: str = ""        # Upstox login (TokenStore) first, else UPSTOX_ACCESS_TOKEN in .env
     upstox_token_source: str = ""        # "login" | "env" | ""
 
+    OPTIONAL_NUMBERS = ("time_stop_min_gain_pct",)
     SECRET_FIELDS = ("upstox_api_key", "upstox_api_secret", "upstox_access_token")
     # only changeable by editing config.yaml — never from the UI / API / CLI overrides
     CONFIG_ONLY = ("max_order_value", "max_orders_per_day", "price_tolerance_pct",
@@ -135,6 +150,18 @@ class Settings:
             errs.append(f"target_action must be one of {sorted(values(TargetAction))}")
         if self.same_bar_rule not in values(SameBarRule):
             errs.append(f"same_bar_rule must be one of {sorted(values(SameBarRule))}")
+        if self.trail_mode not in values(TrailMode):
+            errs.append(f"trail_mode must be one of {sorted(values(TrailMode))}")
+        if self.market_filter not in values(MarketFilter):
+            errs.append(f"market_filter must be one of {sorted(values(MarketFilter))}")
+        if not 5 <= self.market_ema_days <= 400 or not 5 <= self.trail_ema_days <= 400:
+            errs.append("market_ema_days and trail_ema_days must be between 5 and 400")
+        if not 0 < self.trail_pct < 100:
+            errs.append("trail_pct must be between 0 and 100")
+        if self.min_volume_ratio < 0 or self.volume_avg_bars < 2:
+            errs.append("min_volume_ratio must be >= 0 and volume_avg_bars >= 2")
+        if self.min_price < 0 or self.min_turnover_cr < 0 or self.atr_stop_mult < 0 or self.time_stop_days < 0:
+            errs.append("min_price, min_turnover_cr, atr_stop_mult and time_stop_days must be >= 0")
         if self.data_source not in values(DataSource):
             errs.append(f"data_source must be one of {sorted(values(DataSource))}")
         if not SCHEMA_NAME.match(str(self.db_schema)):
@@ -163,7 +190,9 @@ class Settings:
             values.update({k.lower(): v for k, v in raw.items() if k.lower() in names})
         values.update({key: os.environ[env] for key, env in cls.ENV_MAP.items() if os.getenv(env)})
         for k, v in (overrides or {}).items():
-            if k in names and k not in cls.SECRET_FIELDS and k not in cls.CONFIG_ONLY and v is not None:
+            if k in cls.OPTIONAL_NUMBERS and v == "":
+                v, values[k] = None, None          # a blank box switches an optional rule off
+            if k in names and k not in cls.SECRET_FIELDS and k not in cls.CONFIG_ONLY and v is not None and v != "":
                 values[k] = v
         s = cls(**values)
         s.symbols = [x.strip().upper().removesuffix(".NS") for x in s.symbols if str(x).strip()]
