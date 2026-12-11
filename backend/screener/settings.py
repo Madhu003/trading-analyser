@@ -85,7 +85,7 @@ class Settings:
     max_option_order_value: float = 15000  # EMA options: hard cap on the premium of one buy (₹)
     max_option_lots: int = 2             # EMA options: most lots in one order
     autopilot_max_budget: float = 100000  # intraday autopilot: most money one day plan may use (₹)
-    autopilot_max_stocks: int = 10       # intraday autopilot: most stocks / indices watched by one plan
+    autopilot_max_stocks: int = 0        # intraday autopilot: most stocks / indices watched by one plan (0 = no limit)
 
     # --- storage: SQLite file (DB_PATH in .env, default backend/db/app.sqlite3) ---
     db_schema: str = DEFAULT_DB_SCHEMA

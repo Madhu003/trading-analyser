@@ -64,7 +64,7 @@ max_orders_per_day: 10
 price_tolerance_pct: 2.0     # block if the live price moved more than this from the plan
 duplicate_window_min: 10     # block a repeat order for the same stock within N minutes
 autopilot_max_budget: 100000 # intraday autopilot: most money one day plan may use (₹)
-autopilot_max_stocks: 10     # intraday autopilot: most stocks / indices one plan watches
+autopilot_max_stocks: 0      # intraday autopilot: most stocks / indices one plan watches (0 = no limit)
 
 # ── Storage: Supabase (Postgres) ─────────────────────────────────────────────
 # All data lives in your Supabase project: prices, NIFTY 100 list, every run, every

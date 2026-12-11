@@ -42,6 +42,25 @@ describe('StockMultiPicker', () => {
     expect(screen.getByText('HDFC Bank')).toBeInTheDocument()
   })
 
+  it('with no limit, "Select all" picks the whole list and can undo it', async () => {
+    const spy = vi.fn()
+    withData(<Picker max={0} spy={spy} />)
+    expect(screen.getByText(/or select them all/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Select all 3' }))
+    expect(spy).toHaveBeenLastCalledWith([{ key: 'NSE_EQ|A', symbol: 'TCS' }, { key: 'NSE_EQ|B', symbol: 'INFY' }, { key: 'NSE_EQ|C', symbol: 'HDFCBANK' }])
+    expect(screen.getByText('3 picked', { exact: false })).toBeInTheDocument()
+    expect(screen.getAllByRole('checkbox').every((c) => !(c as HTMLButtonElement).disabled)).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Unselect all 3' }))
+    expect(spy).toHaveBeenLastCalledWith([])
+  })
+
+  it('"Select all" stops at the limit when there is one', async () => {
+    const spy = vi.fn()
+    withData(<Picker max={2} spy={spy} />)
+    await userEvent.click(screen.getByRole('button', { name: /Select all 3/ }))
+    expect(spy).toHaveBeenLastCalledWith([{ key: 'NSE_EQ|A', symbol: 'TCS' }, { key: 'NSE_EQ|B', symbol: 'INFY' }])
+  })
+
   it('tells indices (options) from stocks', () => {
     expect(isIndexKey('NSE_INDEX|Nifty Bank')).toBe(true)
     expect(isIndexKey('NSE_EQ|INE002A01018')).toBe(false)

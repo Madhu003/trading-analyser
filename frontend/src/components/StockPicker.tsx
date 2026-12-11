@@ -82,21 +82,30 @@ export function InstrumentSelect({ value, symbol, onChange }: { value: string; s
   )
 }
 
-/** Many instruments (the autopilot's watch list): pick a list, search, tick stocks. */
+/** Many instruments (the autopilot's watch list): pick a list, search, tick stocks or select them all. max 0 = no limit. */
 export function StockMultiPicker({ value, onChange, max }: { value: PlanInstrument[]; onChange: (v: PlanInstrument[]) => void; max: number }) {
   const [list, setList] = useListChoice()
   const [q, setQ] = useState('')
   const { items, loading, error } = useListInstruments(list)
   const chosen = useMemo(() => new Set(value.map((x) => x.key)), [value])
   const shown = items.filter((x) => !q || `${x.symbol} ${x.name}`.toLowerCase().includes(q.toLowerCase()))
-  const full = value.length >= max
+  const limited = max > 0
+  const full = limited && value.length >= max
   const toggle = (x: Instrument) => onChange(chosen.has(x.key) ? value.filter((v) => v.key !== x.key)
     : full ? value : [...value, { key: x.key, symbol: x.symbol }])
+  const notPicked = shown.filter((x) => !chosen.has(x.key))
+  const allShownPicked = shown.length > 0 && notPicked.length === 0
+  // adds every stock in the list (or the search result), up to the limit if there is one
+  const selectAll = () => {
+    const add = notPicked.slice(0, limited ? Math.max(0, max - value.length) : undefined)
+    onChange([...value, ...add.map((x) => ({ key: x.key, symbol: x.symbol }))])
+  }
+  const unselectShown = () => { const drop = new Set(shown.map((x) => x.key)); onChange(value.filter((v) => !drop.has(v.key))) }
 
   return (
     <div className="space-y-3">
       <div className="flex min-h-8 flex-wrap items-center gap-1.5">
-        {value.length === 0 && <span className="text-sm text-muted-foreground">Nothing picked yet — tick stocks below (up to {max}).</span>}
+        {value.length === 0 && <span className="text-sm text-muted-foreground">Nothing picked yet — tick stocks below{limited ? ` (up to ${max})` : ' or select them all'}.</span>}
         {value.map((x) => (
           <Badge key={x.key} variant="secondary" className={cn('gap-1 pr-1', isIndexKey(x.key) && 'border-amber-500/40')}>
             {x.symbol}{isIndexKey(x.key) && <span className="text-[10px] text-muted-foreground">options</span>}
@@ -113,6 +122,15 @@ export function StockMultiPicker({ value, onChange, max }: { value: PlanInstrume
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="pl-8" />
         </div>
       </div>
+      {shown.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {allShownPicked
+            ? <Button variant="outline" size="sm" onClick={unselectShown}>Unselect all {shown.length}{q ? ' shown' : ''}</Button>
+            : <Button variant="outline" size="sm" onClick={selectAll} disabled={full}>
+                Select all {shown.length}{q ? ' shown' : ''}{limited ? ` (up to ${max})` : ''}
+              </Button>}
+        </div>
+      )}
       <div className="max-h-64 overflow-y-auto rounded-lg border">
         {loading && <div className="flex justify-center p-4 text-muted-foreground"><LuLoaderCircle className="animate-spin" /></div>}
         {error && <p className="p-3 text-sm text-destructive">{error.message}</p>}
@@ -128,7 +146,7 @@ export function StockMultiPicker({ value, onChange, max }: { value: PlanInstrume
           ))}
         </ul>
       </div>
-      <p className="text-xs text-muted-foreground">{value.length} of {max} picked · stocks are bought as intraday shares (long only), indices with options (call on bullish, put on bearish).</p>
+      <p className="text-xs text-muted-foreground">{limited ? `${value.length} of ${max} picked` : `${value.length} picked`} · stocks are bought as intraday shares (long only), indices with options (call on bullish, put on bearish).</p>
     </div>
   )
 }

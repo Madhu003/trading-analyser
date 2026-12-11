@@ -114,8 +114,12 @@ def test_plan_validation_and_segments():
                 {"max_positions": 0}, {"system": "52w"}, {"option_expiry": "far"}, {"budget": "lots"}):
         with pytest.raises(ValueError):
             PlanConfig.from_dict(plan(**bad))
+    many = [{"key": f"NSE_EQ|{i}"} for i in range(100)]
+    assert len(PlanConfig.from_dict(plan(instruments=many), settings()).instruments) == 100, "no limit by default"
     with pytest.raises(ValueError):
-        PlanConfig.from_dict(plan(instruments=[{"key": f"NSE_EQ|{i}"} for i in range(11)]), settings())
+        PlanConfig.from_dict(plan(instruments=many[:11]), settings(autopilot_max_stocks=10))
+    with pytest.raises(ValueError):
+        PlanConfig.from_dict(plan(instruments=[{"key": f"NSE_EQ|{i}"} for i in range(501)]), settings())
 
 
 def test_equity_charges_are_small_and_positive():

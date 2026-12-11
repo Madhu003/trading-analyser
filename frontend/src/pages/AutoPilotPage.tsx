@@ -70,7 +70,7 @@ function PlanBuilder({ st }: { st: AutoPilotStatus }) {
 
   return (
     <div className="space-y-4">
-      <Section title="1 · What to trade" description={`Pick up to ${st.limits.max_stocks} stocks from any NSE index list (bought as intraday shares) and/or indices (traded with options).`}>
+      <Section title="1 · What to trade" description={`Pick ${st.limits.max_stocks > 0 ? `up to ${st.limits.max_stocks}` : 'any number of'} stocks from any NSE index list — or select a whole list — (bought as intraday shares) and/or indices (traded with options). The budget, positions-at-once and loss limits still cap the money used.`}>
         <StockMultiPicker value={form.instruments || []} onChange={(v) => update({ instruments: v })} max={st.limits.max_stocks} />
       </Section>
 

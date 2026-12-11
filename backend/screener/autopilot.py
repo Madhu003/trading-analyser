@@ -39,6 +39,7 @@ log = logging.getLogger(LOGGER_NAME)
 KIND_ARM = "autopilot_arm"
 SEG_EQUITY, SEG_OPTION = "equity", "option"
 AUTOPILOT_TIMEFRAMES = ("5m", "15m", "30m")
+MAX_WATCH = 500        # Upstox LTP takes at most 500 instruments per request
 MARKET_OPEN = "09:15"
 PENDING_BUY_SECONDS = 180      # live: a buy not filled in 3 min is cancelled
 PENDING_EXIT_SECONDS = 90      # live: an unfilled sell is cancelled and sent again at the new price
@@ -138,9 +139,13 @@ class PlanConfig:
                 seen.add(key)
                 clean.append({"key": key, "symbol": str(x.get("symbol") or key).upper(), "segment": segment_of(key)})
         self.instruments = clean
-        most = settings.autopilot_max_stocks if settings else 10
-        if not 1 <= len(clean) <= most:
-            errs.append(f"pick between 1 and {most} stocks or indices")
+        most = settings.autopilot_max_stocks if settings else 0     # 0 = no limit
+        if not clean:
+            errs.append("pick at least 1 stock or index")
+        elif most > 0 and len(clean) > most:
+            errs.append(f"pick at most {most} stocks or indices")
+        elif len(clean) > MAX_WATCH:
+            errs.append(f"pick at most {MAX_WATCH} stocks or indices (one Upstox price request)")
         if self.budget <= 0:
             errs.append("budget must be more than 0")
         if not 1 <= self.max_positions <= 10:
