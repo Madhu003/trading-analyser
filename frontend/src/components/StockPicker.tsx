@@ -86,6 +86,8 @@ export function InstrumentSelect({ value, symbol, onChange }: { value: string; s
 export function StockMultiPicker({ value, onChange, max }: { value: PlanInstrument[]; onChange: (v: PlanInstrument[]) => void; max: number }) {
   const [list, setList] = useListChoice()
   const [q, setQ] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const CHIPS = 8   // with more picked, show a few chips and a "+N more" toggle so the list stays in reach
   const { items, loading, error } = useListInstruments(list)
   const chosen = useMemo(() => new Set(value.map((x) => x.key)), [value])
   const shown = items.filter((x) => !q || `${x.symbol} ${x.name}`.toLowerCase().includes(q.toLowerCase()))
@@ -106,13 +108,18 @@ export function StockMultiPicker({ value, onChange, max }: { value: PlanInstrume
     <div className="space-y-3">
       <div className="flex min-h-8 flex-wrap items-center gap-1.5">
         {value.length === 0 && <span className="text-sm text-muted-foreground">Nothing picked yet — tick stocks below{limited ? ` (up to ${max})` : ' or select them all'}.</span>}
-        {value.map((x) => (
+        {(showAll ? value : value.slice(0, CHIPS)).map((x) => (
           <Badge key={x.key} variant="secondary" className={cn('gap-1 pr-1', isIndexKey(x.key) && 'border-amber-500/40')}>
             {x.symbol}{isIndexKey(x.key) && <span className="text-[10px] text-muted-foreground">options</span>}
             <button type="button" aria-label={`Remove ${x.symbol}`} onClick={() => onChange(value.filter((v) => v.key !== x.key))}
               className="rounded-full p-0.5 hover:bg-background"><LuX className="size-3" /></button>
           </Badge>
         ))}
+        {value.length > CHIPS && (
+          <Button variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Show less' : `+${value.length - CHIPS} more`}
+          </Button>
+        )}
         {value.length > 0 && <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onChange([])}>Clear</Button>}
       </div>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

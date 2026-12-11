@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  LuBan, LuBot, LuCircleCheck, LuLoaderCircle, LuPause, LuPlay, LuRefreshCw, LuSquare, LuTriangleAlert,
+  LuBan, LuBot, LuChevronDown, LuChevronLeft, LuChevronRight, LuChevronUp, LuCircleCheck, LuLoaderCircle, LuPause, LuPlay,
+  LuRefreshCw, LuSquare, LuTriangleAlert,
 } from 'react-icons/lu'
 import type { AutoPilotStatus, DayPlan, PlanConfig, PlanEvent, PlanForm } from '@/types/api'
 import type { OptionOrderRequest } from '../api/queries'
@@ -15,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { useAutoPilot, useAutoPilotActions } from '../api/queries'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
 import OptionOrderDialog from '../components/OptionOrderDialog'
@@ -56,66 +58,176 @@ function Num({ value, onChange, step = 1, min = 0 }: { value: number | ''; onCha
 }
 
 // ─────────────────────────────────────────────────────────────── plan builder
-function PlanBuilder({ st }: { st: AutoPilotStatus }) {
-  const { form, update, reset } = usePlanForm(st.defaults)
+type FormProps = { form: PlanForm; update: (patch: Partial<PlanForm>) => void }
+const setter = ({ update }: Pick<FormProps, 'update'>) => <K extends keyof PlanForm>(k: K) => (v: PlanForm[K]) => update({ [k]: v } as Partial<PlanForm>)
+const perPosition = (f: PlanForm) => (Number(f.budget) && Number(f.max_positions) ? Number(f.budget) / Number(f.max_positions) : null)
+
+function MoneyFields({ form, update, st, cols = 'grid-cols-2 md:grid-cols-4' }: FormProps & { st: AutoPilotStatus; cols?: string }) {
+  const set = setter({ update })
+  const per = perPosition(form)
+  return (
+    <div className={cn('grid gap-3', cols)}>
+      <Field label="Budget (₹)" hint={`most money in trades at once · cap ${inr(st.limits.max_budget)}`}><Num value={form.budget} onChange={set('budget')} step={5000} min={1} /></Field>
+      <Field label="Positions at once" hint={per ? `≈ ${inr(per)} each` : undefined}><Num value={form.max_positions} onChange={set('max_positions')} min={1} /></Field>
+      <Field label="Trades per day" hint="entries, whole day"><Num value={form.max_trades} onChange={set('max_trades')} min={1} /></Field>
+      <Field label="Day loss limit (₹)" hint="sell all + stop when reached"><Num value={form.max_loss} onChange={set('max_loss')} step={100} min={1} /></Field>
+    </div>
+  )
+}
+
+function ExitFields({ form, update }: FormProps) {
+  const set = setter({ update })
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <Field label="Shares: stop-loss %"><Num value={form.stop_loss_pct} onChange={set('stop_loss_pct')} step={0.1} /></Field>
+      <Field label="Shares: target % (0 = off)"><Num value={form.target_pct} onChange={set('target_pct')} step={0.1} /></Field>
+      <Field label="Options: stop-loss % of premium"><Num value={form.option_stop_pct} onChange={set('option_stop_pct')} step={5} /></Field>
+      <Field label="Options: target % of premium"><Num value={form.option_target_pct} onChange={set('option_target_pct')} step={5} /></Field>
+    </div>
+  )
+}
+
+function SignalFields({ form, update, st }: FormProps & { st: AutoPilotStatus }) {
+  const set = setter({ update })
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+      <Field label="Candles">
+        <Select value={String(form.timeframe)} onValueChange={(v) => update({ timeframe: v as PlanConfig['timeframe'] })}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>{st.limits.timeframes.map((t) => <SelectItem key={t} value={t}>{t.replace('m', ' min')}</SelectItem>)}</SelectContent>
+        </Select>
+      </Field>
+      <Field label="Fast EMA"><Num value={form.fast} onChange={set('fast')} min={1} /></Field>
+      <Field label="Slow EMA"><Num value={form.slow} onChange={set('slow')} min={2} /></Field>
+      <Field label="Start"><Input type="time" value={String(form.start_time)} onChange={(e) => update({ start_time: e.target.value })} /></Field>
+      <Field label="Last new trade"><Input type="time" value={String(form.last_entry_time)} onChange={(e) => update({ last_entry_time: e.target.value })} /></Field>
+      <Field label="Square-off (sell all)"><Input type="time" value={String(form.squareoff_time)} onChange={(e) => update({ squareoff_time: e.target.value })} /></Field>
+    </div>
+  )
+}
+
+function usePlanReview(form: PlanForm | null) {
   const { preview } = useAutoPilotActions()
   const [reviewing, setReviewing] = useState(false)
-  if (!form) return null
-  const set = <K extends keyof PlanForm>(k: K) => (v: PlanForm[K]) => update({ [k]: v } as Partial<PlanForm>)
-  const per = Number(form.budget) && Number(form.max_positions) ? Number(form.budget) / Number(form.max_positions) : null
   const review = () => {
+    if (!form) return
     setReviewing(true)
     preview.mutate(form, { onError: (e) => { toast.error('Plan not valid', { description: e.message }); setReviewing(false) } })
   }
+  const dialog = reviewing && preview.data
+    ? <ArmDialog pv={preview.data} onClose={() => { setReviewing(false); preview.reset() }} onRecheck={review} /> : null
+  return { review, pending: preview.isPending, dialog }
+}
+
+function PlanBuilder({ st }: { st: AutoPilotStatus }) {
+  const { form, update, reset } = usePlanForm(st.defaults)
+  const mobile = useIsMobile()
+  const { review, pending, dialog } = usePlanReview(form)
+  if (!form) return null
+  if (mobile) return <><MobilePlanWizard st={st} form={form} update={update} reset={reset} review={review} pending={pending} />{dialog}</>
 
   return (
     <div className="space-y-4">
       <Section title="1 · What to trade" description={`Pick ${st.limits.max_stocks > 0 ? `up to ${st.limits.max_stocks}` : 'any number of'} stocks from any NSE index list — or select a whole list — (bought as intraday shares) and/or indices (traded with options). The budget, positions-at-once and loss limits still cap the money used.`}>
         <StockMultiPicker value={form.instruments || []} onChange={(v) => update({ instruments: v })} max={st.limits.max_stocks} />
       </Section>
-
       <Section title="2 · Money and limits" description="The autopilot never uses more than the budget, and stops for the day at the loss limit.">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Field label="Budget (₹)" hint={`most money in trades at once · cap ${inr(st.limits.max_budget)}`}><Num value={form.budget} onChange={set('budget')} step={5000} min={1} /></Field>
-          <Field label="Positions at once" hint={per ? `≈ ${inr(per)} each` : undefined}><Num value={form.max_positions} onChange={set('max_positions')} min={1} /></Field>
-          <Field label="Trades per day" hint="entries, whole day"><Num value={form.max_trades} onChange={set('max_trades')} min={1} /></Field>
-          <Field label="Day loss limit (₹)" hint="sell all + stop when reached"><Num value={form.max_loss} onChange={set('max_loss')} step={100} min={1} /></Field>
-        </div>
+        <MoneyFields form={form} update={update} st={st} />
       </Section>
-
       <Section title="3 · Exits" description="Watched on the live price every 30 seconds. A bearish crossover also sells shares; for indices it flips the option.">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Field label="Shares: stop-loss %"><Num value={form.stop_loss_pct} onChange={set('stop_loss_pct')} step={0.1} /></Field>
-          <Field label="Shares: target % (0 = off)"><Num value={form.target_pct} onChange={set('target_pct')} step={0.1} /></Field>
-          <Field label="Options: stop-loss % of premium"><Num value={form.option_stop_pct} onChange={set('option_stop_pct')} step={5} /></Field>
-          <Field label="Options: target % of premium"><Num value={form.option_target_pct} onChange={set('option_target_pct')} step={5} /></Field>
-        </div>
+        <ExitFields form={form} update={update} />
       </Section>
-
       <Section title="4 · Signal and times" description="IST. The first minutes after 9:15 are the most volatile — starting at 9:30 skips them.">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
-          <Field label="Candles">
-            <Select value={String(form.timeframe)} onValueChange={(v) => update({ timeframe: v as PlanConfig['timeframe'] })}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{st.limits.timeframes.map((t) => <SelectItem key={t} value={t}>{t.replace('m', ' min')}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-          <Field label="Fast EMA"><Num value={form.fast} onChange={set('fast')} min={1} /></Field>
-          <Field label="Slow EMA"><Num value={form.slow} onChange={set('slow')} min={2} /></Field>
-          <Field label="Start"><Input type="time" value={String(form.start_time)} onChange={(e) => update({ start_time: e.target.value })} /></Field>
-          <Field label="Last new trade"><Input type="time" value={String(form.last_entry_time)} onChange={(e) => update({ last_entry_time: e.target.value })} /></Field>
-          <Field label="Square-off (sell all)"><Input type="time" value={String(form.squareoff_time)} onChange={(e) => update({ squareoff_time: e.target.value })} /></Field>
-        </div>
+        <SignalFields form={form} update={update} st={st} />
       </Section>
-
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="lg" onClick={review} disabled={preview.isPending || !(form.instruments || []).length}>
-          {preview.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuBot />} Review plan for today
+        <Button size="lg" onClick={review} disabled={pending || !(form.instruments || []).length}>
+          {pending ? <LuLoaderCircle className="animate-spin" /> : <LuBot />} Review plan for today
         </Button>
         <Button variant="ghost" onClick={reset}>Reset to defaults</Button>
         <span className="text-xs text-muted-foreground">Nothing starts until you confirm the plan.</span>
       </div>
-      {reviewing && preview.data && <ArmDialog pv={preview.data} onClose={() => { setReviewing(false); preview.reset() }} onRecheck={review} />}
+      {dialog}
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────── phone: 3 simple steps
+const STEPS = ['Stocks', 'Money', 'Start'] as const
+
+function SummaryRow({ label, value }: { label: string; value: ReactNode }) {
+  return <div className="flex justify-between gap-3 py-2 text-sm"><span className="text-muted-foreground">{label}</span><span className="text-right font-medium">{value}</span></div>
+}
+
+export function MobilePlanWizard({ st, form, update, reset, review, pending }: FormProps & {
+  st: AutoPilotStatus; reset: () => void; review: () => void; pending: boolean
+}) {
+  const [step, setStep] = useState(0)
+  const [more, setMore] = useState(false)
+  const picked = form.instruments || []
+  const per = perPosition(form)
+  const canNext = step === 0 ? picked.length > 0 : step === 1 ? Number(form.budget) > 0 && Number(form.max_positions) > 0 && Number(form.max_loss) > 0 : true
+  const go = (n: number) => { setStep(n); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+
+  return (
+    <div className="space-y-4">
+      <ol className="grid grid-cols-3 gap-2" aria-label="Steps">
+        {STEPS.map((name, i) => (
+          <li key={name}>
+            <button type="button" onClick={() => i < step && go(i)} disabled={i > step}
+              aria-current={i === step ? 'step' : undefined}
+              className={cn('flex w-full flex-col items-center gap-1 text-xs', i === step ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+              <span className={cn('h-1.5 w-full rounded-full', i <= step ? 'bg-primary' : 'bg-muted')} />
+              {i + 1}. {name}
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      {step === 0 && (
+        <Section title="Which stocks?" description="Pick a list, then tap Select all or tick stocks. Indices trade with options.">
+          <StockMultiPicker value={picked} onChange={(v) => update({ instruments: v })} max={st.limits.max_stocks} />
+        </Section>
+      )}
+
+      {step === 1 && (
+        <Section title="How much money?" description="It never uses more than the budget, and stops for the day at the loss limit.">
+          <MoneyFields form={form} update={update} st={st} cols="grid-cols-1" />
+        </Section>
+      )}
+
+      {step === 2 && (
+        <Section title="Check and start" description="Nothing starts until you confirm on the next screen.">
+          <div className="divide-y">
+            <SummaryRow label="Stocks" value={picked.length > 6 ? `${picked.length} picked` : picked.map((x) => x.symbol).join(', ')} />
+            <SummaryRow label="Budget" value={`${inr(Number(form.budget))} · ${form.max_positions} at once${per ? ` (≈ ${inr(per)} each)` : ''}`} />
+            <SummaryRow label="Stops for the day at" value={`− ${inr(Number(form.max_loss))} loss · ${form.max_trades} trades`} />
+            <SummaryRow label="Shares exit" value={`stop ${form.stop_loss_pct}% · target ${Number(form.target_pct) ? `${form.target_pct}%` : 'off'}`} />
+            <SummaryRow label="Signal" value={`${form.fast}/${form.slow} EMA on ${String(form.timeframe).replace('m', ' min')} candles`} />
+            <SummaryRow label="Time" value={`${form.start_time} – ${form.squareoff_time} (last new trade ${form.last_entry_time})`} />
+          </div>
+          <Button variant="ghost" size="sm" className="mt-2 px-0" onClick={() => setMore((v) => !v)} aria-expanded={more}>
+            {more ? <LuChevronUp /> : <LuChevronDown />} {more ? 'Hide' : 'Change'} exits, signal and times
+          </Button>
+          {more && (
+            <div className="mt-3 space-y-4">
+              <ExitFields form={form} update={update} />
+              <SignalFields form={form} update={update} st={st} />
+              <Button variant="ghost" size="sm" onClick={reset}>Reset everything to defaults</Button>
+            </div>
+          )}
+        </Section>
+      )}
+
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 -mx-3 flex gap-2 border-t bg-background/95 px-3 py-2 backdrop-blur">
+        {step > 0 && <Button variant="outline" size="lg" className="flex-1" onClick={() => go(step - 1)}><LuChevronLeft /> Back</Button>}
+        {step < 2
+          ? <Button size="lg" className="flex-[2]" disabled={!canNext} onClick={() => go(step + 1)}>Next <LuChevronRight /></Button>
+          : <Button size="lg" className="flex-[2]" disabled={pending || !picked.length} onClick={review}>
+              {pending ? <LuLoaderCircle className="animate-spin" /> : <LuBot />} Review & start
+            </Button>}
+      </div>
+      {step === 0 && !picked.length && <p className="text-center text-xs text-muted-foreground">Pick at least one stock to go on.</p>}
     </div>
   )
 }
@@ -247,7 +359,7 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
           {plan.end_reason && <p className="text-sm">{plan.end_reason}</p>}
         </div>
         {active && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex gap-2 [&>button]:flex-1 sm:[&>button]:flex-none">
             {plan.status === PlanStatus.Paused
               ? <Button variant="outline" disabled={busy || !!plan.state?.ending} onClick={() => pause.mutate({ id: plan.id, paused: false })}><LuPlay /> Resume</Button>
               : <Button variant="outline" disabled={busy} onClick={() => pause.mutate({ id: plan.id, paused: true })}><LuPause /> Pause</Button>}
@@ -323,7 +435,11 @@ export default function AutoPilotPage() {
         <Alert>
           <LuBot />
           <AlertTitle>Let the system trade today for you</AlertTitle>
-          <AlertDescription>
+          <AlertDescription className="md:hidden">
+            Pick stocks, set the money, confirm once — it trades the {st.defaults.fast}/{st.defaults.slow} EMA crossover and sells all at square-off.
+            {st.mode === 'paper' ? ' PAPER mode: virtual money.' : ' LIVE mode: real money.'}
+          </AlertDescription>
+          <AlertDescription className="hidden md:block">
             Pick stocks, set a budget and limits, and confirm once. On every new candle it checks the {st.defaults.fast}/{st.defaults.slow} EMA
             crossover of each stock, buys on bullish ones, sells on bearish ones or at the stop-loss / target, and sells everything at
             the square-off time. {st.mode === 'paper' ? 'You are in PAPER mode: it uses virtual money.' : 'You are in LIVE mode: it uses real money — try it in paper mode first (Settings).'}
