@@ -44,11 +44,18 @@ export default function CryptoTradePanel({ ticket = true }: { ticket?: boolean }
 
 function Ticket({ balance, mode }: { balance?: number; mode?: string }) {
   const [form, setForm] = useState({ symbol: 'BTCUSDT', margin: 3000, leverage: 2, stop_loss_pct: 2 })
+  const [coins, setCoins] = useState(true)   // coin-style (buy only, 1x) or futures (long / short, leverage)
   const [pv, setPv] = useState<CryptoManualPreview | null>(null)
   const preview = useMutation({ mutationFn: api.crypto.manual.preview, onSuccess: setPv })
-  const go = (side: 'LONG' | 'SHORT') => preview.mutate({ ...form, side })
+  const go = (side: 'LONG' | 'SHORT') => preview.mutate({ ...form, ...(coins ? { leverage: 1 } : {}), side })
   return (
     <div className="space-y-3">
+      <div className="inline-flex rounded-lg border p-0.5 text-sm">
+        {([[true, 'Coins (spot-style)'], [false, 'Futures']] as const).map(([v, label]) => (
+          <button key={label} type="button" onClick={() => setCoins(v)}
+            className={cn('rounded-md px-3 py-1', coins === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}>{label}</button>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-1.5">
         {COINS.map((c) => (
           <button key={c} type="button" onClick={() => setForm({ ...form, symbol: c })}
@@ -57,25 +64,25 @@ function Ticket({ balance, mode }: { balance?: number; mode?: string }) {
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        <div className="grid gap-1"><Label htmlFor="cm-margin">Margin ₹</Label>
+      <div className={cn('grid gap-2', coins ? 'grid-cols-2' : 'grid-cols-3')}>
+        <div className="grid gap-1"><Label htmlFor="cm-margin">{coins ? 'Amount ₹' : 'Margin ₹'}</Label>
           <Input id="cm-margin" type="number" inputMode="numeric" min={0} step={500} value={form.margin} onChange={(e) => setForm({ ...form, margin: Number(e.target.value) })} /></div>
-        <div className="grid gap-1"><Label htmlFor="cm-lev">Leverage</Label>
-          <Input id="cm-lev" type="number" inputMode="numeric" min={1} max={10} value={form.leverage} onChange={(e) => setForm({ ...form, leverage: Number(e.target.value) })} /></div>
+        {!coins && <div className="grid gap-1"><Label htmlFor="cm-lev">Leverage</Label>
+          <Input id="cm-lev" type="number" inputMode="numeric" min={1} max={10} value={form.leverage} onChange={(e) => setForm({ ...form, leverage: Number(e.target.value) })} /></div>}
         <div className="grid gap-1"><Label htmlFor="cm-sl">Stop-loss %</Label>
           <Input id="cm-sl" type="number" inputMode="decimal" min={0.2} step={0.5} value={form.stop_loss_pct} onChange={(e) => setForm({ ...form, stop_loss_pct: Number(e.target.value) })} /></div>
       </div>
       <p className="text-xs text-muted-foreground">
         {balance != null ? <>Available {inr(balance)} in the {mode === 'paper' ? 'paper' : 'Futures'} wallet · </> : null}
-        isolated margin; the stop-loss {mode === 'paper' ? 'is watched against the live price' : 'sits on Mudrex'}.
+        {coins ? 'coin-style: buy only, 1x (no borrowed money); sell with Close below' : 'isolated margin'}; the stop-loss {mode === 'paper' ? 'is watched against the live price' : 'sits on Mudrex'}.
       </p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className={cn('grid gap-2', coins ? 'grid-cols-1' : 'grid-cols-2')}>
         <Button className="bg-success text-white hover:bg-success/90" onClick={() => go('LONG')} disabled={preview.isPending}>
-          {preview.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuArrowUpRight />} Buy / Long
+          {preview.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuArrowUpRight />} {coins ? `Buy ${form.symbol.replace('USDT', '')}` : 'Buy / Long'}
         </Button>
-        <Button variant="destructive" onClick={() => go('SHORT')} disabled={preview.isPending}>
+        {!coins && <Button variant="destructive" onClick={() => go('SHORT')} disabled={preview.isPending}>
           <LuArrowDownRight /> Sell / Short
-        </Button>
+        </Button>}
       </div>
       {preview.error && <p className="text-sm text-destructive">{preview.error.message}</p>}
       <ConfirmOrder pv={pv} onClose={() => setPv(null)} />
@@ -162,7 +169,7 @@ function Positions({ st }: { st: CryptoManualStatus }) {
           <span className="text-muted-foreground">{p.quantity} @ {p.entry_price.toLocaleString()} → {p.ltp?.toLocaleString() ?? '—'}</span>
           <span className="text-muted-foreground">SL {p.stop_loss ?? '—'}</span>
           <b className={cn('ml-auto', tone(p.pnl ?? 0))}>{p.pnl != null ? inr(p.pnl) : '—'}</b>
-          <Button size="sm" variant="outline" onClick={() => closePv.mutate(p.symbol)} disabled={closePv.isPending}><LuX /> Close</Button>
+          <Button size="sm" variant="outline" onClick={() => closePv.mutate(p.symbol)} disabled={closePv.isPending}><LuX /> {p.side === 'LONG' && String(p.leverage ?? '') === '1' ? 'Sell' : 'Close'}</Button>
         </div>
       )) : <p className="text-sm text-muted-foreground">None open.</p>}
       {closePv.error && <p className="text-sm text-destructive">{closePv.error.message}</p>}

@@ -34,7 +34,7 @@ const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT'
 const local = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—')
 const pickForm = (c: CryptoStatus['config']): CryptoForm => ({
   symbols: c.symbols, timeframe: c.timeframe, leverage: c.leverage, risk_per_trade_pct: c.risk_per_trade_pct,
-  dry_run: c.dry_run, max_margin_inr: c.max_margin_inr,
+  dry_run: c.dry_run, max_margin_inr: c.max_margin_inr, style: c.style || 'futures',
 })
 
 function Loading() {
@@ -86,6 +86,27 @@ function CoinPicker({ value, onChange }: { value: string[]; onChange: (v: string
   )
 }
 
+/** Coins (spot-style: buy / sell, long only, 1x) or Futures (long + short, leverage). */
+export function StylePicker({ value, onChange }: { value: 'futures' | 'spot'; onChange: (v: 'futures' | 'spot') => void }) {
+  const opts = [
+    { v: 'spot' as const, title: 'Coins (spot-style)', text: 'Buy on the bullish crossover, sell back to cash on the bearish one. Never short, 1x — no borrowed money.' },
+    { v: 'futures' as const, title: 'Futures', text: 'Long and short, with leverage up to the cap.' },
+  ]
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {opts.map((o) => (
+        <button key={o.v} type="button" onClick={() => onChange(o.v)}
+          className={cn('rounded-lg border p-3 text-left text-sm transition-colors', value === o.v ? 'border-primary bg-primary/5' : 'hover:bg-muted')}>
+          <div className="font-medium">{o.title}</div>
+          <div className="text-xs text-muted-foreground">{o.text}</div>
+        </button>
+      ))}
+      {value === 'spot' && <p className="text-xs text-muted-foreground sm:col-span-2">Mudrex’s API can’t buy coins directly, so this runs on your Mudrex futures wallet
+        with long-only, 1x limits — it behaves like holding the coin, plus small funding fees.</p>}
+    </div>
+  )
+}
+
 function SettingsFields({ form, set, st, showDryRun = true }: {
   form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus; showDryRun?: boolean
 }) {
@@ -97,6 +118,7 @@ function SettingsFields({ form, set, st, showDryRun = true }: {
   )
   return (
     <div className="grid gap-4">
+      <StylePicker value={form.style || 'futures'} onChange={(style) => set({ style, ...(style === 'spot' ? { leverage: 1 } : {}) })} />
       <Field label="Coins (USDT perpetual futures)"><CoinPicker value={form.symbols} onChange={(symbols) => set({ symbols })} /></Field>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Field label="Candle">
@@ -105,8 +127,8 @@ function SettingsFields({ form, set, st, showDryRun = true }: {
             <SelectContent>{(st.defaults.timeframes || ['1h', '4h']).map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
-        <Field label={`Leverage (max ${caps.max_leverage}x)`} info="crypto_isolated">
-          {numIn(form.leverage, (leverage) => set({ leverage }), 1, 1, caps.max_leverage)}
+        <Field label={form.style === 'spot' ? 'Leverage (coin-style: 1x)' : `Leverage (max ${caps.max_leverage}x)`} info="crypto_isolated">
+          {form.style === 'spot' ? <Input value="1x" disabled className="h-9" /> : numIn(form.leverage, (leverage) => set({ leverage }), 1, 1, caps.max_leverage)}
         </Field>
         <Field label="Risk % per trade" info="crypto_risk">{numIn(form.risk_per_trade_pct, (risk_per_trade_pct) => set({ risk_per_trade_pct }), 0.25, 0.1, 5)}</Field>
         <Field label={`Max margin / trade (₹, ≤ ${num(caps.max_margin_inr)})`}>
@@ -307,7 +329,7 @@ function RunningPanel({ st }: { st: CryptoStatus }) {
   })
   const c = st.config
   return (
-    <Section title={<span className="flex flex-wrap items-center gap-2">Bot running {live ? <ToneBadge tone="danger">LIVE</ToneBadge> : <ToneBadge tone="warning">dry run</ToneBadge>}</span>}
+    <Section title={<span className="flex flex-wrap items-center gap-2">Bot running {live ? <ToneBadge tone="danger">LIVE</ToneBadge> : <ToneBadge tone="warning">dry run</ToneBadge>}{st.config.style === 'spot' && <ToneBadge tone="success">coins · long only 1x</ToneBadge>}</span>}
       description={`${c.symbols.join(', ')} · ${c.timeframe} · ${c.leverage}x isolated · risk ${c.risk_per_trade_pct}% · max ${inr(c.max_margin_inr)} margin`}
       actions={<div className="flex gap-2">
         <Button size="sm" variant="outline" onClick={() => ask(false)}><LuSquare /> Stop</Button>

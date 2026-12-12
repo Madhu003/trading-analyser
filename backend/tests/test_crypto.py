@@ -421,3 +421,36 @@ def test_spot_balance_and_inr_transfer(client, monkeypatch, tmp_path):
     assert ok["transfer"]["id"] == "tx-1" and ok["balance"] == 2500.0 and ok["spot"]["withdrawable"] == 2500.0
     assert client.post("/api/crypto/transfer", json={"amount": 0, "direction": "to_futures"}).status_code == 422
     assert client.post("/api/crypto/transfer", json={"amount": 10, "direction": "sideways"}).status_code == 422
+
+
+def test_spot_style_is_long_only_at_1x():
+    import numpy as np
+    import pandas as pd
+
+    from crypto.backtester import add_indicators
+    from crypto.config import CryptoConfig
+
+    cfg = CryptoConfig.from_dict({"style": "spot", "leverage": 3})
+    assert cfg.spot and cfg.leverage == 1
+    n = 800
+    t = np.arange(n)
+    close = np.where(t < 400, 100 + t * 0.5, 300 - (t - 400) * 0.5) + 25 * np.sin(t / 12)   # up then down, with swings
+    df = pd.DataFrame({"time": pd.date_range("2026-01-01", periods=n, freq="h", tz="UTC"), "open": close, "high": close + 1,
+                       "low": close - 1, "close": close, "volume": 1.0})
+    fut = add_indicators(df, CryptoConfig.from_dict({}))
+    spot = add_indicators(df, cfg)
+    assert fut["short_entry"].any() and not spot["short_entry"].any()
+    assert (spot["long_entry"] == fut["long_entry"]).all()
+    with pytest.raises(ValueError):
+        CryptoConfig.from_dict({"style": "margin"})
+
+
+def test_coin_style_stop_band_and_funding_cost():
+    from crypto.config import CryptoConfig
+
+    spot, fut = CryptoConfig.from_dict({"style": "spot"}), CryptoConfig.from_dict({})
+    assert spot.stop_distance(100, 0.2) == 1.5            # 2×ATR = 0.4 % → widened to 1.5 %
+    assert spot.stop_distance(100, 5) == 3.0              # 2×ATR = 10 % → capped at 3 %
+    assert spot.stop_distance(100, 1) == 2.0              # inside the band: plain 2×ATR
+    assert fut.stop_distance(100, 5) == 10.0              # futures unchanged
+    assert spot.funding_rate_8h_pct > 0 and spot.timeframe in ("1h", "4h")

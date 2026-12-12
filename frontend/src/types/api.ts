@@ -911,9 +911,11 @@ export interface CryptoConfig {
   risk_per_trade_pct: number; dry_run: boolean; max_margin_inr: number
   ema_fast: number; ema_slow: number; ema_trend: number; atr_period: number; atr_stop_mult: number
   fee_round_trip_pct: number; slippage_pct: number; usdt_inr: number
+  /** futures = long and short with leverage; spot = coin-style, LONG only at 1x */
+  style?: 'futures' | 'spot'
   caps?: { max_leverage: number; max_margin_inr: number }; timeframes?: string[]
 }
-export type CryptoForm = Pick<CryptoConfig, 'symbols' | 'timeframe' | 'leverage' | 'risk_per_trade_pct' | 'dry_run' | 'max_margin_inr'>
+export type CryptoForm = Pick<CryptoConfig, 'symbols' | 'timeframe' | 'leverage' | 'risk_per_trade_pct' | 'dry_run' | 'max_margin_inr' | 'style'>
 export interface CryptoSignal {
   candle_time: string; close: number; ema_fast: number | null; ema_slow: number | null; ema_trend: number | null; atr: number | null
   cross_up: boolean; cross_down: boolean; entry: 'LONG' | 'SHORT' | null; trend: 'up' | 'down' | null

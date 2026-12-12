@@ -158,6 +158,8 @@ def add_indicators(df: pd.DataFrame, cfg: CryptoConfig) -> pd.DataFrame:
     trend_ok = d["ema_trend"].notna() & d["atr"].notna()
     d["long_entry"] = d["cross_up"] & trend_ok & (c > d["ema_trend"])
     d["short_entry"] = d["cross_down"] & trend_ok & (c < d["ema_trend"])
+    if getattr(cfg, "spot", False):          # coin-style: buy and sell only — never short
+        d["short_entry"] = False
     return d
 
 
@@ -220,6 +222,7 @@ def backtest(df: pd.DataFrame, cfg: CryptoConfig, capital: float = 10_000.0, tra
     trades: list[Trade] = []
     curve = np.empty(len(d))
     pending_exit, pending_entry = False, None          # decided at a close, done at the next open
+    funding_bar = cfg.funding_rate_8h_pct / 100 * cfg.bar_seconds / 28_800
 
     def close(i: int, raw_price: float, reason: str) -> None:
         nonlocal cash, pos
@@ -264,8 +267,12 @@ def backtest(df: pd.DataFrame, cfg: CryptoConfig, capital: float = 10_000.0, tra
         if (pos is None or pending_exit) and (long_e[i] or short_e[i]) and atr[i] > 0:
             side = "LONG" if long_e[i] else "SHORT"
             if pos is None or pos.side != side:
-                pending_entry = (side, cfg.atr_stop_mult * atr[i])
+                pending_entry = (side, cfg.stop_distance(cl[i], atr[i]))
 
+        if pos is not None and funding_bar:   # perpetual funding while held (a cost either way)
+            f = pos.entry * pos.qty * funding_bar
+            pos.fees += f
+            cash -= f
         mtm = 0.0
         if pos is not None:
             mtm = (cl[i] - pos.entry) * pos.qty if pos.side == "LONG" else (pos.entry - cl[i]) * pos.qty

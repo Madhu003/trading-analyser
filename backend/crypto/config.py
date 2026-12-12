@@ -52,6 +52,8 @@ TIMEFRAMES: dict[str, tuple[str, int]] = {"1h": ("1h", 3600), "4h": ("4h", 14400
 EMA_FAST, EMA_SLOW, EMA_TREND = 9, 21, 200
 ATR_PERIOD, ATR_STOP_MULT = 14, 2.0
 FEE_ROUND_TRIP_PCT = 0.12                         # taker fee, buy + sell
+FUNDING_RATE_8H_PCT = 0.01                        # typical perpetual funding per 8 h (charged as a cost)
+SPOT_STOP_MIN_PCT, SPOT_STOP_MAX_PCT = 1.5, 3.0   # coin-style stop-loss band around the 2 × ATR stop
 SLIPPAGE_PCT = 0.05                               # per side, against us
 CANDLE_CLOSE_DELAY_S = 2                          # wake up 2 s after a candle closes (UTC)
 USDT_INR = float(os.getenv("CRYPTO_USDT_INR", "90"))   # only for sizing INR risk against USDT prices
@@ -84,8 +86,29 @@ class CryptoConfig:
     fee_round_trip_pct: float = FEE_ROUND_TRIP_PCT
     slippage_pct: float = SLIPPAGE_PCT
     usdt_inr: float = USDT_INR
+    # "futures": long AND short, leverage as set. "spot": coin-style — LONG only at 1x (buy on the bullish
+    # crossover above the 200 EMA, back to cash on the bearish one; never short, never borrowed money).
+    # Mudrex's API is futures-only, so "spot" runs on the futures wallet with those limits.
+    style: str = "futures"
+    # stop-loss: ATR-based, kept inside [stop_min_pct, stop_max_pct] of the price when set (coin-style: 1.5–3 %,
+    # so normal crypto wicks don't hit it and one trade can't lose much). None = plain 2 × ATR (futures).
+    stop_min_pct: float | None = None
+    stop_max_pct: float | None = None
+    funding_rate_8h_pct: float = FUNDING_RATE_8H_PCT   # perpetual funding, charged while a position is held
 
-    EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr")
+    def stop_distance(self, price: float, atr: float) -> float:
+        dist = self.atr_stop_mult * atr
+        if self.stop_min_pct:
+            dist = max(dist, price * self.stop_min_pct / 100)
+        if self.stop_max_pct:
+            dist = min(dist, price * self.stop_max_pct / 100)
+        return dist
+
+    EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr", "style")
+
+    @property
+    def spot(self) -> bool:
+        return self.style == "spot"
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any] | None) -> "CryptoConfig":
@@ -101,6 +124,12 @@ class CryptoConfig:
         c.risk_per_trade_pct = float(c.risk_per_trade_pct)
         c.max_margin_inr = float(c.max_margin_inr)
         c.dry_run = c.dry_run if isinstance(c.dry_run, bool) else str(c.dry_run).lower() in ("1", "true", "yes", "on")
+        c.style = str(c.style or "futures").lower()
+        if c.style == "spot":
+            # crypto coin-style defaults: 1x (no borrowed money), ATR stop kept within 1.5–3 %, 1h candles unless
+            # 4h was picked (Mudrex candles are 1m / 1h / 4h only; 1h–4h filters out the noise and fee drag)
+            c.leverage = 1
+            c.stop_min_pct, c.stop_max_pct = SPOT_STOP_MIN_PCT, SPOT_STOP_MAX_PCT
         c.validate()
         return c
 
@@ -116,6 +145,8 @@ class CryptoConfig:
             errs.append(f"leverage must be 1 to {MAX_LEVERAGE} (CRYPTO_MAX_LEVERAGE)")
         if self.margin_type != "ISOLATED":
             errs.append("only ISOLATED margin is allowed")
+        if self.style not in ("futures", "spot"):
+            errs.append("style must be futures or spot")
         if self.trade_currency not in ("INR", "USDT"):
             errs.append("trade currency must be INR or USDT")
         if not 0 < self.risk_per_trade_pct <= 5:

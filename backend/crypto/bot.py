@@ -459,7 +459,7 @@ class CryptoBot:
         # size: risk % of the balance on the stop distance, capped by the margin limit
         balance = ex.balance()
         fx = cfg.usdt_inr if cfg.trade_currency == "INR" else 1.0
-        stop_dist = cfg.atr_stop_mult * atr
+        stop_dist = cfg.stop_distance(price, atr)
         qty_risk = (balance * cfg.risk_per_trade_pct / 100) / fx / stop_dist
         margin = min(cfg.max_margin_inr if cfg.trade_currency == "INR" else cfg.max_margin_inr / cfg.usdt_inr, balance * 0.95)
         qty_cap = margin / fx * lev / price
@@ -476,7 +476,7 @@ class CryptoBot:
             "client_order_id": f"e921-{sym}-{candle_ts}-{side[0]}"[:64],
         }
         self.event(st, f"{'DRY RUN — would place' if cfg.dry_run else 'Placing'} {side} {payload['quantity']} @ market, "
-                       f"stop-loss {payload['stoploss_price']} (2×ATR {stop_dist:,.2f}), {lev}x isolated, "
+                       f"stop-loss {payload['stoploss_price']} (stop {stop_dist / price * 100:.2f}% away), {lev}x isolated, "
                        f"margin ≈ ₹{qty * price * fx / lev:,.0f}", "trade", sym,
                    {**payload, "trade_currency": cfg.trade_currency, "symbol": sym})
         res = ex.place_order(sym, {**payload, "_price": price, "_candle_time": sig["candle_time"]} if cfg.dry_run else payload)

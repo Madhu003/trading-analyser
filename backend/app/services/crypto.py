@@ -182,7 +182,7 @@ class CryptoService:
         if not 30 <= days <= 1095:
             raise Unprocessable("days must be 30 to 1095")
         end = int(time.time()) // cfg.bar_seconds * cfg.bar_seconds   # whole candles → cacheable
-        key = (tuple(cfg.symbols), cfg.timeframe, cfg.leverage, cfg.risk_per_trade_pct, days, end)
+        key = (tuple(cfg.symbols), cfg.timeframe, cfg.leverage, cfg.risk_per_trade_pct, cfg.style, days, end)
         hit = _backtest_cache.get(key)
         if hit and time.time() - hit[0] < 600:
             return hit[1]
@@ -262,9 +262,18 @@ class CryptoService:
                  "REAL money — orders go to your Mudrex futures account by themselves, 24/7, without asking again")
         steps = [
             f"{money}",
-            f"Every {cfg.timeframe} candle close (UTC, +2 s), for {', '.join(cfg.symbols)}: LONG when EMA {cfg.ema_fast} crosses above "
-            f"EMA {cfg.ema_slow} and the close is above EMA {cfg.ema_trend}; SHORT on the opposite",
-            f"Each order carries an exchange stop-loss {cfg.atr_stop_mult:g} × ATR({cfg.atr_period}) away; the opposite crossover closes it",
+            (f"COIN-STYLE (spot-like): every {cfg.timeframe} candle close (UTC, +2 s), for {', '.join(cfg.symbols)}: BUY when EMA "
+             f"{cfg.ema_fast} crosses above EMA {cfg.ema_slow} and the close is above EMA {cfg.ema_trend}; SELL back to cash on the "
+             f"bearish crossover. Never short, 1x only (no borrowed money). Runs on Mudrex futures (its API has no spot orders), "
+             f"so small funding fees apply")
+            if cfg.spot else
+            (f"Every {cfg.timeframe} candle close (UTC, +2 s), for {', '.join(cfg.symbols)}: LONG when EMA {cfg.ema_fast} crosses above "
+             f"EMA {cfg.ema_slow} and the close is above EMA {cfg.ema_trend}; SHORT on the opposite"),
+            f"Each order carries an exchange stop-loss {cfg.atr_stop_mult:g} × ATR({cfg.atr_period}) away"
+            + (f", kept between {cfg.stop_min_pct:g}% and {cfg.stop_max_pct:g}% of the price" if cfg.stop_min_pct else "")
+            + "; the opposite crossover closes it",
+            f"Costs: {cfg.fee_round_trip_pct:g}% taker fees per round trip + funding every 8 h while a position is open "
+            f"(~{cfg.funding_rate_8h_pct:g}%) — fewer, longer {cfg.timeframe} trades keep fee drag low; no daily square-off (24/7)",
             f"Risk {cfg.risk_per_trade_pct:g}% of the balance per trade, at most ₹{cfg.max_margin_inr:,.0f} margin per trade, "
             f"{cfg.leverage}x ISOLATED, margin in {cfg.trade_currency}",
             "It never opens a second position in the same symbol; it only touches the symbols above",
