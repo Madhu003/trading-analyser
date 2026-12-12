@@ -3,7 +3,7 @@ import { toast } from '@/lib/toast'
 import {
   LuArrowLeftRight, LuCheck, LuChevronDown, LuCircleHelp, LuCopy, LuExternalLink, LuInfo, LuMinus, LuPlus, LuShieldCheck,
 } from 'react-icons/lu'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/responsive-dialog'
 import { useQuote } from '../api/queries'
 import { inr } from '../format'
 

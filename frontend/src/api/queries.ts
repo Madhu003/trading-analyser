@@ -65,6 +65,7 @@ export const keys = {
   indexMembers: (id: string) => ['market', 'indices', id],
   wealth: ['wealth'],
   crypto: ['crypto'],
+  mudrex: (check: boolean) => ['crypto', 'connection', check],
 } satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /** What each kind of change makes out of date. */
@@ -228,12 +229,20 @@ export function useAutoPilotActions() {
 // ── crypto futures bot (Mudrex) ─────────────────────────────────────────────
 /** Bot state, signals, log, balance and positions: polled while shown (it trades by itself, 24/7). */
 export const useCrypto = () => useQuery({ queryKey: keys.crypto, queryFn: api.crypto.status, ...LIVE(30_000) })
+/** Mudrex login for the header / Settings. check=true also asks Mudrex whether the secret still works (+ balance). */
+export const useMudrexConnection = (check = false, enabled = true) => useQuery({
+  queryKey: keys.mudrex(check), queryFn: () => api.crypto.connection(check), enabled,
+  // the light check also carries the bot's trade alerts: every 15 s while the bot runs, else every 5 min
+  ...(check ? CACHED(30_000) : { refetchIntervalInBackground: false,
+    refetchInterval: (q: { state: { data?: import('@/types/api').MudrexConnection } }) => (q.state.data?.bot.running ? 15_000 : 5 * 60_000) }),
+})
 export function useCryptoActions() {
   const qc = useQueryClient()
   const saved = (st: import('@/types/api').CryptoStatus) => qc.setQueryData(keys.crypto, st)
+  const connectionChanged = () => qc.invalidateQueries({ queryKey: ['crypto'] })
   return {
-    connect: useMutation({ mutationFn: api.crypto.connect, onSuccess: saved }),
-    disconnect: useMutation({ mutationFn: api.crypto.disconnect, onSuccess: saved }),
+    connect: useMutation({ mutationFn: api.crypto.connect, onSuccess: connectionChanged }),
+    disconnect: useMutation({ mutationFn: api.crypto.disconnect, onSuccess: connectionChanged }),
     preview: useMutation({ mutationFn: api.crypto.preview }),
     start: useMutation({ mutationFn: api.crypto.start, onSuccess: saved }),
     stop: useMutation({ mutationFn: api.crypto.stop, onSuccess: saved }),
@@ -249,7 +258,11 @@ export const useIndexMembers = (id: string | null) => useQuery({
 
 // ── order tracker, books, storage ────────────────────────────────────────────
 /** Every order placed from the app with its stage (reads the database; Sync asks Upstox). */
-export const useTracker = () => useQuery({ queryKey: keys.tracker, queryFn: api.tracker, ...LIVE(30_000) })
+/** Orders placed from the app and where each is now: every 10 s while one is still working, else 30 s. */
+export const useTracker = () => useQuery({
+  queryKey: keys.tracker, queryFn: api.tracker, refetchIntervalInBackground: false,
+  refetchInterval: (q) => ((q.state.data?.counts.active || 0) > 0 ? 10_000 : 30_000),
+})
 export const useBooks = (start?: string | null, end?: string | null, mode: TradingMode = 'live') =>
   useQuery({ queryKey: keys.books(start, end, mode), queryFn: () => api.books.list(start, end, mode) })
 export function useBookEntry() {

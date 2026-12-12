@@ -59,7 +59,7 @@ export default function TradingModeCard() {
           {a && (
             <div className="rounded-xl border p-3">
               <div className="mb-2 text-sm font-medium">Paper account {a.since && <span className="font-normal text-muted-foreground">· since {dateTime(a.since)}</span>}</div>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
                 <dt className="text-muted-foreground">Cash</dt><dd className="tabular-nums sm:col-span-2">{inr(a.cash)} of {inr(a.starting_cash)}</dd>
                 <dt className="text-muted-foreground">In open positions</dt><dd className="tabular-nums sm:col-span-2">{inr(a.invested)} · {a.open_positions} open</dd>
                 <dt className="text-muted-foreground">Realised P&L</dt><dd className={`tabular-nums sm:col-span-2 ${tone(a.realised_pnl)}`}>{inr(a.realised_pnl)} · {a.closed_trades} closed</dd>

@@ -1,6 +1,7 @@
-import { LuCircleCheck, LuPlugZap } from 'react-icons/lu'
+import { LuBitcoin, LuCircleCheck, LuPlugZap } from 'react-icons/lu'
 import { useUpstoxStatus } from '../api/queries'
 import AppLockCard from '../components/AppLockCard'
+import { MudrexCard } from '../components/MudrexConnect'
 import NotificationsCard from '../components/NotificationsCard'
 import TradingModeCard from '../components/TradingModeCard'
 import Section from '../components/Section'
@@ -21,6 +22,11 @@ export default function SettingsPage() {
             <span>Logged in as <b>{upstox.user_name}</b> — {expiresText(upstox)}.</span>
             <UpstoxConnect status={upstox} /></div>
           : <div className="flex flex-wrap items-center gap-2 text-sm">{upstox?.error || 'Not connected.'} <ConnectButton /></div>}
+      </Section>
+
+      <Section title={<span className="flex items-center gap-2"><LuBitcoin /> Mudrex (crypto futures)</span>}
+        description="For the crypto bot. Uses an API secret from Mudrex — it stays connected until you disconnect it or revoke the key.">
+        <MudrexCard />
       </Section>
 
       <TradingModeCard />

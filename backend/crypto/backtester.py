@@ -58,8 +58,18 @@ def with_backoff(fn, *, what: str, attempts: int = 5, base: float = 1.0, retry_i
     raise RuntimeError("unreachable")
 
 
+def http_status(exc: Exception) -> int | None:
+    """The HTTP status of a failed call. (MudrexAPIError.code is Mudrex's own error code, not the HTTP status.)"""
+    resp = getattr(exc, "response", None)
+    status = getattr(resp, "status_code", None)
+    if isinstance(status, int):
+        return status
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, int) and 100 <= code < 600 else None
+
+
 def _retryable(exc: Exception) -> tuple[bool, float | None]:
-    code = getattr(exc, "code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    code = http_status(exc)
     retry_after = getattr(exc, "retry_after", None)
     if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
         return True, None

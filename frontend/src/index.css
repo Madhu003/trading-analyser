@@ -121,6 +121,20 @@
   * {
     @apply border-border outline-ring/50;
     }
+  /* the app never scrolls sideways: wide content (tables, charts) scrolls inside its own box instead */
+  html, body {
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    }
+  /* long words, ids, e-mails and URLs wrap instead of pushing the page wider */
+  main :where(p, li, dd, dt, td, span, a, label, h1, h2, h3, h4) {
+    overflow-wrap: anywhere;
+    }
+  /* grid / flex children may shrink below their content width (the usual cause of a page wider than the phone) */
+  main :where(.grid > *, .flex-1) {
+    min-width: 0;
+    }
   body {
     @apply bg-background text-foreground;
     /* notches / rounded corners when installed on a phone (viewport-fit=cover) */
@@ -155,18 +169,6 @@
     body { background: white; color: black; }
 }
 
-/* react-toastify, matched to the app's cards */
-:root {
-  --toastify-font-family: var(--font-sans);
-  --toastify-toast-bd-radius: var(--radius);
-  --toastify-color-dark: var(--popover);
-  --toastify-color-light: var(--popover);
-  --toastify-text-color-dark: var(--popover-foreground);
-  --toastify-text-color-light: var(--popover-foreground);
-  --toastify-color-success: oklch(0.72 0.17 150);
-  --toastify-color-error: oklch(0.65 0.22 25);
-  --toastify-color-info: oklch(0.68 0.15 250);
-  --toastify-color-warning: oklch(0.8 0.16 80);
-  --toastify-toast-top: max(var(--toastify-toast-offset), env(safe-area-inset-top));
-}
-.Toastify__toast.app-toast { border: 1px solid var(--border); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); min-height: 56px; }
+
+/* Sonner toasts, matched to the app's cards */
+[data-sonner-toast].app-toast { font-family: var(--font-sans); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }

@@ -1,17 +1,17 @@
 /**
- * App toasts on react-toastify. Same call shape everywhere:
+ * App toasts on Sonner: stacked, swipe to dismiss (phones), follow the theme. Same call shape everywhere:
  *   toast.success('Saved', { description: 'details' })
  *   const id = toast.loading('Working…');  toast.success('Done', { id })   // replaces the loading toast
  *   toast.info('New version', { duration: Infinity, action: { label: 'Reload', onClick } })
  */
 import { useTheme } from 'next-themes'
 import type { ReactNode } from 'react'
-import { Slide, ToastContainer, toast as rt, type Id, type ToastContentProps, type TypeOptions } from 'react-toastify'
-import 'react-toastify/dist/ReactToastify.css'
+import { Toaster, toast as sonner } from 'sonner'
 import { useIsMobile } from '@/hooks/use-mobile'
 
 const DEFAULT_MS = 5000
 
+export type Id = string | number
 export interface ToastAction { label: string; onClick?: () => void }
 export interface ToastOptions {
   description?: ReactNode
@@ -21,58 +21,29 @@ export interface ToastOptions {
   /** ms; Infinity = stays until closed */
   duration?: number
 }
-type Kind = TypeOptions | 'loading'
 
-interface BodyProps { title: ReactNode; description?: ReactNode; action?: ToastAction; closeToast?: () => void }
-
-function Body({ title, description, action, closeToast }: BodyProps) {
-  return (
-    <div className="flex min-w-0 flex-1 items-start gap-3">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium leading-snug">{title}</div>
-        {description && <div className="mt-0.5 break-words text-xs opacity-80">{description}</div>}
-      </div>
-      {action && (
-        <button type="button" onClick={() => { action.onClick?.(); closeToast?.() }}
-          className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90">
-          {action.label}
-        </button>
-      )}
-    </div>
-  )
-}
-
-function show(type: Kind, title: ReactNode, opts: ToastOptions = {}): Id {
-  const { description, action, id, duration } = opts
-  const render = (props: Partial<ToastContentProps>) => (
-    <Body title={title} description={description} action={action} closeToast={props.closeToast ? () => props.closeToast?.() : undefined} />
-  )
-  const autoClose = type === 'loading' || duration === Infinity ? false : (duration ?? DEFAULT_MS)
-  if (id != null && rt.isActive(id)) {
-    rt.update(id, { render, type: type === 'loading' ? 'default' : type, isLoading: type === 'loading', autoClose,
-      closeOnClick: type !== 'loading', closeButton: type !== 'loading' })
-    return id
-  }
-  if (type === 'loading') return rt.loading(render, { toastId: id })
-  return rt(render, { type, autoClose, toastId: id })
-}
+const opts = ({ description, action, id, duration }: ToastOptions = {}, fallback = DEFAULT_MS) => ({
+  description, id, duration: duration ?? fallback,
+  action: action ? { label: action.label, onClick: () => action.onClick?.() } : undefined,
+})
 
 export const toast = {
-  success: (title: ReactNode, opts?: ToastOptions) => show('success', title, opts),
-  error: (title: ReactNode, opts?: ToastOptions) => show('error', title, { duration: 8000, ...opts }),
-  info: (title: ReactNode, opts?: ToastOptions) => show('info', title, opts),
-  warning: (title: ReactNode, opts?: ToastOptions) => show('warning', title, opts),
-  loading: (title: ReactNode, opts?: ToastOptions) => show('loading', title, opts),
-  dismiss: (id?: Id) => rt.dismiss(id),
+  success: (title: ReactNode, o?: ToastOptions): Id => sonner.success(title, opts(o)),
+  error: (title: ReactNode, o?: ToastOptions): Id => sonner.error(title, opts(o, 8000)),
+  info: (title: ReactNode, o?: ToastOptions): Id => sonner.info(title, opts(o)),
+  warning: (title: ReactNode, o?: ToastOptions): Id => sonner.warning(title, opts(o)),
+  loading: (title: ReactNode, o?: ToastOptions): Id => sonner.loading(title, opts(o, Infinity)),
+  dismiss: (id?: Id) => { sonner.dismiss(id) },
 }
 
-/** Mount once at the root. Follows the app theme; top-center on phones, top-right on desktop. */
+/** Mount once at the root. Top-centre on phones (swipe up / sideways to dismiss), bottom-right on desktop. */
 export function Toasts() {
   const { resolvedTheme } = useTheme()
   const mobile = useIsMobile()
   return (
-    <ToastContainer position={mobile ? 'top-center' : 'top-right'} theme={resolvedTheme === 'light' ? 'light' : 'dark'}
-      transition={Slide} newestOnTop pauseOnFocusLoss={false} draggable limit={4} hideProgressBar={false}
-      toastClassName="app-toast" />
+    <Toaster position={mobile ? 'top-center' : 'bottom-right'} theme={resolvedTheme === 'light' ? 'light' : 'dark'}
+      richColors closeButton visibleToasts={4} offset={16}
+      mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 8px)', left: 8, right: 8 }}
+      toastOptions={{ classNames: { toast: 'app-toast', description: 'break-words' } }} />
   )
 }

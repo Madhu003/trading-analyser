@@ -312,3 +312,68 @@ def test_api_status_connect_and_dry_run_start(client, monkeypatch, tmp_path):
 
 def test_api_requires_sign_in(anon):
     assert anon.get("/api/crypto").status_code == 401
+
+
+# ─────────────────────────────────────────────────────────────── Mudrex error codes / positions / connection
+class _Resp:
+    def __init__(self, status):
+        self.status_code = status
+
+
+def test_http_status_not_mudrex_error_code():
+    import mudrex
+
+    from crypto.backtester import _retryable, http_status
+
+    e = mudrex.MudrexAPIError("too many", code="RATE_LIMIT", response=_Resp(429), retry_after=3)
+    assert http_status(e) == 429 and _retryable(e) == (True, 3.0)
+    e = mudrex.MudrexAPIError("bad qty", code=429, response=_Resp(400))   # Mudrex code 429, HTTP 400: not a rate limit
+    assert http_status(e) == 400 and _retryable(e)[0] is False
+
+
+def test_duplicate_detected_by_http_409_even_with_other_mudrex_code(monkeypatch):
+    import mudrex
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    ex = LiveExchange.__new__(LiveExchange)
+    ex.c = FakeSDK(mudrex.MudrexAPIError("client order id exists", code=1042, response=_Resp(409)))
+    assert ex.place_order("BTCUSDT", {"client_order_id": "e921-y"})["order_id"] == "found" and ex.c.sent == 1
+
+
+def test_any_listed_position_counts_as_open():
+    ex = LiveExchange.__new__(LiveExchange)
+    ex.c = type("C", (), {"get_positions": lambda self, limit=50: [{"id": "p", "symbol": "btcusdt", "order_type": "LONG"}]})()
+    assert ex.position("BTCUSDT")["id"] == "p", "no 'status' field must not hide a position (would double up)"
+
+
+def test_connection_check_and_connect(client, monkeypatch, tmp_path):
+    import mudrex
+
+    from app.services import crypto as svc
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "c.sqlite3"))
+    good = "a" * 32
+    calls = []
+
+    class FakeClient:
+        def __init__(self, api_secret=None, trade_currency="USDT", **k):
+            calls.append(api_secret)
+            if api_secret != good:
+                raise mudrex.MudrexAPIError("invalid api secret", code="AUTH", response=_Resp(401))
+
+        def get_available_funds(self):
+            return {"balance": "1234.5"}
+
+        def get_positions(self, limit=50):
+            return []
+
+    monkeypatch.setattr(mudrex, "TradeClient", FakeClient)
+    svc._account_cache.clear()
+    assert client.get("/api/crypto/connection").json()["connected"] is False
+    bad = client.post("/api/crypto/connect", json={"api_secret": "b" * 32})
+    assert bad.status_code == 422 and "refused" in bad.json()["detail"]
+    ok = client.post("/api/crypto/connect", json={"api_secret": good}).json()
+    assert ok["connected"] and ok["ok"] and ok["balance"] == 1234.5 and ok["hint"].endswith("aaaa")
+    assert good not in json.dumps(ok)
+    assert client.get("/api/crypto/connection?check=true").json()["balance"] == 1234.5
+    assert client.delete("/api/crypto/connect").json()["connected"] is False

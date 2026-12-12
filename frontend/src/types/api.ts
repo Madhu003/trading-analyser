@@ -928,6 +928,14 @@ export interface CryptoStatus {
   account: { currency?: string; balance?: number; positions?: CryptoPosition[]; error?: string } | null
   runner: { alive: boolean }
 }
+/** GET /crypto/connection — the header / Settings view of the Mudrex login (the secret itself is never sent back). */
+export interface MudrexConnection {
+  connected: boolean; source: 'env' | 'app' | null; hint: string | null; saved_at: string | null
+  ok?: boolean; error?: string | null; balance?: number | null; open_positions?: number; checked_at?: string
+  bot: { running: boolean; mode: 'dry_run' | 'live' | null }
+  /** latest trade / error events of the crypto bot (newest first) */
+  alerts?: CryptoEvent[]
+}
 export interface CryptoCheck { check: string; ok: boolean; blocking: boolean; detail: string }
 export interface CryptoPreview {
   mode: 'dry_run' | 'live'; plan: CryptoConfig; checks: CryptoCheck[]; blocked_by: string[]; steps: string[]

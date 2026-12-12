@@ -6,22 +6,24 @@
  */
 import { useEffect, useState } from 'react'
 import {
-  LuBan, LuBitcoin, LuCircleCheck, LuKeyRound, LuLoaderCircle, LuPlay, LuRefreshCw, LuSquare, LuTriangleAlert, LuUnplug,
+  LuBan, LuBitcoin, LuCircleCheck, LuKeyRound, LuLoaderCircle, LuPlay, LuRefreshCw, LuSquare, LuTriangleAlert,
 } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/responsive-dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useCrypto, useCryptoActions } from '@/api/queries'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import type { CryptoBacktest, CryptoEvent, CryptoForm, CryptoPosition, CryptoPreview, CryptoStatus } from '@/types/api'
+import type { CryptoBacktest, CryptoTrade, CryptoEvent, CryptoForm, CryptoPosition, CryptoPreview, CryptoStatus } from '@/types/api'
 import { systemHref } from '../app/nav'
 import { ToneBadge } from '../components/badges'
+import DataTable, { type Column } from '../components/DataTable'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
+import { MudrexCard } from '../components/MudrexConnect'
 import Info from '../components/Info'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
@@ -399,6 +401,15 @@ function Sparkline({ points }: { points: { time: string; value: number }[] }) {
   )
 }
 
+const TRADE_COLS: Column<CryptoTrade>[] = [
+  { key: 'entry_time', label: 'Entry', align: 'left', render: (t) => dateTime(t.entry_time) },
+  { key: 'side', label: 'Side', align: 'left', render: (t) => <ToneBadge tone={t.side === 'LONG' ? 'success' : 'danger'}>{t.side}</ToneBadge> },
+  { key: 'entry', label: 'Entry ₮', render: (t) => num(t.entry) },
+  { key: 'exit', label: 'Exit ₮', render: (t) => num(t.exit) },
+  { key: 'reason', label: 'Why', align: 'left' },
+  { key: 'pnl_pct', label: 'P&L %', render: (t) => <span className={tone(t.pnl_pct)}>{pct(t.pnl_pct)}</span> },
+]
+
 function BacktestResult({ res }: { res: CryptoBacktest }) {
   return (
     <div className="space-y-4">
@@ -415,21 +426,8 @@ function BacktestResult({ res }: { res: CryptoBacktest }) {
             </div>
             <div className="mt-3 rounded-lg border p-2"><Sparkline points={r.curve} /><p className="text-center text-[11px] text-muted-foreground">equity, start = 100</p></div>
             <details className="mt-3">
-              <summary className="cursor-pointer text-sm text-primary">Last {Math.min(r.trades.length, 300)} trades</summary>
-              <div className="mt-2 max-h-96 overflow-auto">
-                <table className="w-full text-xs tabular-nums">
-                  <thead className="text-muted-foreground"><tr className="text-left"><th className="p-1">Entry</th><th className="p-1">Side</th><th className="p-1 text-right">Entry</th><th className="p-1 text-right">Exit</th><th className="p-1">Why</th><th className="p-1 text-right">P&L %</th></tr></thead>
-                  <tbody>
-                    {r.trades.map((t, i) => (
-                      <tr key={`${t.entry_time}-${i}`} className="border-t">
-                        <td className="p-1">{dateTime(t.entry_time)}</td><td className="p-1">{t.side}</td>
-                        <td className="p-1 text-right">{num(t.entry)}</td><td className="p-1 text-right">{num(t.exit)}</td>
-                        <td className="p-1">{t.reason}</td><td className={cn('p-1 text-right', tone(t.pnl_pct))}>{pct(t.pnl_pct)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <summary className="cursor-pointer text-sm text-primary">Last {r.trades.length} trades</summary>
+              <div className="mt-2"><DataTable rows={r.trades} columns={TRADE_COLS} pageSize={25} initialSort={{ key: 'entry_time', dir: 'desc' }} /></div>
             </details>
           </Section>
         )
@@ -469,42 +467,11 @@ export function CryptoBacktestPage() {
 }
 
 // ─────────────────────────────────────────────────────────────── Rules + Connect Mudrex
-export function ConnectMudrex({ st }: { st: CryptoStatus }) {
-  const { connect, disconnect } = useCryptoActions()
-  const [secret, setSecret] = useState('')
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
-  const c = st.connection
-  const save = () => connect.mutate(secret.trim(), {
-    onSuccess: () => { setSecret(''); toast.success('Mudrex connected') },
-    onError: (e) => toast.error('Couldn’t connect Mudrex', { description: e.message }),
-  })
-  const forget = () => setConfirm({
-    title: 'Disconnect Mudrex?', description: 'The saved API secret is deleted from the server. Dry runs keep working.', confirm: 'Disconnect',
-    onConfirm: () => disconnect.mutate(undefined, {
-      onSuccess: () => { setConfirm(null); toast.success('Mudrex disconnected') },
-      onError: (e) => toast.error('Couldn’t disconnect', { description: e.message }),
-    }),
-  })
+export function ConnectMudrex() {
   return (
     <Section title="Connect Mudrex" term="crypto_secret"
       description="Paste the API secret from Mudrex (Profile → API keys). The app never asks for your Mudrex password, PIN or OTP.">
-      {c.connected ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <span className="flex items-center gap-2"><LuCircleCheck className="size-4 text-success" /> Connected — secret <b>{c.hint}</b>
-            <span className="text-muted-foreground">{c.source === 'env' ? '(from the server’s .env)' : c.saved_at ? `(saved ${local(c.saved_at)})` : ''}</span></span>
-          {c.source === 'app' && <Button size="sm" variant="outline" onClick={forget}><LuUnplug /> Disconnect</Button>}
-        </div>
-      ) : (
-        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); save() }}>
-          <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Mudrex API secret"
-            autoComplete="off" spellCheck={false} className="h-9 sm:max-w-md" />
-          <Button type="submit" disabled={connect.isPending || secret.trim().length < 16}>
-            {connect.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuKeyRound />} Check & save
-          </Button>
-        </form>
-      )}
-      <p className="mt-2 text-xs text-muted-foreground">Checked with Mudrex (reads your futures balance only), then stored encrypted on the server. It is never shown again.</p>
-      <ConfirmDialog open={confirm} onClose={() => setConfirm(null)} busy={disconnect.isPending} />
+      <MudrexCard />
     </Section>
   )
 }
@@ -526,7 +493,7 @@ export function CryptoRulesPage() {
   ]
   return (
     <div className="space-y-4">
-      <ConnectMudrex st={st} />
+      <ConnectMudrex />
       <Section title="How the crypto bot trades" description="9/21 EMA crossover with a 200 EMA trend filter, on Mudrex USDT perpetual futures.">
         <dl className="grid gap-3 sm:grid-cols-2">
           {rules.map(([k, v]) => (

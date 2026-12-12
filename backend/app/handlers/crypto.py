@@ -16,6 +16,11 @@ def status(svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
     return svc.status()
 
 
+@router.get("/connection", summary="Is Mudrex connected (masked secret)? check=true also asks Mudrex (secret valid, balance)")
+def connection(check: bool = False, svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
+    return svc.connection(check)
+
+
 @router.post("/connect", summary="Save the Mudrex API secret (checked against Mudrex, stored encrypted, never returned)")
 def connect(body: dict[str, Any] = Body(...), svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
     return svc.connect(str(body.get("api_secret") or ""))

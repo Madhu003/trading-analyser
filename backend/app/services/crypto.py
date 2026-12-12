@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from crypto.backtester import KlineError, closed_only, fetch_klines
+from crypto.backtester import KlineError, closed_only, fetch_klines, http_status
 from crypto.backtester import run as run_backtest
 from crypto.bot import CryptoBot, LiveExchange, StateStore, _iso, heartbeat, utc_now
 from crypto.config import MAX_LEVERAGE, MAX_MARGIN_INR, CryptoConfig, SecretStore, api_secret, mask
@@ -33,6 +33,15 @@ log = logging.getLogger(LOGGER_NAME)
 KIND_CRYPTO = "crypto_start"
 SECRET_RE = re.compile(r"^[A-Za-z0-9_\-.=+/]{16,256}$")
 _backtest_cache: dict[tuple, tuple[float, dict]] = {}
+ACCOUNT_TTL = 20            # seconds a Mudrex balance / positions read is reused (pages poll; Mudrex rate-limits)
+_account_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _account_error(exc: Exception) -> str:
+    status = http_status(exc)
+    if status in (401, 403):
+        return "Mudrex refused the API secret (expired, revoked or missing futures permission) — connect again"
+    return f"{exc.__class__.__name__}: {exc}"[:200]
 
 
 class CryptoService:
@@ -46,6 +55,38 @@ class CryptoService:
         return {"connected": bool(secret), "source": source or None, "hint": mask(secret) if secret else None,
                 "saved_at": SecretStore(self.repos).saved_at() if source == "app" else None}
 
+    def account(self, fresh: bool = False) -> dict[str, Any] | None:
+        """Balance + open positions of the connected Mudrex account (INR futures), cached briefly. None = not connected."""
+        secret, _ = api_secret(self.repos)
+        if not secret:
+            return None
+        key = mask(secret)
+        hit = _account_cache.get(key)
+        if hit and not fresh and time.time() - hit[0] < ACCOUNT_TTL:
+            return hit[1]
+        try:
+            ex = LiveExchange(secret, "INR")         # the constructor pings Mudrex (checks the secret)
+            out: dict[str, Any] = {"ok": True, "currency": "INR", "balance": ex.balance(), "positions": ex.positions()}
+        except Exception as exc:
+            out = {"ok": False, "error": _account_error(exc)}
+        out["checked_at"] = utc_now().isoformat(timespec="seconds")
+        _account_cache.clear()
+        _account_cache[key] = (time.time(), out)
+        return out
+
+    def connection(self, check: bool = False) -> dict[str, Any]:
+        """For the header / Settings: connected?, masked secret, and (check=true) whether Mudrex accepts it + balance."""
+        out = self._connection()
+        if check and out["connected"]:
+            acct = self.account(fresh=True)
+            out.update(ok=acct.get("ok"), error=acct.get("error"), balance=acct.get("balance"),
+                       open_positions=len(acct.get("positions") or []), checked_at=acct.get("checked_at"))
+        st = self.store.load()
+        out["bot"] = {"running": bool(st.get("running")), "mode": st.get("mode")}
+        # the latest order / stop-loss / error events, for in-app alerts (cheap: no Mudrex call)
+        out["alerts"] = [e for e in (st.get("events") or []) if e.get("level") in ("trade", "error")][:10]
+        return out
+
     def connect(self, secret: str) -> dict[str, Any]:
         """Check the secret against Mudrex (read-only: the futures balance), then keep it encrypted."""
         secret = (secret or "").strip()
@@ -56,22 +97,26 @@ class CryptoService:
         try:
             from mudrex import MudrexAPIError, TradeClient
 
-            TradeClient(api_secret=secret, trade_currency="INR", timeout=15).get_available_funds()
+            # the constructor pings Mudrex with the secret; the funds read proves futures access
+            TradeClient(api_secret=secret, trade_currency="INR", timeout=15, max_retries=1).get_available_funds()
         except MudrexAPIError as exc:
-            raise Unprocessable(f"Mudrex refused the secret: {exc.message}" if exc.code in (401, 403)
+            raise Unprocessable(f"Mudrex refused the secret: {exc.message}" if http_status(exc) in (401, 403)
                                 else f"Mudrex error: {exc}")
         except Exception as exc:
             raise Unprocessable(f"Couldn't reach Mudrex: {exc.__class__.__name__}")
         SecretStore(self.repos).save(secret)
+        _account_cache.clear()
         log.warning("[CRYPTO] Mudrex account connected (%s)", mask(secret))
-        return self.status()
+        return self.connection(check=True)
 
     def disconnect(self) -> dict[str, Any]:
         st = self.store.load()
         if st.get("running") and not (st.get("config") or {}).get("dry_run", True):
             raise Unprocessable("Stop the live bot before disconnecting Mudrex")
         SecretStore(self.repos).clear()
-        return self.status()
+        _account_cache.clear()
+        log.warning("[CRYPTO] Mudrex disconnected")
+        return self.connection()
 
     # ---------------------------------------------------------------- status
     def status(self, account: bool = True) -> dict[str, Any]:
@@ -87,11 +132,7 @@ class CryptoService:
             "runner": {"alive": time.time() - float((st.get("runner") or {}).get("beat", 0)) < 120},
         }
         if account and conn["connected"]:
-            try:
-                ex = LiveExchange(api_secret(self.repos)[0], cfg.trade_currency)
-                out["account"] = {"currency": cfg.trade_currency, "balance": ex.balance(), "positions": ex.positions()}
-            except Exception as exc:
-                out["account"] = {"error": f"{exc.__class__.__name__}: {exc}"[:200]}
+            out["account"] = self.account()
         return out
 
     # ---------------------------------------------------------------- backtest
@@ -171,7 +212,7 @@ class CryptoService:
                     check(f"{sym} leverage", cfg.leverage <= mx, True,
                           f"{cfg.leverage}x isolated (asset allows up to {mx}x; app cap {MAX_LEVERAGE}x)")
             except Exception as exc:
-                check("Mudrex account", False, not cfg.dry_run, f"couldn't read it: {exc.__class__.__name__}: {exc}"[:200])
+                check("Mudrex account", False, not cfg.dry_run, f"couldn't read it: {_account_error(exc)}")
         blocked = [c["check"] for c in checks if c["blocking"] and not c["ok"]]
         money = ("DRY RUN — nothing is sent to Mudrex; trades are simulated" if cfg.dry_run else
                  "REAL money — orders go to your Mudrex futures account by themselves, 24/7, without asking again")

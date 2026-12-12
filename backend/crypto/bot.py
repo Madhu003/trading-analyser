@@ -34,7 +34,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from .backtester import add_indicators, closed_only, fetch_klines, latest_signal, with_backoff
+from .backtester import add_indicators, closed_only, fetch_klines, http_status, latest_signal, with_backoff
 from .config import (
     CANDLE_CLOSE_DELAY_S, DRY_RUN_BALANCE_INR, MAX_LEVERAGE, CryptoConfig, api_secret, setup_logging,
 )
@@ -124,7 +124,8 @@ class LiveExchange:
         return [dict(r) for r in rows]
 
     def position(self, symbol: str) -> dict | None:
-        return next((p for p in self.positions() if p.get("symbol") == symbol and p.get("status", "OPEN") == "OPEN"), None)
+        """The open position in this symbol. GET /futures/positions lists OPEN positions only, so any row counts."""
+        return next((p for p in self.positions() if str(p.get("symbol", "")).upper() == symbol), None)
 
     def asset(self, symbol: str) -> dict:
         hit = self._assets.get(symbol)
@@ -138,9 +139,13 @@ class LiveExchange:
         from mudrex import MudrexAPIError
 
         try:
-            return dict(self._call(f"leverage {symbol}", lambda: self.c.get_leverage(symbol)))
+            res = self._call(f"leverage {symbol}", lambda: self.c.get_leverage(symbol))
+            return dict(res) if res else None
         except MudrexAPIError as exc:
-            if exc.code == 404:      # never set for this currency
+            # never set for this currency (4xx): treated as "not set" — the bot then sets it and reads it back,
+            # and refuses to trade unless the read-back shows the leverage and ISOLATED
+            if (http_status(exc) or 0) in (400, 404):
+                log.info("[LEVERAGE] %s not set yet (%s)", symbol, exc)
                 return None
             raise
 
@@ -155,9 +160,9 @@ class LiveExchange:
         coid = payload["client_order_id"]
         try:
             return dict(with_backoff(lambda: self.c.place_order(symbol, **payload), what=f"order {symbol}",
-                                     retry_if=lambda e: getattr(e, "code", None) in (429, 423)))
+                                     retry_if=lambda e: http_status(e) in (429, 423)))
         except MudrexAPIError as exc:
-            if exc.code == 409:      # this client_order_id was already accepted: the order exists
+            if http_status(exc) == 409:      # this client_order_id was already accepted: the order exists
                 log.warning("[ORDER] %s %s already placed (409) — not sending again", symbol, coid)
                 return dict(self.c.get_order_detail(client_order_id=coid))
             raise
@@ -172,9 +177,10 @@ class LiveExchange:
 
         pid = pos.get("position_id") or pos.get("id")
         try:
-            return dict(self._call(f"close {pos.get('symbol')}", lambda: self.c.close_position(pid)))
-        except MudrexAPIError as exc:
-            if exc.code == 400 and "not open" in str(exc.message).lower():
+            return dict(self._call(f"close {pos.get('symbol')}", lambda: self.c.close_position(pid)) or {})
+        except MudrexAPIError:
+            # e.g. the stop-loss already closed it: fine if it is no longer listed as open
+            if self.position(str(pos.get("symbol", ""))) is None:
                 return {"position_id": pid, "status": "ALREADY_CLOSED"}
             raise
 

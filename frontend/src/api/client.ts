@@ -9,7 +9,7 @@ import type {
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
   Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
-  StorageUsage, SyncResult, CryptoBacktest, CryptoForm, CryptoPreview, CryptoStatus, Tally, Tracker, Trade, TradingState, ToolPositions, UpstoxStatus,
+  StorageUsage, SyncResult, CryptoBacktest, CryptoForm, CryptoPreview, CryptoStatus, MudrexConnection, Tally, Tracker, Trade, TradingState, ToolPositions, UpstoxStatus,
 } from '@/types/api'
 
 /** VITE_API_BASE lets a deployed frontend call a backend on another origin (default: same origin /api). */
@@ -99,8 +99,9 @@ export const api = {
   // crypto futures on Mudrex (24/7 bot)
   crypto: {
     status: () => get<CryptoStatus>('/crypto'),
-    connect: (apiSecret: string) => post<CryptoStatus>('/crypto/connect', { api_secret: apiSecret }),
-    disconnect: () => del<CryptoStatus>('/crypto/connect'),
+    connection: (check = false) => get<MudrexConnection>(`/crypto/connection${check ? '?check=true' : ''}`),
+    connect: (apiSecret: string) => post<MudrexConnection>('/crypto/connect', { api_secret: apiSecret }),
+    disconnect: () => del<MudrexConnection>('/crypto/connect'),
     backtest: (form: Partial<CryptoForm> & { days: number }) => post<CryptoBacktest>('/crypto/backtest', form),
     preview: (form: CryptoForm) => post<CryptoPreview>('/crypto/bot/preview', form),
     start: (confirmToken: string) => post<CryptoStatus>('/crypto/bot/start', { confirm_token: confirmToken }),

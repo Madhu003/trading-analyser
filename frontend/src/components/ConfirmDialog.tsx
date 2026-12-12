@@ -1,6 +1,6 @@
 import { LuLoaderCircle } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/responsive-dialog'
 
 /** "Are you sure?" for anything that deletes. open = null | { title, description, confirm, onConfirm } */
 import type { ReactNode } from 'react'

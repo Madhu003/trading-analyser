@@ -15,6 +15,8 @@ import type { ComponentType } from 'react'
 import type { UpstoxStatus } from './types/api'
 import ErrorBoundary from './components/ErrorBoundary'
 import UpstoxConnect, { useUpstoxRedirectResult } from './components/UpstoxConnect'
+import MudrexConnect from './components/MudrexConnect'
+import { useTradeAlerts } from './hooks/use-trade-alerts'
 import BooksPage from './pages/BooksPage'
 import HelpPage from './pages/HelpPage'
 import HoldingsPage from './pages/HoldingsPage'
@@ -73,6 +75,7 @@ function Shell() {
   const paper = useTradingState().data?.mode === 'paper'
   useUpstoxRedirectResult()
   useConnectUpstoxAction(upstox)
+  useTradeAlerts()                 // toasts for fills, stop-loss hits, failures (Upstox + Mudrex)
 
   const Page = route.page ? route.page.component : APP_COMPONENTS[route.key as AppPageId]
   const Action = route.strategy?.headerAction
@@ -92,8 +95,9 @@ function Shell() {
             <SidebarTrigger className="-ml-1 hidden md:inline-flex" />
             <Separator orientation="vertical" className="mr-1 hidden data-[orientation=vertical]:h-4 md:block" />
             <Title route={route} />
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <UpstoxConnect status={upstox} />
+              <MudrexConnect />
               {Action && <Action />}
             </div>
           </div>

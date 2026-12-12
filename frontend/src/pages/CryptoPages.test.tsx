@@ -3,8 +3,10 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import type { CryptoConfig, CryptoPreview, CryptoStatus } from '@/types/api'
-import { ConnectMudrex, StartDialog } from './CryptoPages'
+import type { CryptoConfig, CryptoPreview } from '@/types/api'
+import { StartDialog } from './CryptoPages'
+import { MudrexCard } from '../components/MudrexConnect'
+import { keys } from '../api/queries'
 
 const cfg: CryptoConfig = {
   symbols: ['BTCUSDT'], timeframe: '1h', trade_currency: 'INR', leverage: 2, margin_type: 'ISOLATED', risk_per_trade_pct: 1,
@@ -34,13 +36,21 @@ it('a blocked preview cannot be started', () => {
   expect(screen.getByRole('button', { name: /Start real bot/ })).toBeDisabled()
 })
 
-it('Connect Mudrex takes a secret field and never shows a saved secret', () => {
-  const base = { connection: { connected: false, source: null, hint: null, saved_at: null } } as unknown as CryptoStatus
-  const { unmount } = wrap(<ConnectMudrex st={base} />)
-  expect(screen.getByPlaceholderText('Mudrex API secret')).toHaveAttribute('type', 'password')
+it('Connect Mudrex: popup with a password field; a saved secret is only shown masked', async () => {
+  const qc = new QueryClient()
+  qc.setQueryData(keys.mudrex(false), { connected: false, source: null, hint: null, saved_at: null, bot: { running: false, mode: null } })
+  const { unmount } = render(<QueryClientProvider client={qc}><TooltipProvider><MudrexCard /></TooltipProvider></QueryClientProvider>)
+  await userEvent.click(screen.getByRole('button', { name: /Connect Mudrex/ }))
+  expect(screen.getByLabelText('API secret')).toHaveAttribute('type', 'password')
   expect(screen.getByRole('button', { name: /Check & save/ })).toBeDisabled()
+  await userEvent.type(screen.getByLabelText('API secret'), 'x'.repeat(20))
+  expect(screen.getByRole('button', { name: /Check & save/ })).toBeEnabled()
   unmount()
-  wrap(<ConnectMudrex st={{ ...base, connection: { connected: true, source: 'app', hint: '••••abcd', saved_at: null } }} />)
+  const qc2 = new QueryClient()
+  qc2.setQueryData(keys.mudrex(false), { connected: true, source: 'app', hint: '••••abcd', saved_at: null, bot: { running: false, mode: null } })
+  qc2.setQueryData(keys.mudrex(true), { connected: true, source: 'app', hint: '••••abcd', saved_at: null, ok: true, balance: 2500, bot: { running: false, mode: null } })
+  render(<QueryClientProvider client={qc2}><TooltipProvider><MudrexCard /></TooltipProvider></QueryClientProvider>)
   expect(screen.getByText('••••abcd')).toBeInTheDocument()
-  expect(screen.queryByPlaceholderText('Mudrex API secret')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('API secret')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Disconnect/ })).toBeInTheDocument()
 })
