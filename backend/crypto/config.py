@@ -52,6 +52,8 @@ TIMEFRAMES: dict[str, tuple[str, int]] = {"1h": ("1h", 3600), "4h": ("4h", 14400
 EMA_FAST, EMA_SLOW, EMA_TREND = 9, 21, 200
 ATR_PERIOD, ATR_STOP_MULT = 14, 2.0
 FEE_ROUND_TRIP_PCT = 0.12                         # taker fee, buy + sell
+MAX_SYMBOLS = 100                                 # coins one bot may watch
+STABLECOINS = {"USDT", "USDC", "DAI", "FDUSD", "TUSD", "BUSD", "USDE", "PYUSD", "USDD"}
 FUNDING_RATE_8H_PCT = 0.01                        # typical perpetual funding per 8 h (charged as a cost)
 SPOT_STOP_MIN_PCT, SPOT_STOP_MAX_PCT = 1.5, 3.0   # coin-style stop-loss band around the 2 × ATR stop
 SLIPPAGE_PCT = 0.05                               # per side, against us
@@ -90,6 +92,7 @@ class CryptoConfig:
     # crossover above the 200 EMA, back to cash on the bearish one; never short, never borrowed money).
     # Mudrex's API is futures-only, so "spot" runs on the futures wallet with those limits.
     style: str = "futures"
+    max_open_positions: int = 5      # most positions the bot holds at once, whatever the number of coins
     # stop-loss: ATR-based, kept inside [stop_min_pct, stop_max_pct] of the price when set (coin-style: 1.5–3 %,
     # so normal crypto wicks don't hit it and one trade can't lose much). None = plain 2 × ATR (futures).
     stop_min_pct: float | None = None
@@ -104,7 +107,8 @@ class CryptoConfig:
             dist = min(dist, price * self.stop_max_pct / 100)
         return dist
 
-    EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr", "style")
+    EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr", "style",
+                "max_open_positions")
 
     @property
     def spot(self) -> bool:
@@ -123,6 +127,7 @@ class CryptoConfig:
         c.leverage = int(float(c.leverage))
         c.risk_per_trade_pct = float(c.risk_per_trade_pct)
         c.max_margin_inr = float(c.max_margin_inr)
+        c.max_open_positions = int(float(c.max_open_positions))
         c.dry_run = c.dry_run if isinstance(c.dry_run, bool) else str(c.dry_run).lower() in ("1", "true", "yes", "on")
         c.style = str(c.style or "futures").lower()
         if c.style == "spot":
@@ -135,8 +140,10 @@ class CryptoConfig:
 
     def validate(self) -> None:
         errs = []
-        if not self.symbols or len(self.symbols) > 10:
-            errs.append("pick 1 to 10 symbols")
+        if not self.symbols or len(self.symbols) > MAX_SYMBOLS:
+            errs.append(f"pick 1 to {MAX_SYMBOLS} coins")
+        if not 1 <= self.max_open_positions <= 50:
+            errs.append("max open positions must be 1 to 50")
         if any(not s.endswith("USDT") or not s[:-4].isalnum() for s in self.symbols):
             errs.append("symbols look like BTCUSDT (USDT-quoted perpetuals)")
         if self.timeframe not in TIMEFRAMES:

@@ -5,8 +5,10 @@
  *   Rules      how it trades + Connect Mudrex (API secret, stored encrypted)
  */
 import { useEffect, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { api } from '../api/client'
 import {
-  LuBan, LuBitcoin, LuCircleCheck, LuKeyRound, LuLoaderCircle, LuPlay, LuRefreshCw, LuSquare, LuTriangleAlert,
+  LuBan, LuBitcoin, LuCircleCheck, LuKeyRound, LuListPlus, LuLoaderCircle, LuPlay, LuRefreshCw, LuSquare, LuTriangleAlert,
 } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -18,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useCrypto, useCryptoActions } from '@/api/queries'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import type { CryptoBacktest, CryptoTrade, CryptoEvent, CryptoForm, CryptoPosition, CryptoPreview, CryptoStatus } from '@/types/api'
+import type { CoinCheck, CryptoBacktest, CryptoTrade, CryptoEvent, CryptoForm, CryptoPosition, CryptoPreview, CryptoStatus } from '@/types/api'
 import { systemHref } from '../app/nav'
 import { ToneBadge } from '../components/badges'
 import DataTable, { type Column } from '../components/DataTable'
@@ -34,7 +36,7 @@ const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT'
 const local = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—')
 const pickForm = (c: CryptoStatus['config']): CryptoForm => ({
   symbols: c.symbols, timeframe: c.timeframe, leverage: c.leverage, risk_per_trade_pct: c.risk_per_trade_pct,
-  dry_run: c.dry_run, max_margin_inr: c.max_margin_inr, style: c.style || 'futures',
+  dry_run: c.dry_run, max_margin_inr: c.max_margin_inr, style: c.style || 'futures', max_open_positions: c.max_open_positions ?? 5,
 })
 
 function Loading() {
@@ -56,32 +58,52 @@ function Field({ label, info, children }: { label: string; info?: string; childr
   )
 }
 
+const MAX_COINS = 100
+
 function CoinPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const [extra, setExtra] = useState('')
+  const [text, setText] = useState('')
+  const [res, setRes] = useState<CoinCheck | null>(null)
+  const check = useMutation({
+    mutationFn: api.crypto.checkCoins,
+    onSuccess: (r) => {
+      setRes(r)
+      const merged = Array.from(new Set([...value, ...r.valid]))
+      onChange(merged.slice(0, MAX_COINS))
+      if (merged.length > MAX_COINS) toast.warning(`Only the first ${MAX_COINS} coins are kept`)
+      setText('')
+    },
+  })
   const all = Array.from(new Set([...COINS, ...value]))
-  const toggle = (s: string) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s].slice(0, 10))
-  const add = () => {
-    const s = extra.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
-    if (!s) return
-    onChange(Array.from(new Set([...value, s.endsWith('USDT') ? s : `${s}USDT`])).slice(0, 10))
-    setExtra('')
-  }
+  const toggle = (s: string) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s].slice(0, MAX_COINS))
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
         {all.map((s) => (
           <button key={s} type="button" onClick={() => toggle(s)}
             className={cn('rounded-full border px-3 py-1 text-xs font-medium transition-colors',
               value.includes(s) ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}>
-            {s.replace('USDT', '')}
+            {s.replace(/USDT$/, '')}
           </button>
         ))}
       </div>
-      <div className="flex gap-2">
-        <Input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Other coin, e.g. ADA" className="h-8 max-w-48"
-          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), add())} />
-        <Button type="button" size="sm" variant="outline" onClick={add}>Add</Button>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>{value.length} of {MAX_COINS} coins picked — tap a coin to remove it</span>
+        {value.length > 0 && <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => onChange([])}>Clear all</Button>}
       </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} aria-label="Coins, comma separated"
+        className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+        placeholder="Paste many coins, comma separated — e.g. BTC, ETH, SOL, XRP, ADA, DOGE, AVAX, LINK" />
+      <Button type="button" size="sm" variant="outline" onClick={() => check.mutate(text)} disabled={!text.trim() || check.isPending}>
+        {check.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuListPlus />} Check with Mudrex & add
+      </Button>
+      {check.error && <p className="text-xs text-destructive">{check.error.message}</p>}
+      {res && (
+        <div className="space-y-1 rounded-lg border p-2 text-xs">
+          <p><b className="text-success">{res.valid.length} added</b> (traded on Mudrex futures).</p>
+          {res.renamed.length > 0 && <p className="text-muted-foreground">Listed under another name: {res.renamed.map((r) => `${r.coin} → ${r.as.replace(/USDT$/, '')}`).join(', ')}</p>}
+          {res.skipped.length > 0 && <p className="text-muted-foreground">Skipped: {res.skipped.map((r) => `${r.coin} (${r.reason})`).join(', ')}</p>}
+        </div>
+      )}
     </div>
   )
 }
@@ -119,7 +141,7 @@ function SettingsFields({ form, set, st, showDryRun = true }: {
   return (
     <div className="grid gap-4">
       <StylePicker value={form.style || 'futures'} onChange={(style) => set({ style, ...(style === 'spot' ? { leverage: 1 } : {}) })} />
-      <Field label="Coins (USDT perpetual futures)"><CoinPicker value={form.symbols} onChange={(symbols) => set({ symbols })} /></Field>
+      <Field label="Coins (Mudrex USDT perpetuals)"><CoinPicker value={form.symbols} onChange={(symbols) => set({ symbols })} /></Field>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Field label="Candle">
           <Select value={form.timeframe} onValueChange={(timeframe) => set({ timeframe })}>
@@ -131,6 +153,9 @@ function SettingsFields({ form, set, st, showDryRun = true }: {
           {form.style === 'spot' ? <Input value="1x" disabled className="h-9" /> : numIn(form.leverage, (leverage) => set({ leverage }), 1, 1, caps.max_leverage)}
         </Field>
         <Field label="Risk % per trade" info="crypto_risk">{numIn(form.risk_per_trade_pct, (risk_per_trade_pct) => set({ risk_per_trade_pct }), 0.25, 0.1, 5)}</Field>
+        <Field label="Max open positions">
+          {numIn(form.max_open_positions ?? 5, (max_open_positions) => set({ max_open_positions }), 1, 1, 50)}
+        </Field>
         <Field label={`Max margin / trade (₹, ≤ ${num(caps.max_margin_inr)})`}>
           {numIn(form.max_margin_inr, (max_margin_inr) => set({ max_margin_inr }), 500, 100, caps.max_margin_inr)}
         </Field>

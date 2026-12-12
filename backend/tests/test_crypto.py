@@ -454,3 +454,32 @@ def test_coin_style_stop_band_and_funding_cost():
     assert spot.stop_distance(100, 1) == 2.0              # inside the band: plain 2×ATR
     assert fut.stop_distance(100, 5) == 10.0              # futures unchanged
     assert spot.funding_rate_8h_pct > 0 and spot.timeframe in ("1h", "4h")
+
+
+def test_check_pasted_coins(client, monkeypatch):
+    from app.services import crypto as svc
+    from crypto.backtester import KlineError
+
+    listed = {"BTCUSDT", "ETHUSDT", "1000PEPEUSDT", "POLUSDT"}
+
+    def fake(sym, *a, **k):
+        import pandas as pd
+        if sym not in listed:
+            raise KlineError("No candles")
+        return pd.DataFrame({"close": [1.0]})
+
+    monkeypatch.setattr(svc, "fetch_klines", fake)
+    svc._coin_cache.clear()
+    r = client.post("/api/crypto/coins/check", json={"text": "btc, ETH  ,eth; usdt, PEPE, MATIC, SHIB, ETHUSDT"}).json()
+    assert r["valid"] == ["BTCUSDT", "ETHUSDT", "1000PEPEUSDT", "POLUSDT"]
+    assert {s["coin"] for s in r["skipped"]} == {"USDT", "SHIB"}
+    assert {x["coin"]: x["as"] for x in r["renamed"]} == {"PEPE": "1000PEPEUSDT", "MATIC": "POLUSDT"}
+
+
+def test_bot_caps_open_positions():
+    from crypto.config import CryptoConfig
+
+    cfg = CryptoConfig.from_dict({"symbols": [f"C{i}USDT" for i in range(60)], "max_open_positions": 3})
+    assert len(cfg.symbols) == 60 and cfg.max_open_positions == 3
+    with pytest.raises(ValueError):
+        CryptoConfig.from_dict({"symbols": [f"C{i}USDT" for i in range(101)]})

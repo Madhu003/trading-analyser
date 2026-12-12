@@ -111,6 +111,7 @@ class LiveExchange:
         self.c = TradeClient(api_secret=secret, trade_currency=currency, timeout=15, max_retries=3)
         self.currency = currency
         self._assets: dict[str, tuple[float, dict]] = {}
+        self._pos: tuple[float, list[dict]] | None = None   # one positions read serves a whole tick (5 s)
 
     def _call(self, what: str, fn):
         return with_backoff(fn, what=what)
@@ -135,9 +136,13 @@ class LiveExchange:
                            retry_if=lambda e: http_status(e) == 429)
         return dict(res or {})
 
-    def positions(self) -> list[dict]:
-        rows = self._call("positions", lambda: self.c.get_positions(limit=50)) or []
-        return [dict(r) for r in rows]
+    def positions(self, fresh: bool = False) -> list[dict]:
+        cached = getattr(self, "_pos", None)
+        if not fresh and cached and time.time() - cached[0] < 5:
+            return cached[1]
+        rows = [dict(r) for r in (self._call("positions", lambda: self.c.get_positions(limit=100)) or [])]
+        self._pos = (time.time(), rows)
+        return rows
 
     def position(self, symbol: str) -> dict | None:
         """The open position in this symbol. GET /futures/positions lists OPEN positions only, so any row counts."""
@@ -174,6 +179,7 @@ class LiveExchange:
         from mudrex import MudrexAPIError, MudrexRequestError
 
         coid = payload["client_order_id"]
+        self._pos = None
         try:
             return dict(with_backoff(lambda: self.c.place_order(symbol, **payload), what=f"order {symbol}",
                                      retry_if=lambda e: http_status(e) in (429, 423)))
@@ -192,6 +198,7 @@ class LiveExchange:
         from mudrex import MudrexAPIError
 
         pid = pos.get("position_id") or pos.get("id")
+        self._pos = None
         try:
             return dict(self._call(f"close {pos.get('symbol')}", lambda: self.c.close_position(pid)) or {})
         except MudrexAPIError:
@@ -202,6 +209,7 @@ class LiveExchange:
 
     def wait_closed(self, symbol: str, tries: int = 6) -> bool:
         for _ in range(tries):
+            self._pos = None
             if self.position(symbol) is None:
                 return True
             time.sleep(1.5)
@@ -324,6 +332,7 @@ class CryptoBot:
         self.notify = notify or (lambda title, body: None)
         self.fetch = fetch
         self._exchange = exchange          # tests inject a fake
+        self._pre: dict[str, pd.DataFrame] = {}   # candles fetched before the state lock (in parallel)
 
     # ---------------------------------------------------------------- events
     def event(self, st: dict, message: str, level: str = "info", symbol: str | None = None, data: Any = None) -> None:
@@ -374,8 +383,37 @@ class CryptoBot:
         return DryRunExchange(st.setdefault("paper", {}), cfg, reader)
 
     # ---------------------------------------------------------------- one pass
+    def _window(self, cfg: CryptoConfig, now: float) -> tuple[int, int]:
+        return int(now) - cfg.bar_seconds * (cfg.ema_trend * 3 + 5), int(now)
+
+    def _prefetch(self, now: float) -> None:
+        """Fetch every due coin's candles in parallel, outside the state lock (100 coins stay quick)."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        st = self.store.load()
+        if not st.get("running"):
+            return
+        try:
+            cfg = CryptoConfig.from_dict(st.get("config"))
+        except ValueError:
+            return
+        want = _iso(self.last_closed_open(now, cfg.bar_seconds))
+        due = [s for s in cfg.symbols if (st.get("last_candle") or {}).get(s) != want]
+        if len(due) < 2:
+            return
+        start, end = self._window(cfg, now)
+
+        def one(sym):
+            try:
+                return sym, self.fetch(sym, cfg.aggregation, cfg.bar_seconds, start, end)
+            except Exception:
+                return sym, None      # fetched again (and the error logged) inside the tick
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            self._pre = {s: df for s, df in pool.map(one, due) if df is not None}
+
     def tick(self, now: float | None = None) -> dict:
         now = time.time() if now is None else now
+        self._prefetch(now)
 
         def run(st: dict) -> None:
             if not st.get("running"):
@@ -401,8 +439,9 @@ class CryptoBot:
 
     def symbol(self, st: dict, cfg: CryptoConfig, ex, sym: str, now: float) -> None:
         bar = cfg.bar_seconds
-        start = int(now) - bar * (cfg.ema_trend * 3 + 5)
-        df = closed_only(self.fetch(sym, cfg.aggregation, bar, start, int(now)), bar, now)
+        start, end = self._window(cfg, now)
+        raw = self._pre.pop(sym, None)
+        df = closed_only(raw if raw is not None else self.fetch(sym, cfg.aggregation, bar, start, end), bar, now)
         if len(df) < cfg.ema_trend + 2:
             self.event(st, f"Only {len(df)} closed candles — need {cfg.ema_trend + 2} for the 200 EMA", "warn", sym)
             return
@@ -418,7 +457,9 @@ class CryptoBot:
         pos = ex.position(sym)                          # existing position first: never a duplicate order
         side = pos.get("order_type") if pos else None
         what = ("bullish 9/21 crossover" if sig["cross_up"] else "bearish 9/21 crossover" if sig["cross_down"] else "no crossover")
-        self.event(st, f"Candle {candle[11:16]} UTC closed {sig['close']:,} · {what} · trend {sig['trend']} "
+        quiet = not (sig["entry"] or sig["cross_up"] or sig["cross_down"] or pos)
+        if not (quiet and len(cfg.symbols) > 10):   # many coins: log only crossovers / open positions
+            self.event(st, f"Candle {candle[11:16]} UTC closed {sig['close']:,} · {what} · trend {sig['trend']} "
                        f"(EMA200 {sig['ema_trend']:,.2f}) · position {side or 'none'}"
                        + (f" → {sig['entry']} signal" if sig["entry"] else ""), "signal" if sig["entry"] or sig["cross_up"] or sig["cross_down"] else "info", sym,
                    {k: sig[k] for k in ("ema_fast", "ema_slow", "ema_trend", "atr")})
@@ -434,6 +475,12 @@ class CryptoBot:
             pos, side = None, None
 
         if sig["entry"] and pos is None:
+            held = [p for p in ex.positions() if str(p.get("symbol", "")).upper() in cfg.symbols]
+            if len(held) >= cfg.max_open_positions:
+                self.event(st, f"{sig['entry']} signal skipped: already {len(held)} open position(s) — the max is "
+                               f"{cfg.max_open_positions}", "info", sym)
+                st["last_candle"][sym] = candle
+                return
             self.open(st, cfg, ex, sym, sig)
         elif sig["entry"] and side:
             self.event(st, f"{sig['entry']} signal but already {side} — no duplicate order", "info", sym)

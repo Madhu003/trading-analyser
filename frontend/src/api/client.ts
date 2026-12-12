@@ -4,7 +4,7 @@
  */
 import { idToken } from '@/lib/firebase'
 import type { StorageGroup, TradingMode } from '@/constants'
-import type { CryptoManualPreview, CryptoManualStatus, WeeklyPlanConfig, WeeklyPlanPreview, WeeklyPlanStatus,
+import type { CoinCheck, CryptoManualPreview, CryptoManualStatus, WeeklyPlanConfig, WeeklyPlanPreview, WeeklyPlanStatus,
   ApiError, Books, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions,
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
@@ -102,6 +102,7 @@ export const api = {
     connection: (check = false) => get<MudrexConnection>(`/crypto/connection${check ? '?check=true' : ''}`),
     connect: (apiSecret: string) => post<MudrexConnection>('/crypto/connect', { api_secret: apiSecret }),
     disconnect: () => del<MudrexConnection>('/crypto/connect'),
+    checkCoins: (text: string) => post<CoinCheck>('/crypto/coins/check', { text }),
     manual: {
       positions: () => get<CryptoManualStatus>('/crypto/manual'),
       preview: (body: { symbol: string; side: 'LONG' | 'SHORT'; margin: number; leverage: number; stop_loss_pct: number }) =>

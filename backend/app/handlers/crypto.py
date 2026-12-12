@@ -36,6 +36,11 @@ def transfer(body: dict[str, Any] = Body(...), svc: CryptoService = Depends(get_
     return svc.transfer(body.get("amount"), str(body.get("direction") or ""))
 
 
+@router.post("/coins/check", summary="Pasted coins {text: 'BTC, ETH, …'} → those Mudrex trades (USDT perpetuals) and those skipped")
+def check_coins(body: dict[str, Any] = Body(...), svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
+    return svc.check_coins(str(body.get("text") or ""))
+
+
 @router.post("/backtest", summary="Backtest the 9/21 EMA + 200 EMA rules on Mudrex candles (public data)")
 def backtest(body: dict[str, Any] = Body(default_factory=dict), svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
     return svc.backtest(body)

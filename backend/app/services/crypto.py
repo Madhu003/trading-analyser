@@ -19,7 +19,7 @@ import pandas as pd
 from crypto.backtester import KlineError, closed_only, fetch_klines, http_status
 from crypto.backtester import run as run_backtest
 from crypto.bot import CryptoBot, LiveExchange, StateStore, _iso, heartbeat, utc_now
-from crypto.config import MAX_LEVERAGE, MAX_MARGIN_INR, CryptoConfig, SecretStore, api_secret, mask
+from crypto.config import MAX_LEVERAGE, MAX_MARGIN_INR, MAX_SYMBOLS, CryptoConfig, SecretStore, api_secret, mask
 from screener.constants import LOGGER_NAME, ORDER_MODE_PAPER
 from screener.orders import ConfirmationTokens, OrderError
 from screener.paper import TradingMode
@@ -33,6 +33,8 @@ log = logging.getLogger(LOGGER_NAME)
 KIND_CRYPTO = "crypto_start"
 SECRET_RE = re.compile(r"^[A-Za-z0-9_\-.=+/]{16,256}$")
 _backtest_cache: dict[tuple, tuple[float, dict]] = {}
+_coin_cache: dict[str, tuple[int, str | bool]] = {}
+COIN_RENAMES = {"MATIC": "POL", "FTM": "S", "MKR": "SKY", "EOS": "A"}   # old ticker → Mudrex's current one
 ACCOUNT_TTL = 20            # seconds a Mudrex balance / positions read is reused (pages poll; Mudrex rate-limits)
 _account_cache: dict[str, tuple[float, dict]] = {}
 
@@ -78,6 +80,52 @@ class CryptoService:
         _account_cache.clear()
         _account_cache[key] = (time.time(), out)
         return out
+
+    def check_coins(self, text: str) -> dict[str, Any]:
+        """
+        A pasted list ("BTC, ETH, SOL …") → the coins Mudrex trades as USDT perpetuals (checked live on its public
+        candles), and the ones skipped with the reason. Results are remembered for 6 hours.
+        """
+        from concurrent.futures import ThreadPoolExecutor
+
+        from crypto.config import STABLECOINS
+
+        seen: list[str] = []
+        for tok in re.split(r"[\s,;]+", str(text or "").upper()):
+            base = re.sub(r"[^A-Z0-9]", "", tok)
+            base = base[:-4] if base.endswith("USDT") and len(base) > 4 else base
+            if base and base not in seen:
+                seen.append(base)
+        if len(seen) > 300:
+            raise Unprocessable("Paste at most 300 coins")
+        skipped = [{"coin": b, "reason": "stablecoin — its price doesn't trend"} for b in seen if b in STABLECOINS]
+        todo = [b for b in seen if b not in STABLECOINS]
+        now = int(time.time())
+
+        def one(base: str):
+            """→ (coin, Mudrex symbol | False = not traded | None = couldn't check)."""
+            hit = _coin_cache.get(base)
+            if hit and now - hit[0] < 6 * 3600:
+                return base, hit[1]
+            # renamed coins, and tiny-price coins Mudrex lists per 1,000 (same chart, price × 1000)
+            for cand in dict.fromkeys([COIN_RENAMES.get(base, base), base, f"1000{base}"]):
+                try:
+                    if len(fetch_klines(f"{cand}USDT", "1h", 3600, now - 4 * 3600, now)) > 0:
+                        _coin_cache[base] = (now, f"{cand}USDT")
+                        return base, f"{cand}USDT"
+                except KlineError:
+                    continue
+                except Exception:
+                    return base, None                      # network trouble: not remembered
+            _coin_cache[base] = (now, False)
+            return base, False
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(one, todo))
+        valid = list(dict.fromkeys(sym for _, sym in results if sym))
+        renamed = [{"coin": b, "as": sym} for b, sym in results if sym and sym != f"{b}USDT"]
+        skipped += [{"coin": b, "reason": "not traded on Mudrex futures" if sym is False else "couldn't check — try again"}
+                    for b, sym in results if not sym]
+        return {"valid": valid, "renamed": renamed, "skipped": skipped, "max": MAX_SYMBOLS}
 
     def connection(self, check: bool = False) -> dict[str, Any]:
         """For the header / Settings: connected?, masked secret, and (check=true) whether Mudrex accepts it + balance."""
@@ -228,15 +276,23 @@ class CryptoService:
               f"API secret {conn['hint']} ({conn['source']})" if conn["connected"]
               else "not connected — a dry run still works with ₹10,000 of virtual money")
         now = time.time()
-        for sym in cfg.symbols:
+
+        def candles(sym: str):
             try:
-                df = closed_only(fetch_klines(sym, cfg.aggregation, cfg.bar_seconds,
-                                              int(now) - cfg.bar_seconds * (cfg.ema_trend + 10), int(now)), cfg.bar_seconds, now)
-                check(f"{sym} candles", len(df) >= cfg.ema_trend + 2, True,
-                      f"{len(df)} closed {cfg.timeframe} candles, last close {df['close'].iloc[-1]:,} USDT" if len(df)
-                      else "no candles")
+                return sym, closed_only(fetch_klines(sym, cfg.aggregation, cfg.bar_seconds,
+                                                     int(now) - cfg.bar_seconds * (cfg.ema_trend + 10), int(now)), cfg.bar_seconds, now), None
             except Exception as exc:
-                check(f"{sym} candles", False, True, f"{exc}")
+                return sym, None, exc
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for sym, df, exc in pool.map(candles, cfg.symbols):
+                if exc is not None:
+                    check(f"{sym} candles", False, True, f"{exc}")
+                else:
+                    check(f"{sym} candles", len(df) >= cfg.ema_trend + 2, True,
+                          f"{len(df)} closed {cfg.timeframe} candles, last close {df['close'].iloc[-1]:,} USDT" if len(df)
+                          else "no candles")
         balance = None
         if conn["connected"]:
             try:
