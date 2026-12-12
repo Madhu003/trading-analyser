@@ -37,13 +37,13 @@ describe('routes', () => {
     for (const s of STRATEGIES) {
       const ids = s.pages.map((p) => p.id).filter((id) => id !== 'autopilot')
       expect(ids).toEqual(['today', 'positions', 'backtest', 'rules'])
-      expect(s.pages.some((p) => p.id === 'autopilot')).toBe(s.horizon === 'intraday')
+      if (s.id !== 'crypto') expect(s.pages.some((p) => p.id === 'autopilot')).toBe(true)   // 52W weekly plan, EMA day plan; crypto's bot lives on Today
     }
   })
   it('switching system keeps the page when the other system has it', () => {
     const [b, e] = STRATEGIES
     expect(switchHref(b, 'backtest')).toBe('#/s/52w/backtest')
-    expect(switchHref(b, 'autopilot')).toBe('#/s/52w/today')
+    expect(switchHref(b, 'autopilot')).toBe('#/s/52w/autopilot')
     expect(switchHref(e, 'autopilot')).toBe('#/s/ema/autopilot')
   })
   it('builds links', () => {

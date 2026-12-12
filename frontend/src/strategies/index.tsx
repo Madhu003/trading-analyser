@@ -15,6 +15,7 @@ import type { IconType } from 'react-icons'
 import { Horizon, StrategyId } from '@/constants'
 import { LuActivity, LuBitcoin, LuBot, LuChartSpline, LuPackage, LuRadar, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
 import AutoPilotPage from '../pages/AutoPilotPage'
+import WeeklyPlanPage from '../pages/WeeklyPlanPage'
 import { CryptoBacktestPage, CryptoPositionsPage, CryptoRulesPage, CryptoTodayPage } from '../pages/CryptoPages'
 import EmaBacktestPage from '../pages/EmaBacktestPage'
 import EmaPositionsPage from '../pages/EmaPositionsPage'
@@ -28,7 +29,7 @@ type PageComponent = ComponentType<{ params?: Record<string, string> }>
 /** The page slots, in menu order. Labels and icons are the same for every system. */
 export const PAGE_SLOTS: Record<PageSlot, { label: string; icon: IconType; hint: string }> = {
   today: { label: 'Today', icon: LuRadar, hint: 'signals now, and orders by hand' },
-  autopilot: { label: 'Autopilot', icon: LuBot, hint: 'a day plan that trades by itself' },
+  autopilot: { label: 'Autopilot', icon: LuBot, hint: 'a plan that trades by itself (paper or real money)' },
   positions: { label: 'Positions', icon: LuPackage, hint: 'open and closed trades' },
   backtest: { label: 'Backtest', icon: LuChartSpline, hint: 'the rules on past data' },
   rules: { label: 'Rules & settings', icon: LuSlidersHorizontal, hint: 'how it works and its settings' },
@@ -79,7 +80,7 @@ export const STRATEGIES: Strategy[] = [
     blurb: 'NIFTY 100 stocks at a new 52-week high, bought with a GTT stop-loss and target and held for weeks.',
     trades: 'NIFTY 100 shares · delivery',
     headerAction: RunButton,
-    pages: pages({ today: Today, positions: Positions, backtest: Backtest, rules: StrategySettings }),
+    pages: pages({ today: Today, autopilot: WeeklyPlanPage, positions: Positions, backtest: Backtest, rules: StrategySettings }),
     aliases: { overview: 'today', signals: 'today?tab=candidates', settings: 'rules' },
   },
   {

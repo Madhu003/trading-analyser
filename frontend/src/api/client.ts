@@ -4,7 +4,7 @@
  */
 import { idToken } from '@/lib/firebase'
 import type { StorageGroup, TradingMode } from '@/constants'
-import type {
+import type { CryptoManualPreview, CryptoManualStatus, WeeklyPlanConfig, WeeklyPlanPreview, WeeklyPlanStatus,
   ApiError, Books, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions,
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
@@ -102,6 +102,15 @@ export const api = {
     connection: (check = false) => get<MudrexConnection>(`/crypto/connection${check ? '?check=true' : ''}`),
     connect: (apiSecret: string) => post<MudrexConnection>('/crypto/connect', { api_secret: apiSecret }),
     disconnect: () => del<MudrexConnection>('/crypto/connect'),
+    manual: {
+      positions: () => get<CryptoManualStatus>('/crypto/manual'),
+      preview: (body: { symbol: string; side: 'LONG' | 'SHORT'; margin: number; leverage: number; stop_loss_pct: number }) =>
+        post<CryptoManualPreview>('/crypto/manual/preview', body),
+      place: (confirmToken: string) => post<CryptoManualStatus>('/crypto/manual/place', { confirm_token: confirmToken }),
+      closePreview: (symbol: string) => post<CryptoManualPreview>('/crypto/manual/close/preview', { symbol }),
+      close: (confirmToken: string) => post<CryptoManualStatus>('/crypto/manual/close', { confirm_token: confirmToken }),
+      resetPaper: () => post<CryptoManualStatus>('/crypto/manual/paper/reset'),
+    },
     transfer: (amount: number, direction: 'to_futures' | 'to_spot') => post<MudrexConnection>('/crypto/transfer', { amount, direction }),
     backtest: (form: Partial<CryptoForm> & { days: number }) => post<CryptoBacktest>('/crypto/backtest', form),
     preview: (form: CryptoForm) => post<CryptoPreview>('/crypto/bot/preview', form),
@@ -117,6 +126,15 @@ export const api = {
     pause: (planId: number, paused: boolean) => post<AutoPilotStatus>(`/autopilot/${planId}/pause`, { paused }),
     stop: (planId: number) => post<AutoPilotStatus>(`/autopilot/${planId}/stop`),
     plan: (planId: number) => get<{ events: PlanEvent[]; positions: OptionPosition[] }>(`/autopilot/${planId}`),
+  },
+
+  // 52-week breakout: weekly automated plan
+  weeklyPlan: {
+    status: () => get<WeeklyPlanStatus>('/weekly-plan'),
+    preview: (cfg: WeeklyPlanConfig) => post<WeeklyPlanPreview>('/weekly-plan/preview', cfg),
+    arm: (confirmToken: string) => post<WeeklyPlanStatus>('/weekly-plan/arm', { confirm_token: confirmToken }),
+    pause: (paused: boolean) => post<WeeklyPlanStatus>('/weekly-plan/pause', { paused }),
+    stop: (sellAll: boolean) => post<WeeklyPlanStatus>('/weekly-plan/stop', { sell_all: sellAll }),
   },
 
   // index stock lists (NSE Indices)

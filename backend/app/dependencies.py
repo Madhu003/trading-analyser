@@ -81,6 +81,13 @@ def get_trading_service(repos: Repositories = Depends(get_repositories)) -> Trad
     return TradingService(repos)
 
 
+def get_weekly_plan_service(settings: Settings = Depends(get_settings),
+                             repos: Repositories = Depends(get_repositories)):
+    from .services.autopilot import WeeklyPlanService
+
+    return WeeklyPlanService(settings, repos)
+
+
 def get_autopilot_service(settings: Settings = Depends(get_settings),
                           repos: Repositories = Depends(get_repositories)) -> AutoPilotService:
     return AutoPilotService(settings, repos)

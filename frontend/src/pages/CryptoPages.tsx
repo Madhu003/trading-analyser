@@ -24,6 +24,7 @@ import { ToneBadge } from '../components/badges'
 import DataTable, { type Column } from '../components/DataTable'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
 import { MudrexCard, SpotHint } from '../components/MudrexConnect'
+import CryptoTradePanel from '../components/CryptoTradePanel'
 import Info from '../components/Info'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
@@ -350,6 +351,7 @@ export function CryptoTodayPage() {
       {acct?.ok !== false && acct?.balance != null && <SpotHint conn={{ connected: true, source: null, hint: null, saved_at: null, bot: { running: false, mode: null }, ok: true, balance: acct.balance, spot: acct.spot }} />}
       {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
       {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
+      <CryptoTradePanel />
       <Section title="Latest closed candle" description="What the rules say right now, per coin (updated each check).">
         {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
       </Section>
@@ -372,6 +374,7 @@ export function CryptoPositionsPage() {
   const paper = st.paper
   return (
     <div className="space-y-4">
+      <CryptoTradePanel ticket={false} />
       <Section title="Mudrex futures positions" term="crypto_stop" description="Live positions in your INR futures wallet, each with its exchange stop-loss.">
         {st.account?.error ? <p className="text-sm text-destructive break-words">{st.account.error}</p>
           : st.connection.connected ? <PositionList rows={st.account?.positions || []} />

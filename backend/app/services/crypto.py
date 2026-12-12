@@ -313,6 +313,47 @@ class CryptoService:
         return self.status()
 
 
+class CryptoManualService:
+    """Crypto by hand: preview → confirm → place, in the app's trading mode (paper / live)."""
+
+    def __init__(self, repos: Repositories):
+        from crypto.manual import ManualCrypto
+
+        self.m = ManualCrypto(repos, TradingMode.get(repos))
+
+    def _run(self, fn, *args):
+        try:
+            return fn(*args)
+        except (OrderError, ValueError, KlineError) as exc:
+            raise Unprocessable(str(exc))
+        except Exception as exc:
+            raise Unprocessable(_account_error(exc))
+
+    def positions(self) -> dict[str, Any]:
+        return self._run(self.m.positions)
+
+    def preview(self, raw: dict[str, Any]) -> dict[str, Any]:
+        return self._run(self.m.preview_open, raw)
+
+    def place(self, token: str) -> dict[str, Any]:
+        out = self._run(self.m.place_open, token)
+        _account_cache.clear()
+        return out
+
+    def preview_close(self, symbol: str) -> dict[str, Any]:
+        return self._run(self.m.preview_close, symbol)
+
+    def close(self, token: str) -> dict[str, Any]:
+        out = self._run(self.m.place_close, token)
+        _account_cache.clear()
+        return out
+
+    def reset_paper(self) -> dict[str, Any]:
+        if not self.m.paper:
+            raise Unprocessable("Switch the app to paper trading to reset the paper crypto account")
+        return self.m.reset_paper()
+
+
 class CryptoScheduler:
     """Background thread: runs the bot 2 s after every candle close while it is started."""
 
@@ -353,6 +394,11 @@ class CryptoScheduler:
                 try:
                     store = StateStore(Repositories.for_schema(None))
                     st = store.load()
+                    if (st.get("manual_paper") or {}).get("positions") and TradingMode.get(store.repos) == ORDER_MODE_PAPER:
+                        from crypto.manual import ManualCrypto
+
+                        for sym in ManualCrypto(store.repos, ORDER_MODE_PAPER, store).check_paper_stops():
+                            notify(f"Crypto (paper): stop-loss {sym}", "closed at the live price")
                     if st.get("running") and heartbeat(store, who):
                         bot = CryptoBot(store, notify=notify)
                         if bot.due(st):

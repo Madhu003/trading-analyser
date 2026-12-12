@@ -1,0 +1,179 @@
+/**
+ * Crypto by hand (Mudrex futures): order ticket + open positions with Close — paper or real money (the app's mode).
+ * Every order and close goes through a preview with checks and a confirm popup. Prices are live (no cache).
+ */
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { LuArrowDownRight, LuArrowUpRight, LuCircleCheck, LuLoaderCircle, LuRotateCcw, LuTriangleAlert, LuX } from 'react-icons/lu'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/responsive-dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
+import { api } from '../api/client'
+import type { CryptoManualPreview, CryptoManualStatus } from '@/types/api'
+import Section from './Section'
+import { ToneBadge } from './badges'
+import { inr, tone } from '../format'
+
+const KEY = ['crypto', 'manual']
+const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT']
+
+export function useCryptoManual() {
+  // live numbers: re-read every 10 s, never kept offline
+  return useQuery({ queryKey: KEY, queryFn: api.crypto.manual.positions, refetchInterval: 10_000, retry: false })
+}
+
+function ModeBadge({ mode }: { mode: string }) {
+  return mode === 'paper' ? <ToneBadge tone="warning">PAPER — virtual ₹</ToneBadge> : <ToneBadge tone="danger">REAL money — Mudrex</ToneBadge>
+}
+
+export default function CryptoTradePanel({ ticket = true }: { ticket?: boolean }) {
+  const q = useCryptoManual()
+  const st = q.data
+  return (
+    <Section title="Trade by hand" description="Your own crypto futures orders. Each one is checked and needs your confirmation."
+      actions={st && <ModeBadge mode={st.mode} />}>
+      {q.error && <p className="flex gap-1.5 text-sm text-destructive"><LuTriangleAlert className="mt-0.5 shrink-0" />{q.error.message}</p>}
+      {ticket && <Ticket balance={st?.balance} mode={st?.mode} />}
+      {st && <Positions st={st} />}
+    </Section>
+  )
+}
+
+function Ticket({ balance, mode }: { balance?: number; mode?: string }) {
+  const [form, setForm] = useState({ symbol: 'BTCUSDT', margin: 3000, leverage: 2, stop_loss_pct: 2 })
+  const [pv, setPv] = useState<CryptoManualPreview | null>(null)
+  const preview = useMutation({ mutationFn: api.crypto.manual.preview, onSuccess: setPv })
+  const go = (side: 'LONG' | 'SHORT') => preview.mutate({ ...form, side })
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-1.5">
+        {COINS.map((c) => (
+          <button key={c} type="button" onClick={() => setForm({ ...form, symbol: c })}
+            className={cn('rounded-full border px-3 py-1 text-xs font-medium', form.symbol === c ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-muted')}>
+            {c.replace('USDT', '')}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <div className="grid gap-1"><Label htmlFor="cm-margin">Margin ₹</Label>
+          <Input id="cm-margin" type="number" inputMode="numeric" min={0} step={500} value={form.margin} onChange={(e) => setForm({ ...form, margin: Number(e.target.value) })} /></div>
+        <div className="grid gap-1"><Label htmlFor="cm-lev">Leverage</Label>
+          <Input id="cm-lev" type="number" inputMode="numeric" min={1} max={10} value={form.leverage} onChange={(e) => setForm({ ...form, leverage: Number(e.target.value) })} /></div>
+        <div className="grid gap-1"><Label htmlFor="cm-sl">Stop-loss %</Label>
+          <Input id="cm-sl" type="number" inputMode="decimal" min={0.2} step={0.5} value={form.stop_loss_pct} onChange={(e) => setForm({ ...form, stop_loss_pct: Number(e.target.value) })} /></div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {balance != null ? <>Available {inr(balance)} in the {mode === 'paper' ? 'paper' : 'Futures'} wallet · </> : null}
+        isolated margin; the stop-loss {mode === 'paper' ? 'is watched against the live price' : 'sits on Mudrex'}.
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button className="bg-success text-white hover:bg-success/90" onClick={() => go('LONG')} disabled={preview.isPending}>
+          {preview.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuArrowUpRight />} Buy / Long
+        </Button>
+        <Button variant="destructive" onClick={() => go('SHORT')} disabled={preview.isPending}>
+          <LuArrowDownRight /> Sell / Short
+        </Button>
+      </div>
+      {preview.error && <p className="text-sm text-destructive">{preview.error.message}</p>}
+      <ConfirmOrder pv={pv} onClose={() => setPv(null)} />
+    </div>
+  )
+}
+
+function Checks({ pv }: { pv: CryptoManualPreview }) {
+  return (
+    <ul className="space-y-1 text-sm">
+      {pv.checks.map((c) => (
+        <li key={c.check} className="flex gap-2">
+          {c.ok ? <LuCircleCheck className="mt-0.5 shrink-0 text-success" /> : <LuTriangleAlert className={cn('mt-0.5 shrink-0', c.blocking ? 'text-destructive' : 'text-warning')} />}
+          <span className="min-w-0"><b>{c.check}</b> — {c.detail}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ConfirmOrder({ pv, onClose }: { pv: CryptoManualPreview | null; onClose: () => void }) {
+  const qc = useQueryClient()
+  const close = pv?.kind === 'crypto_manual_close'
+  const place = useMutation({
+    mutationFn: (token: string) => (close ? api.crypto.manual.close(token) : api.crypto.manual.place(token)),
+    onSuccess: () => {
+      toast.success(close ? `Closed ${pv?.symbol}` : `${pv?.plan.side} ${pv?.symbol} placed`)
+      qc.invalidateQueries({ queryKey: ['crypto'] })
+      onClose()
+    },
+  })
+  const p = pv?.plan
+  const live = pv?.mode !== 'paper'
+  return (
+    <Dialog open={!!pv} onOpenChange={(o) => !o && !place.isPending && (place.reset(), onClose())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2">{close ? `Close ${pv?.symbol}?` : `${pv?.action} ${pv?.symbol}?`} {pv && <ModeBadge mode={pv.mode} />}</DialogTitle>
+          <DialogDescription>Nothing is sent until you press the button below.</DialogDescription>
+        </DialogHeader>
+        {pv && p && <>
+          {close ? (
+            <p className="text-sm">{p.side} {p.quantity} · entry {p.entry_price?.toLocaleString()} · now {p.ltp?.toLocaleString() ?? '—'} ·
+              P&L <b className={tone(p.pnl ?? 0)}>{p.pnl != null ? inr(p.pnl) : '—'}</b></p>
+          ) : (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Quantity</dt><dd>{p.quantity} {pv.symbol.replace('USDT', '')} at market (~{p.price?.toLocaleString()} USDT)</dd>
+              <dt className="text-muted-foreground">Margin</dt><dd>{inr(p.margin ?? 0)} · {p.leverage}x isolated</dd>
+              <dt className="text-muted-foreground">Stop-loss</dt><dd>{p.stop_loss ?? '—'} ({p.stop_loss_pct}%) · max loss ≈ {inr(p.max_loss_inr ?? 0)}</dd>
+            </dl>
+          )}
+          <Checks pv={pv} />
+          {place.error && <p className="text-sm text-destructive">{place.error.message}</p>}
+        </>}
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={place.isPending}>Cancel</Button>
+          <Button variant={live ? 'destructive' : 'default'} disabled={!pv?.confirm_token || place.isPending}
+            onClick={() => pv?.confirm_token && place.mutate(pv.confirm_token)}>
+            {place.isPending && <LuLoaderCircle className="animate-spin" />}
+            {pv?.blocked_by.length ? `Blocked: ${pv.blocked_by.join(', ')}` : close ? (live ? 'Close on Mudrex' : 'Close paper position')
+              : live ? 'Place real order' : 'Place paper order'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Positions({ st }: { st: CryptoManualStatus }) {
+  const qc = useQueryClient()
+  const [pv, setPv] = useState<CryptoManualPreview | null>(null)
+  const closePv = useMutation({ mutationFn: api.crypto.manual.closePreview, onSuccess: setPv })
+  const reset = useMutation({ mutationFn: api.crypto.manual.resetPaper, onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success('Paper crypto account reset') } })
+  return (
+    <div className="mt-4 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-sm font-medium">Open positions{st.mode === 'paper' ? ' (paper)' : ' on Mudrex'}</h4>
+        {st.mode === 'paper' && <Button size="sm" variant="ghost" onClick={() => reset.mutate()} disabled={reset.isPending}><LuRotateCcw /> Reset paper</Button>}
+      </div>
+      {st.positions.length ? st.positions.map((p) => (
+        <div key={String(p.id)} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border p-3 text-sm">
+          <ToneBadge tone={p.side === 'LONG' ? 'success' : 'danger'}>{p.side}</ToneBadge>
+          <b>{p.symbol}</b>
+          <span className="text-muted-foreground">{p.quantity} @ {p.entry_price.toLocaleString()} → {p.ltp?.toLocaleString() ?? '—'}</span>
+          <span className="text-muted-foreground">SL {p.stop_loss ?? '—'}</span>
+          <b className={cn('ml-auto', tone(p.pnl ?? 0))}>{p.pnl != null ? inr(p.pnl) : '—'}</b>
+          <Button size="sm" variant="outline" onClick={() => closePv.mutate(p.symbol)} disabled={closePv.isPending}><LuX /> Close</Button>
+        </div>
+      )) : <p className="text-sm text-muted-foreground">None open.</p>}
+      {closePv.error && <p className="text-sm text-destructive">{closePv.error.message}</p>}
+      {st.mode === 'paper' && st.closed.length > 0 && (
+        <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Closed paper trades ({st.closed.length})</summary>
+          <ul className="mt-2 space-y-1">{st.closed.map((c, i) => (
+            <li key={i} className="flex flex-wrap gap-x-2"><b>{c.symbol}</b> {c.order_type} · {c.reason} ·
+              <span className={tone(c.pnl ?? 0)}>{inr(c.pnl ?? 0)}</span></li>))}</ul>
+        </details>
+      )}
+      <ConfirmOrder pv={pv} onClose={() => setPv(null)} />
+    </div>
+  )
+}

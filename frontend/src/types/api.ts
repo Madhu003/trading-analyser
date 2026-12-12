@@ -964,3 +964,37 @@ export interface CryptoBacktest {
   config: CryptoConfig; days: number
   symbols: Record<string, { metrics: CryptoMetrics; from: string; to: string; bars: number; trades: CryptoTrade[]; curve: { time: string; value: number }[] }>
 }
+
+// ---------------------------------------------------------------- 52-week weekly automated plan
+export interface WeeklyPlanConfig { budget: number; per_stock: number; max_stocks: number; max_loss: number }
+export interface WeeklyPlanEvent { time: string; level: 'info' | 'trade' | 'error'; message: string; symbol?: string | null }
+export interface WeeklyPlan {
+  id: number; mode: 'live' | 'paper'; config: WeeklyPlanConfig; status: 'active' | 'paused' | 'stopped'
+  armed_at: string; last_scan_week: string | null; position_ids: number[]
+}
+export interface WeeklyPlanStatus {
+  mode: 'live' | 'paper'; plan: WeeklyPlan | null; events?: WeeklyPlanEvent[]
+  money?: { open: number; invested: number; realised: number; open_symbols: string[] }
+  positions?: ToolPosition[]
+}
+export interface WeeklyPlanPreview {
+  mode: 'live' | 'paper'; plan: WeeklyPlanConfig; summary: string[]
+  checks: { check: string; ok: boolean; blocking: boolean; detail: string }[]
+  blocked_by: string[]; confirm_token?: string
+}
+
+// ---------------------------------------------------------------- crypto by hand (paper / live)
+export interface CryptoManualPosition {
+  id: string | number; symbol: string; side: 'LONG' | 'SHORT'; quantity: number; entry_price: number
+  ltp: number | null; pnl: number | null; leverage?: string | number | null; stop_loss?: string | null; opened_at?: string | null
+}
+export interface CryptoManualStatus {
+  mode: 'live' | 'paper'; balance: number; positions: CryptoManualPosition[]
+  closed: { symbol: string; order_type: string; reason: string; pnl: number; closed_at?: string }[]
+}
+export interface CryptoManualPreview {
+  kind: 'crypto_manual_open' | 'crypto_manual_close'; mode: 'live' | 'paper'; action: string; symbol: string
+  plan: { side?: string; quantity?: string | number; price?: number; leverage?: number; margin?: number; stop_loss?: string | null
+    stop_loss_pct?: number; max_loss_inr?: number; entry_price?: number; ltp?: number | null; pnl?: number | null }
+  checks: { check: string; ok: boolean; blocking: boolean; detail: string }[]; blocked_by: string[]; confirm_token?: string
+}

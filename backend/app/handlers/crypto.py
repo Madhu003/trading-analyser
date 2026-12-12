@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends
 
-from ..dependencies import get_crypto_service
+from ..dependencies import get_crypto_service, get_repositories
 from ..services.crypto import CryptoService
 
 router = APIRouter(prefix="/api/crypto", tags=["crypto"])
@@ -54,3 +54,40 @@ def start(body: dict[str, Any] = Body(...), svc: CryptoService = Depends(get_cry
 @router.post("/bot/stop", summary="Stop the bot; body {close_all: true} also closes every position it trades")
 def stop(body: dict[str, Any] = Body(default_factory=dict), svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
     return svc.stop(bool(body.get("close_all")))
+
+
+# ------------------------------------------------------------ by hand (paper or live, the app's mode)
+def _manual(repos=Depends(get_repositories)):
+    from ..services.crypto import CryptoManualService
+
+    return CryptoManualService(repos)
+
+
+@router.get("/manual", summary="Positions for trading by hand, with live price and P&L (paper or live, the app's mode)")
+def manual_positions(svc=Depends(_manual)) -> dict[str, Any]:
+    return svc.positions()
+
+
+@router.post("/manual/preview", summary="Check a by-hand order {symbol, side LONG|SHORT, margin ₹, leverage, stop_loss_pct}; returns a confirm token")
+def manual_preview(body: dict[str, Any] = Body(...), svc=Depends(_manual)) -> dict[str, Any]:
+    return svc.preview(body)
+
+
+@router.post("/manual/place", summary="Place the previewed order (needs the confirm token)")
+def manual_place(body: dict[str, Any] = Body(...), svc=Depends(_manual)) -> dict[str, Any]:
+    return svc.place(str(body.get("confirm_token") or ""))
+
+
+@router.post("/manual/close/preview", summary="Check closing a position {symbol}; returns a confirm token")
+def manual_close_preview(body: dict[str, Any] = Body(...), svc=Depends(_manual)) -> dict[str, Any]:
+    return svc.preview_close(str(body.get("symbol") or ""))
+
+
+@router.post("/manual/close", summary="Close the previewed position (needs the confirm token)")
+def manual_close(body: dict[str, Any] = Body(...), svc=Depends(_manual)) -> dict[str, Any]:
+    return svc.close(str(body.get("confirm_token") or ""))
+
+
+@router.post("/manual/paper/reset", summary="Reset the paper crypto account to ₹1,00,000 (paper mode only)")
+def manual_paper_reset(svc=Depends(_manual)) -> dict[str, Any]:
+    return svc.reset_paper()

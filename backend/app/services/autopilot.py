@@ -119,8 +119,42 @@ class AutoPilotScheduler:
                     repos = Repositories.for_schema(settings.db_schema)
                     if any(r["status"] in ("armed", "running", "paused") for r in repos.plans.recent(5)):
                         AutoPilot(settings, repos, notify=notify).tick()
+                    from screener.weekly_pilot import PLAN_KEY, WeeklyPilot
+
+                    if repos.kv.get(PLAN_KEY)[0]:
+                        WeeklyPilot(settings, repos, notify=notify).tick()
                 except Exception:
                     log.exception("[AUTOPILOT] tick failed")
                 time.sleep(cls.INTERVAL)
 
         threading.Thread(target=loop, name="autopilot", daemon=True).start()
+
+
+class WeeklyPlanService:
+    """52-week breakout weekly plan: preview → confirm → it buys each week's fresh breakouts by itself."""
+
+    def __init__(self, settings: Settings, repos: Repositories):
+        from screener.weekly_pilot import WeeklyPilot
+
+        self.pilot = WeeklyPilot(settings, repos)
+
+    def _run(self, fn, *args):
+        try:
+            return fn(*args)
+        except (ValueError, OrderError) as exc:
+            raise Unprocessable(str(exc))
+
+    def status(self) -> dict[str, Any]:
+        return self.pilot.status()
+
+    def preview(self, raw: dict[str, Any]) -> dict[str, Any]:
+        return self._run(self.pilot.preview, raw)
+
+    def arm(self, token: str) -> dict[str, Any]:
+        return self._run(self.pilot.arm, token)
+
+    def pause(self, paused: bool) -> dict[str, Any]:
+        return self._run(self.pilot.pause, paused)
+
+    def stop(self, sell_all: bool) -> dict[str, Any]:
+        return self._run(self.pilot.stop, sell_all)
