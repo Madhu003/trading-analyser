@@ -27,3 +27,6 @@ uvicorn[standard]>=0.30
 
 # crypto futures (Mudrex)
 mudrex-sdk==0.2.0
+# live Upstox WebSocket feeds (verified TLS)
+websocket-client>=1.8
+certifi

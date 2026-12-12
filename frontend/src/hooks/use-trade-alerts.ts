@@ -5,9 +5,11 @@
  * The first load is the baseline (no toasts for old news); after that every change toasts once.
  */
 import { useEffect, useRef } from 'react'
-import { useMudrexConnection, useTracker } from '@/api/queries'
+import { useQueryClient } from '@tanstack/react-query'
+import { keys, useMudrexConnection, useTracker } from '@/api/queries'
+import { liveFeed, type PortfolioUpdate } from '@/lib/live'
 import { toast } from '@/lib/toast'
-import type { CryptoEvent, TrackedOrder } from '@/types/api'
+import type { CryptoEvent, Tracker, TrackedOrder } from '@/types/api'
 import { inr } from '../format'
 
 export interface OrderAlert { kind: 'success' | 'error' | 'warning' | 'info'; title: string; description?: string }
@@ -84,4 +86,40 @@ export function useTradeAlerts() {
     }
     seenEvents.current = new Set(alerts.map(eventKey))
   }, [alerts])
+}
+
+/** An Upstox push update (order / GTT) worth its own toast: only for orders the app's tracker doesn't follow. */
+export function upstoxAlert(u: PortfolioUpdate, tracked: Set<string>): OrderAlert | null {
+  const sym = u.trading_symbol || ''
+  const st = String(u.status || '').toLowerCase()
+  if (u.update_type === 'gtt_order') {
+    return /trigger/.test(st) ? { kind: 'warning', title: `GTT triggered: ${sym}`, description: 'Stop-loss or target order sent by Upstox' } : null
+  }
+  if (u.update_type && u.update_type !== 'order') return null
+  if (u.order_id && tracked.has(String(u.order_id))) return null          // the tracker alert covers it
+  const what = `${u.transaction_type || ''} ${u.filled_quantity || u.quantity || ''} ${sym}`.replace(/\s+/g, ' ').trim()
+  if (st === 'complete') return { kind: 'success', title: `Order filled: ${sym}`, description: `${what}${u.average_price ? ` at ₹${u.average_price}` : ''}` }
+  if (st === 'rejected') return { kind: 'error', title: `Order rejected: ${sym}`, description: String(u.status_message || '') || undefined }
+  return null
+}
+
+/** Upstox WebSocket push → refresh orders / positions / holdings at once, and toast orders placed outside the app. */
+export function useLiveUpdates() {
+  const qc = useQueryClient()
+  useEffect(() => {
+    const unwatch = liveFeed.watch([], [])          // keeps the stream open for order updates
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null
+    const off = liveFeed.onUpdate((u) => {
+      const orders = qc.getQueryData<Tracker>(keys.tracker)?.orders || []
+      const a = upstoxAlert(u, new Set(orders.map((o) => o.order_id).filter(Boolean) as string[]))
+      if (a) show(a)
+      if (refreshTimer) clearTimeout(refreshTimer)
+      refreshTimer = setTimeout(() => {         // a burst of updates → one refresh
+        for (const k of [keys.tracker, keys.orders, ['broker'], ['tool'], keys.optionPositions, keys.autopilot, keys.wealth, keys.trading]) {
+          qc.invalidateQueries({ queryKey: k })
+        }
+      }, 300)
+    })
+    return () => { off(); unwatch(); if (refreshTimer) clearTimeout(refreshTimer) }
+  }, [qc])
 }

@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useLivePrice } from '@/lib/live'
+import LiveDot from './LiveDot'
 import type { OptionOrderRequest } from '../api/queries'
 import type { OptionOrderPlan } from '@/types/api'
 import { LuBan, LuCircleCheck, LuLoaderCircle, LuRefreshCw, LuTriangleAlert } from 'react-icons/lu'
@@ -84,7 +86,7 @@ export default function OptionOrderDialog({ request, onClose }: { request: Optio
                 <Field label="Expiry">{p.expiry}</Field>
                 <Field label="Quantity">{p.lots} lot × {p.lot_size} = {p.qty}</Field>
               </>}
-              <Field label="Live price">{num(p.ltp)}</Field>
+              <Field label="Live price"><LiveLtp instrumentKey={p.instrument_key} fallback={p.ltp} /></Field>
               <Field label={exit ? 'Limit (sell at least)' : 'Limit (pay at most)'}>{num(p.price)}</Field>
               <Field label={exit ? 'You receive about' : shares ? 'Order value' : 'Premium (total)'} className={exit ? '' : 'text-warning'}>{inr(p.value)}</Field>
               {exit ? <Field label="P&L before charges" className={(p.pnl_estimate ?? 0) >= 0 ? 'text-success' : 'text-destructive'}>{inr(p.pnl_estimate)}</Field>
@@ -138,4 +140,10 @@ export default function OptionOrderDialog({ request, onClose }: { request: Optio
       </DialogContent>
     </Dialog>
   )
+}
+
+/** The contract's price, streaming live from Upstox (else the price from the preview). */
+function LiveLtp({ instrumentKey, fallback }: { instrumentKey?: string | null; fallback?: number | null }) {
+  const q = useLivePrice({ key: instrumentKey })
+  return <>{num(q?.ltp ?? fallback)}{q && <LiveDot />}</>
 }

@@ -16,7 +16,7 @@ import type { UpstoxStatus } from './types/api'
 import ErrorBoundary from './components/ErrorBoundary'
 import UpstoxConnect, { useUpstoxRedirectResult } from './components/UpstoxConnect'
 import MudrexConnect from './components/MudrexConnect'
-import { useTradeAlerts } from './hooks/use-trade-alerts'
+import { useLiveUpdates, useTradeAlerts } from './hooks/use-trade-alerts'
 import BooksPage from './pages/BooksPage'
 import HelpPage from './pages/HelpPage'
 import HoldingsPage from './pages/HoldingsPage'
@@ -76,6 +76,7 @@ function Shell() {
   useUpstoxRedirectResult()
   useConnectUpstoxAction(upstox)
   useTradeAlerts()                 // toasts for fills, stop-loss hits, failures (Upstox + Mudrex)
+  useLiveUpdates()                 // Upstox WebSocket push: instant order / position refresh
 
   const Page = route.page ? route.page.component : APP_COMPONENTS[route.key as AppPageId]
   const Action = route.strategy?.headerAction

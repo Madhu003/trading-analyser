@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useLiveQuotes } from '@/lib/live'
+import LiveDot from '../components/LiveDot'
 import { LuBot, LuHand, LuLoaderCircle, LuLogOut } from 'react-icons/lu'
 import type { OptionPosition } from '@/types/api'
 import type { OptionOrderRequest } from '../api/queries'
@@ -43,7 +45,7 @@ export function PositionCard({ p, onExit }: { p: OptionPosition; onExit?: (id: n
         </div>
         <div className="text-xs text-muted-foreground">
           {positionKind(p)} · {p.qty} qty · bought {num(p.entry_price ?? p.limit_price)}
-          {open && p.ltp ? ` · now ${num(p.ltp)}` : ''}{!open && p.exit_price ? ` · sold ${num(p.exit_price)}` : ''} · {dateTime(p.created_at)}
+          {open && p.ltp ? <> · now {num(p.ltp)}{p.live && <LiveDot />}</> : ''}{!open && p.exit_price ? ` · sold ${num(p.exit_price)}` : ''} · {dateTime(p.created_at)}
         </div>
         {p.note && <div className="text-xs text-muted-foreground">{p.note}{!open && p.charges ? ` · charges ≈ ${inr(p.charges)}` : ''}</div>}
       </div>
@@ -59,7 +61,12 @@ export default function EmaPositionsPage() {
   const q = useOptionPositions()
   const [filter, setFilter] = useState<Filter>('open')
   const [order, setOrder] = useState<OptionOrderRequest | null>(null)
-  const rows = q.data?.positions || []
+  // live Upstox option / share price for open positions: LTP and open P&L move with every tick
+  const live = useLiveQuotes((q.data?.positions || []).filter(isActive).map((p) => ({ key: p.instrument_key })))
+  const rows = (q.data?.positions || []).map((p) => {
+    const lq = isActive(p) ? live({ key: p.instrument_key }) : undefined
+    return lq ? { ...p, live: true, ltp: lq.ltp, unrealised_pnl: p.entry_price ? Math.round((lq.ltp - p.entry_price) * p.qty * 100) / 100 : p.unrealised_pnl } : p
+  })
   const open = rows.filter(isActive)
   const today = new Date().toISOString().slice(0, 10)
   const closedToday = rows.filter((p) => p.status === 'CLOSED' && String(p.closed_at || '').startsWith(today))

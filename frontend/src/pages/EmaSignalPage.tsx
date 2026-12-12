@@ -1,4 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { useLivePrice } from '@/lib/live'
+import LiveDot from '../components/LiveDot'
 import { LuArrowDownRight, LuArrowUpRight, LuLoaderCircle, LuRefreshCw } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -65,7 +67,7 @@ export default function EmaSignalPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Stat label="Last price" value={num(s.last_price)} note={`closed candle ${num(s.bar_close)}`} />
+            <LastPrice instrumentKey={s.instrument_key} fallback={s.last_price} barClose={s.bar_close} />
             <Stat label={`EMA ${settings.fast}`} value={num(s.ema_fast)} note={`EMA ${settings.slow}: ${num(s.ema_slow)}`} />
             <Stat label="EMA gap" value={pct(s.gap_pct)} valueClass={s.gap_pct >= 0 ? 'text-success' : 'text-destructive'}
               note="fast vs slow — near 0 = a cross may be close" />
@@ -91,4 +93,10 @@ export default function EmaSignalPage() {
       )}
     </div>
   )
+}
+
+/** Last traded price, streaming live from Upstox (falls back to the price from the signal request). */
+function LastPrice({ instrumentKey, fallback, barClose }: { instrumentKey: string; fallback: number; barClose: number }) {
+  const q = useLivePrice({ key: instrumentKey })
+  return <Stat label={<>Last price{q && <LiveDot />}</>} value={num(q?.ltp ?? fallback)} note={`closed candle ${num(barClose)}`} />
 }

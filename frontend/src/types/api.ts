@@ -421,6 +421,8 @@ export interface GttLeg { strategy: string; trigger_type?: string; trigger_price
 export interface GttOrder { gtt_order_id: string; symbol: string; qty?: number | null; state: string; legs: GttLeg[]; created_at?: string | null; expires_at?: string | null }
 
 export interface Holding {
+  /** Upstox instrument key, for the live price feed */
+  instrument_key?: string | null
   symbol: string
   name?: string
   qty: number
@@ -448,6 +450,7 @@ export interface Holding {
 }
 
 export interface Position {
+  instrument_key?: string | null
   symbol: string
   product?: string | null
   qty?: number | null
@@ -470,6 +473,9 @@ export interface Tally { ok: boolean; checked_at: string; checks: TallyCheck[]; 
 
 /** A 52-week position opened from the app (live or paper). */
 export interface ToolPosition {
+  instrument_key?: string | null
+  /** client-side: the price is streaming live */
+  live?: boolean
   id: number
   symbol: string
   name?: string
@@ -658,6 +664,8 @@ export type OptionOrderPreview = OrderPreview<OptionOrderPlan> & { signal?: Omit
 
 /** An EMA position: index option or intraday shares, bought by hand or by the autopilot (plan_id). */
 export interface OptionPosition {
+  /** client-side: the price is streaming live */
+  live?: boolean
   id: number
   strategy: StrategyId
   mode?: TradingMode | null

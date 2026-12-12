@@ -8,6 +8,8 @@ import Section from '../components/Section'
 import StorageCard from '../components/StorageCard'
 import UpstoxConnect, { ConnectButton, expiresText } from '../components/UpstoxConnect'
 import { STRATEGIES } from '../strategies'
+import { useLiveStatus } from '@/lib/live'
+import LiveDot from '../components/LiveDot'
 import { systemHref } from '../app/nav'
 
 /** App-wide settings. Each system's own rules live in its menu. */
@@ -22,6 +24,7 @@ export default function SettingsPage() {
             <span>Logged in as <b>{upstox.user_name}</b> — {expiresText(upstox)}.</span>
             <UpstoxConnect status={upstox} /></div>
           : <div className="flex flex-wrap items-center gap-2 text-sm">{upstox?.error || 'Not connected.'} <ConnectButton /></div>}
+        <LiveFeedStatus />
       </Section>
 
       <Section title={<span className="flex items-center gap-2"><LuBitcoin /> Mudrex (crypto futures)</span>}
@@ -49,5 +52,22 @@ export default function SettingsPage() {
         </ul>
       </Section>
     </div>
+  )
+}
+
+const FEED_TEXT: Record<string, string> = {
+  open: 'streaming', connecting: 'connecting…', retrying: 'reconnecting…', no_token: 'waiting for the Upstox login',
+  unauthorized: 'Upstox refused the login — connect again', idle: 'starting…',
+}
+
+/** Live prices + order updates over the Upstox WebSockets (pushed to this app). */
+function LiveFeedStatus() {
+  const s = useLiveStatus()
+  const market = s.connected ? FEED_TEXT[s.market || 'idle'] || s.market : 'app not connected to the server stream'
+  return (
+    <p className="mt-3 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+      Live prices &amp; order updates (Upstox WebSocket): <b className="text-foreground">{market}</b>{s.connected && s.market === 'open' && <LiveDot />}
+      {s.connected && s.portfolio && s.portfolio !== s.market && <> · orders: {FEED_TEXT[s.portfolio] || s.portfolio}</>}
+    </p>
   )
 }

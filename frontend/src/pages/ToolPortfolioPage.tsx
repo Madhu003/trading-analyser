@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useLiveQuotes } from '@/lib/live'
+import LiveDot from '../components/LiveDot'
 import { useQueryClient } from '@tanstack/react-query'
 import { LuRefreshCw } from 'react-icons/lu'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -28,7 +30,14 @@ export default function ToolPortfolioPage() {
   const [tab, setTab] = useState<'active' | 'closed' | 'all'>('active')
   const [order, setOrder] = useState<OrderRequest | null>(null)
   const paper = q.data?.mode === 'paper'
-  const rows = q.data?.positions || []
+  const raw = q.data?.positions || []
+  // live Upstox price for shares still held: LTP and open P&L move with every tick
+  const live = useLiveQuotes(raw.filter((p) => ['OPEN', 'EXITING'].includes(p.status)).map((p) => ({ key: p.instrument_key, symbol: p.symbol })))
+  const rows = raw.map((p) => {
+    const lq = ['OPEN', 'EXITING'].includes(p.status) ? live({ key: p.instrument_key, symbol: p.symbol }) : undefined
+    const entry = p.fill_price ?? p.plan_price
+    return lq ? { ...p, live: true, ltp: lq.ltp, unrealized_pnl: entry ? Math.round((lq.ltp - entry) * p.qty * 100) / 100 : p.unrealized_pnl } : p
+  })
   const active = rows.filter((p) => ['PENDING', 'OPEN', 'EXITING'].includes(p.status))
   const closed = rows.filter((p) => ['CLOSED', 'CANCELLED'].includes(p.status))
   const holding = rows.filter((p) => ['OPEN', 'EXITING'].includes(p.status))
@@ -43,7 +52,7 @@ export default function ToolPortfolioPage() {
     { key: 'status', label: <Term term="tool_status">Status</Term>, render: (r) => <ToneBadge tone={STATUS_TONE[r.status]}>{r.status}</ToneBadge> },
     { key: 'qty', label: 'Qty' },
     { key: 'fill_price', label: 'Buy price', render: (r) => num(r.fill_price ?? r.plan_price) },
-    { key: 'ltp', label: <Term term="cmp">LTP</Term>, render: (r) => num(r.ltp) },
+    { key: 'ltp', label: <Term term="cmp">LTP</Term>, render: (r) => <>{num(r.ltp)}{r.live && <LiveDot />}</> },
     { key: 'stop_loss', label: <Term term="stop_loss">StopLoss</Term>, render: (r) => <span className="text-destructive">{num(r.stop_loss)}</span> },
     { key: 'target', label: <Term term="target">Target</Term>, render: (r) => <span className="text-success">{num(r.target)}</span> },
     { key: 'invested', label: 'Invested', render: (r) => inr(r.invested) },

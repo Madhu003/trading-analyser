@@ -129,7 +129,7 @@ class Broker:
                 continue
             plan = plans.get(sym, {})
             tool_qty = min(owned.get(sym, 0), qty)
-            out.append({"symbol": sym, "name": h.company_name, "qty": qty, "t1_qty": h.t1_quantity or 0,
+            out.append({"symbol": sym, "instrument_key": getattr(h, "instrument_token", None), "name": h.company_name, "qty": qty, "t1_qty": h.t1_quantity or 0,
                         "tool_qty": tool_qty, "other_qty": qty - tool_qty,
                         "avg_price": h.average_price, "last_price": h.last_price,
                         "invested": round((h.average_price or 0) * qty, 2),
@@ -162,7 +162,7 @@ class Broker:
 
     def positions(self) -> list[dict]:
         rows = self.sdk.PortfolioApi(self.api).get_positions(V).data or []
-        return [{"symbol": _sym(p), "product": p.product, "qty": p.quantity, "avg_price": p.average_price,
+        return [{"symbol": _sym(p), "instrument_key": getattr(p, "instrument_token", None), "product": p.product, "qty": p.quantity, "avg_price": p.average_price,
                  "last_price": p.last_price, "buy_qty": (p.day_buy_quantity or 0) + (p.overnight_buy_quantity or 0),
                  "sell_qty": (p.day_sell_quantity or 0) + (p.overnight_sell_quantity or 0),
                  "pnl": p.pnl, "realised": p.realised, "unrealised": p.unrealised} for p in rows]
@@ -217,6 +217,7 @@ class Broker:
         last = {open_keys[k]: v for k, v in ltp.items() if k in open_keys}
         for p in rows:
             p["name"] = uni[p["symbol"]].name if p["symbol"] in uni else ""
+            p["instrument_key"] = uni[p["symbol"]].upstox_key if p["symbol"] in uni else None
             entry = p.get("fill_price") or p.get("plan_price")
             p["invested"] = round(entry * p["qty"], 2) if entry else None
             if p["status"] in HOLDING:

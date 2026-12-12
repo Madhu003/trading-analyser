@@ -5,6 +5,7 @@ import {
 } from 'react-icons/lu'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/responsive-dialog'
 import { useQuote } from '../api/queries'
+import { useLivePrice } from '@/lib/live'
 import { inr } from '../format'
 
 /*
@@ -102,7 +103,8 @@ export function upstoxPlan(row: Pick<Signal, 'price' | 'qty' | 'stop_loss' | 'ta
 
 export default function UpstoxOrderPreview({ row, settings, onClose }: { row: Signal; settings: BreakoutSettings; onClose: () => void }) {
   const quote = useQuote(row.symbol)
-  const ltp = quote.data?.[row.symbol] ?? null
+  const liveQ = useLivePrice({ symbol: row.symbol })                   // Upstox WebSocket tick, when streaming
+  const ltp = liveQ?.ltp ?? quote.data?.[row.symbol] ?? null
   const p = upstoxPlan(row, ltp, settings)
   const [tab, setTab] = useState<string>('gtt')
   const validTill = new Date(Date.now() + 365 * 864e5).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -141,7 +143,7 @@ export default function UpstoxOrderPreview({ row, settings, onClose }: { row: Si
                   <span className="font-semibold">NSE</span>
                   <span className={`size-3.5 rounded-full border-4 ${UPSTOX.purpleBorder}`} />
                 </div>
-                <div className="text-[11px] text-zinc-500">{quote.isFetching ? 'updating…' : ltp != null ? 'live LTP' : 'price at scan'}</div>
+                <div className="text-[11px] text-zinc-500">{liveQ ? 'live · streaming' : quote.isFetching ? 'updating…' : ltp != null ? 'live LTP' : 'price at scan'}</div>
               </div>
             </div>
 
