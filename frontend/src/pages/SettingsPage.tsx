@@ -51,6 +51,7 @@ export default function SettingsPage() {
           })}
         </ul>
       </Section>
+      <p className="pb-2 text-center text-xs text-muted-foreground">App version {__APP_BUILD__} UTC</p>
     </div>
   )
 }
