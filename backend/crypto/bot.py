@@ -119,6 +119,22 @@ class LiveExchange:
         f = self._call("funds", self.c.get_available_funds)
         return float(f["balance"])
 
+    def spot(self) -> dict:
+        """Spot wallet in the client's currency (deposits land here): total, withdrawable (= can move to futures)."""
+        return dict(self._call("spot funds", lambda: self.c.get_wallet_funds()) or {})
+
+    def transfer_inr(self, amount: str, to_futures: bool) -> dict:
+        """
+        Move INR between the Spot and Futures wallets (POST /fapi/v1/futures/transfers/inr — instant, no fee).
+        The SDK's transfer() is USDT-only. Never retried blindly: a POST that may have reached Mudrex is not resent.
+        """
+        body = {"amount": amount, "from_wallet_type": "SPOT" if to_futures else "FUTURES",
+                "to_wallet_type": "FUTURES" if to_futures else "SPOT"}
+        log.warning("[TRANSFER] INR %s → %s ₹%s", body["from_wallet_type"], body["to_wallet_type"], amount)
+        res = with_backoff(lambda: self.c._post("/futures/transfers/inr", body=body), what="INR transfer",
+                           retry_if=lambda e: http_status(e) == 429)
+        return dict(res or {})
+
     def positions(self) -> list[dict]:
         rows = self._call("positions", lambda: self.c.get_positions(limit=50)) or []
         return [dict(r) for r in rows]

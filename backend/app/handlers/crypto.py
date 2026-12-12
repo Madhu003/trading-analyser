@@ -31,6 +31,11 @@ def disconnect(svc: CryptoService = Depends(get_crypto_service)) -> dict[str, An
     return svc.disconnect()
 
 
+@router.post("/transfer", summary="Move INR between your Mudrex Spot and Futures wallets: {amount, direction: to_futures | to_spot}")
+def transfer(body: dict[str, Any] = Body(...), svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
+    return svc.transfer(body.get("amount"), str(body.get("direction") or ""))
+
+
 @router.post("/backtest", summary="Backtest the 9/21 EMA + 200 EMA rules on Mudrex candles (public data)")
 def backtest(body: dict[str, Any] = Body(default_factory=dict), svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
     return svc.backtest(body)

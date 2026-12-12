@@ -172,3 +172,8 @@
 
 /* Sonner toasts, matched to the app's cards */
 [data-sonner-toast].app-toast { font-family: var(--font-sans); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+/* phones: Sonner sets width:100% plus a left offset, which pokes past the screen edge — keep it inside */
+@media (max-width: 600px) {
+  [data-sonner-toaster] { left: 8px !important; right: 8px !important; width: auto !important; max-width: calc(100vw - 16px) !important; transform: none !important; }
+  [data-sonner-toaster] [data-sonner-toast] { width: 100% !important; }
+}

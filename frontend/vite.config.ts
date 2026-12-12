@@ -9,7 +9,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 const pwa = VitePWA({
   registerType: 'prompt',                 // ask before swapping versions (never reload mid-order)
   injectRegister: false,                  // registered in src/pwa.js
-  includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon-64.png', 'push-sw.js'],
+  includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon-64.png', 'brand/upstox.png', 'brand/mudrex.png', 'push-sw.js'],
   manifest: {
     id: '/',
     name: 'Trading desk',

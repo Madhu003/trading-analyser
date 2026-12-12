@@ -243,6 +243,7 @@ export function useCryptoActions() {
   return {
     connect: useMutation({ mutationFn: api.crypto.connect, onSuccess: connectionChanged }),
     disconnect: useMutation({ mutationFn: api.crypto.disconnect, onSuccess: connectionChanged }),
+    transfer: useMutation({ mutationFn: ({ amount, direction }: { amount: number; direction: 'to_futures' | 'to_spot' }) => api.crypto.transfer(amount, direction), onSuccess: connectionChanged }),
     preview: useMutation({ mutationFn: api.crypto.preview }),
     start: useMutation({ mutationFn: api.crypto.start, onSuccess: saved }),
     stop: useMutation({ mutationFn: api.crypto.stop, onSuccess: saved }),

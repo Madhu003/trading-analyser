@@ -933,13 +933,16 @@ export interface CryptoStatus {
   signals: Record<string, CryptoSignal>
   events: CryptoEvent[]
   paper: { balance: number; start_balance: number; positions: Record<string, CryptoPosition>; closed: CryptoPosition[] } | null
-  account: { currency?: string; balance?: number; positions?: CryptoPosition[]; error?: string } | null
+  account: { ok?: boolean; currency?: string; balance?: number; positions?: CryptoPosition[]; error?: string; spot?: { total?: number; withdrawable?: number; error?: string } } | null
   runner: { alive: boolean }
 }
 /** GET /crypto/connection — the header / Settings view of the Mudrex login (the secret itself is never sent back). */
 export interface MudrexConnection {
   connected: boolean; source: 'env' | 'app' | null; hint: string | null; saved_at: string | null
   ok?: boolean; error?: string | null; balance?: number | null; open_positions?: number; checked_at?: string
+  /** INR Spot wallet: deposits land here; `withdrawable` can be moved to Futures */
+  spot?: { total?: number; withdrawable?: number; error?: string } | null
+  transfer?: { id?: string; amount: number; direction: 'to_futures' | 'to_spot' }
   bot: { running: boolean; mode: 'dry_run' | 'live' | null }
   /** latest trade / error events of the crypto bot (newest first) */
   alerts?: CryptoEvent[]

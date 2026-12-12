@@ -102,6 +102,7 @@ export const api = {
     connection: (check = false) => get<MudrexConnection>(`/crypto/connection${check ? '?check=true' : ''}`),
     connect: (apiSecret: string) => post<MudrexConnection>('/crypto/connect', { api_secret: apiSecret }),
     disconnect: () => del<MudrexConnection>('/crypto/connect'),
+    transfer: (amount: number, direction: 'to_futures' | 'to_spot') => post<MudrexConnection>('/crypto/transfer', { amount, direction }),
     backtest: (form: Partial<CryptoForm> & { days: number }) => post<CryptoBacktest>('/crypto/backtest', form),
     preview: (form: CryptoForm) => post<CryptoPreview>('/crypto/bot/preview', form),
     start: (confirmToken: string) => post<CryptoStatus>('/crypto/bot/start', { confirm_token: confirmToken }),

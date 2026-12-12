@@ -5,7 +5,7 @@
  */
 import { useState } from 'react'
 import {
-  LuBitcoin, LuChevronDown, LuCircleCheck, LuExternalLink, LuKeyRound, LuLoaderCircle, LuRefreshCw, LuTriangleAlert, LuUnplug,
+  LuArrowRightLeft, LuBitcoin, LuCircleCheck, LuExternalLink, LuKeyRound, LuLoaderCircle, LuRefreshCw, LuTriangleAlert, LuUnplug,
 } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/responsive-dialog'
@@ -21,6 +21,7 @@ import type { MudrexConnection } from '@/types/api'
 import { systemHref } from '../app/nav'
 import ConfirmDialog, { type ConfirmRequest } from './ConfirmDialog'
 import { inr } from '../format'
+import BrandIcon, { StatusDot } from './BrandIcon'
 
 const MUDREX_API_KEYS = 'https://mudrex.com'
 const local = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '')
@@ -40,7 +41,7 @@ export function MudrexConnectDialog({ open, onClose, replacing }: { open: boolea
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><LuBitcoin /> {replacing ? 'Change the Mudrex API secret' : 'Connect Mudrex'}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><BrandIcon brand="mudrex" className="size-5" /> {replacing ? 'Change the Mudrex API secret' : 'Connect Mudrex'}</DialogTitle>
           <DialogDescription>For the crypto futures bot. Mudrex has no “sign in with” button — it uses an API secret.</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save() }}>
@@ -95,14 +96,15 @@ export default function MudrexConnect() {
   const [menuOpen, setMenuOpen] = useState(false)
   const checked = useMudrexConnection(true, menuOpen && !!conn?.connected)
   const [dialog, setDialog] = useState<'connect' | 'replace' | null>(null)
+  const [move, setMove] = useState(false)
   const { ask, dialog: confirmDialog } = useDisconnect(conn)
   if (!conn) return null
   const popup = <MudrexConnectDialog open={!!dialog} replacing={dialog === 'replace'} onClose={() => setDialog(null)} />
   if (!conn.connected) {
     return (
       <>
-        <Button variant="outline" size="sm" onClick={() => setDialog('connect')} aria-label="Connect Mudrex">
-          <LuBitcoin /> <span className="hidden sm:inline">Connect Mudrex</span><span className="sm:hidden">Mudrex</span>
+        <Button variant="outline" size="icon-sm" className="relative" onClick={() => setDialog('connect')} aria-label="Connect Mudrex" title="Connect Mudrex">
+          <BrandIcon brand="mudrex" /><StatusDot tone="off" />
         </Button>
         {popup}
       </>
@@ -113,10 +115,8 @@ export default function MudrexConnect() {
     <>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-1.5" aria-label="Mudrex account">
-            <span className={cn('size-1.5 rounded-full', c?.ok === false ? 'bg-destructive' : 'bg-success')} />
-            <LuBitcoin /><span className="hidden sm:inline">Mudrex</span>
-            <LuChevronDown className="opacity-60" />
+          <Button variant="outline" size="icon-sm" className="relative" aria-label="Mudrex account" title="Mudrex account">
+            <BrandIcon brand="mudrex" /><StatusDot tone={c?.ok === false ? 'bad' : 'ok'} />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">
@@ -124,7 +124,7 @@ export default function MudrexConnect() {
             <div className="font-medium">Mudrex futures · secret {conn.hint}</div>
             <div className="text-xs text-muted-foreground">
               {checked.isFetching ? 'Checking with Mudrex…'
-                : c?.ok ? <>Balance <b className="text-foreground">{inr(c.balance)}</b> · {c.open_positions} open position(s)</>
+                : c?.ok ? <>Futures <b className="text-foreground">{inr(c.balance)}</b> · Spot <b className="text-foreground">{c.spot?.withdrawable != null ? inr(c.spot.withdrawable) : '—'}</b> · {c.open_positions} open</>
                   : c?.error ? <span className="text-destructive">{c.error}</span> : ''}
             </div>
             <div className="text-xs text-muted-foreground">
@@ -134,6 +134,7 @@ export default function MudrexConnect() {
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild><a href={systemHref('crypto', 'today')}><LuBitcoin /> Open the crypto bot</a></DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setMove(true)}><LuArrowRightLeft /> Move money Spot ⇄ Futures</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => checked.refetch()}><LuRefreshCw /> Check connection</DropdownMenuItem>
           {conn.source === 'app' && <>
             <DropdownMenuItem onSelect={() => setDialog('replace')}><LuKeyRound /> Change API secret</DropdownMenuItem>
@@ -143,6 +144,7 @@ export default function MudrexConnect() {
       </DropdownMenu>
       {popup}
       {confirmDialog}
+      <MoveFundsDialog open={move} onClose={() => setMove(false)} />
     </>
   )
 }
@@ -162,10 +164,10 @@ export function MudrexCard() {
           {c?.ok === false ? <LuTriangleAlert className="text-destructive" /> : <LuCircleCheck className="text-success" />}
           <span>
             Connected — secret <b>{conn.hint}</b>
-            {checked.isFetching ? ' · checking…' : c?.ok ? <> · balance <b>{inr(c.balance)}</b></> : ''}
+            {checked.isFetching ? ' · checking…' : c?.ok ? <> · Futures <b>{inr(c.balance)}</b> · Spot <b>{c.spot?.withdrawable != null ? inr(c.spot.withdrawable) : '—'}</b></> : ''}
             <span className="text-muted-foreground">{conn.source === 'env' ? ' (from the server’s .env)' : conn.saved_at ? ` (saved ${local(conn.saved_at)})` : ''}</span>
           </span>
-          <span className="flex gap-2">
+          <span className="flex flex-wrap gap-2">
             <Button size="sm" variant="ghost" onClick={() => checked.refetch()} disabled={checked.isFetching}><LuRefreshCw /> Check</Button>
             {conn.source === 'app' && <>
               <Button size="sm" variant="outline" onClick={() => setDialog('replace')}><LuKeyRound /> Change</Button>
@@ -175,11 +177,81 @@ export function MudrexCard() {
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">Not connected.
-          <Button size="sm" variant="outline" onClick={() => setDialog('connect')}><LuBitcoin /> Connect Mudrex</Button></div>
+          <Button size="sm" variant="outline" onClick={() => setDialog('connect')}><BrandIcon brand="mudrex" /> Connect Mudrex</Button></div>
       )}
       {c?.ok === false && <p className="text-destructive">{c.error}</p>}
+      {c?.ok && <SpotHint conn={c} />}
       <MudrexConnectDialog open={!!dialog} replacing={dialog === 'replace'} onClose={() => setDialog(null)} />
       {confirmDialog}
     </div>
+  )
+}
+
+/** Deposits land in Spot; the bot trades from Futures. Explains it and offers the move when Futures is empty. */
+export function SpotHint({ conn }: { conn: MudrexConnection }) {
+  const [open, setOpen] = useState(false)
+  const spot = conn.spot?.withdrawable || 0
+  if (!conn.ok || (conn.balance || 0) > 0 || spot <= 0) return null
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm sm:flex-row sm:items-center">
+      <LuTriangleAlert className="hidden shrink-0 text-warning sm:block" />
+      <span className="min-w-0 flex-1"><b>{inr(spot)}</b> is in your Mudrex <b>Spot</b> wallet, but futures trading uses the <b>Futures</b> wallet (now ₹0).
+        Move what the bot may use.</span>
+      <Button size="sm" className="self-start sm:self-auto" onClick={() => setOpen(true)}><LuArrowRightLeft /> Move to Futures</Button>
+      <MoveFundsDialog open={open} onClose={() => setOpen(false)} />
+    </div>
+  )
+}
+
+/** Move INR between Spot and Futures — shows both balances; nothing moves until you press the button. */
+export function MoveFundsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const checked = useMudrexConnection(true, open)
+  const { transfer } = useCryptoActions()
+  const [direction, setDirection] = useState<'to_futures' | 'to_spot'>('to_futures')
+  const [amount, setAmount] = useState('')
+  const c = checked.data
+  const spot = c?.spot?.withdrawable ?? 0
+  const fut = c?.balance ?? 0
+  const max = direction === 'to_futures' ? spot : fut
+  const value = Number(amount)
+  const valid = value >= 1 && value <= max + 1e-6
+  const close = () => { if (!transfer.isPending) { setAmount(''); transfer.reset(); onClose() } }
+  const go = () => transfer.mutate({ amount: value, direction }, {
+    onSuccess: () => { toast.success(`Moved ${inr(value)} to ${direction === 'to_futures' ? 'Futures' : 'Spot'}`); setAmount(''); onClose() },
+  })
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><LuArrowRightLeft /> Move money in Mudrex</DialogTitle>
+          <DialogDescription>Between your own INR Spot and Futures wallets — instant and free. The crypto bot trades only from Futures.</DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-2 text-sm">
+          {(['to_futures', 'to_spot'] as const).map((d) => (
+            <button key={d} type="button" onClick={() => { setDirection(d); setAmount('') }}
+              className={cn('rounded-lg border p-3 text-left transition-colors', direction === d ? 'border-primary bg-primary/5' : 'hover:bg-muted')}>
+              <div className="font-medium">{d === 'to_futures' ? 'Spot → Futures' : 'Futures → Spot'}</div>
+              <div className="text-xs text-muted-foreground">{checked.isFetching && !c ? 'checking…' : `available ${inr(d === 'to_futures' ? spot : fut)}`}</div>
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="move-amount">Amount (₹)</Label>
+          <div className="flex gap-2">
+            <Input id="move-amount" type="number" inputMode="decimal" min={1} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
+            <Button type="button" variant="outline" onClick={() => setAmount(String(Math.floor(max * 100) / 100))} disabled={max <= 0}>All</Button>
+          </div>
+          {amount && !valid && <p className="text-xs text-destructive">{value < 1 ? 'At least ₹1' : `At most ${inr(max)}`}</p>}
+        </div>
+        {transfer.error && <p className="flex gap-1.5 text-sm text-destructive"><LuTriangleAlert className="mt-0.5 shrink-0" />{transfer.error.message}</p>}
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={close} disabled={transfer.isPending}>Cancel</Button>
+          <Button onClick={go} disabled={!valid || transfer.isPending}>
+            {transfer.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuArrowRightLeft />}
+            Move {valid ? inr(value) : ''} to {direction === 'to_futures' ? 'Futures' : 'Spot'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

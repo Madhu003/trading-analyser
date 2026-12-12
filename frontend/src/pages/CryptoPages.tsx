@@ -23,7 +23,7 @@ import { systemHref } from '../app/nav'
 import { ToneBadge } from '../components/badges'
 import DataTable, { type Column } from '../components/DataTable'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
-import { MudrexCard } from '../components/MudrexConnect'
+import { MudrexCard, SpotHint } from '../components/MudrexConnect'
 import Info from '../components/Info'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
@@ -342,10 +342,12 @@ export function CryptoTodayPage() {
           valueClass={running ? (st.bot.mode === 'live' ? 'text-destructive' : 'text-warning') : 'text-muted-foreground'} note={running ? `next check ${local(st.bot.next_tick)}` : 'not trading'} />
         <Stat label="Mudrex" value={st.connection.connected ? 'Connected' : 'Not connected'} icon={LuKeyRound}
           note={st.connection.hint ? `secret ${st.connection.hint}` : 'connect in Rules & settings'} href={systemHref('crypto', 'rules')} />
-        <Stat label="Futures balance" value={acct?.balance != null ? inr(acct.balance) : '—'} note={acct?.error ? 'couldn’t read it' : 'INR futures wallet'} />
+        <Stat label="Futures balance" value={acct?.balance != null ? inr(acct.balance) : '—'}
+          note={acct?.error ? 'couldn’t read it' : acct?.spot?.withdrawable != null ? `Spot wallet ${inr(acct.spot.withdrawable)}` : 'INR futures wallet'} />
         <Stat label="Dry-run balance" value={paper ? inr(paper.balance) : '—'}
           note={paper ? <span className={tone(paper.balance - paper.start_balance)}>{inr(paper.balance - paper.start_balance)} since start</span> : 'virtual money'} />
       </div>
+      {acct?.ok !== false && acct?.balance != null && <SpotHint conn={{ connected: true, source: null, hint: null, saved_at: null, bot: { running: false, mode: null }, ok: true, balance: acct.balance, spot: acct.spot }} />}
       {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
       {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
       <Section title="Latest closed candle" description="What the rules say right now, per coin (updated each check).">

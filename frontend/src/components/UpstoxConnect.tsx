@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { toast } from '@/lib/toast'
-import { LuChevronDown, LuLoaderCircle, LuLogIn, LuLogOut } from 'react-icons/lu'
+import { LuLoaderCircle, LuLogIn, LuLogOut } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,13 +9,22 @@ import {
 import type { ApiError, UpstoxStatus } from '@/types/api'
 import { useAfterUpstoxLogin, useUpstoxLogin, useUpstoxLogout } from '../api/queries'
 import { dateTime } from '../format'
+import BrandIcon, { StatusDot } from './BrandIcon'
 
 /** "Connect Upstox": the token comes back only through that login. */
-export function ConnectButton({ size = 'sm' }: { size?: 'sm' | 'default' | 'lg' }) {
+export function ConnectButton({ size = 'sm', iconOnly = false }: { size?: 'sm' | 'default' | 'lg'; iconOnly?: boolean }) {
   const login = useUpstoxLogin()
+  if (iconOnly) {
+    return (
+      <Button variant="outline" size="icon-sm" className="relative" onClick={() => login.mutate()} disabled={login.isPending}
+        aria-label="Connect Upstox" title="Connect Upstox">
+        {login.isPending ? <LuLoaderCircle className="animate-spin" /> : <BrandIcon brand="upstox" />}<StatusDot tone="off" />
+      </Button>
+    )
+  }
   return (
     <Button variant="outline" size={size} onClick={() => login.mutate()} disabled={login.isPending}>
-      {login.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuLogIn />} Connect Upstox
+      {login.isPending ? <LuLoaderCircle className="animate-spin" /> : <BrandIcon brand="upstox" />} Connect Upstox
     </Button>
   )
 }
@@ -42,7 +51,7 @@ const expiresText = (s: UpstoxStatus | null | undefined): string => (s?.token_so
 export default function UpstoxConnect({ status }: { status: UpstoxStatus | undefined }) {
   const logout = useUpstoxLogout()
   const login = useUpstoxLogin()
-  if (!status?.connected) return <ConnectButton />
+  if (!status?.connected) return <ConnectButton iconOnly />
   const disconnect = () => logout.mutate(undefined, {
     onSuccess: () => toast.success('Disconnected from Upstox', { description: 'Today’s token was revoked and deleted.' }),
     onError: (e) => toast.error('Disconnect failed', { description: e.message }),
@@ -50,10 +59,8 @@ export default function UpstoxConnect({ status }: { status: UpstoxStatus | undef
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1.5">
-          <span className="size-1.5 rounded-full bg-success" />
-          <span className="hidden sm:inline">Upstox · {status.user_name}</span>
-          <LuChevronDown className="opacity-60" />
+        <Button variant="outline" size="icon-sm" className="relative" aria-label={`Upstox · ${status.user_name}`} title={`Upstox · ${status.user_name}`}>
+          <BrandIcon brand="upstox" /><StatusDot tone="ok" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">

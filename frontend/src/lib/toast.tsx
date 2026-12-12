@@ -43,7 +43,7 @@ export function Toasts() {
   return (
     <Toaster position={mobile ? 'top-center' : 'bottom-right'} theme={resolvedTheme === 'light' ? 'light' : 'dark'}
       richColors closeButton visibleToasts={4} offset={16}
-      mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 8px)', left: 8, right: 8 }}
+      mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 8px)' }}
       toastOptions={{ classNames: { toast: 'app-toast', description: 'break-words' } }} />
   )
 }

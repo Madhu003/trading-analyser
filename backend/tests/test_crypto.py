@@ -377,3 +377,47 @@ def test_connection_check_and_connect(client, monkeypatch, tmp_path):
     assert good not in json.dumps(ok)
     assert client.get("/api/crypto/connection?check=true").json()["balance"] == 1234.5
     assert client.delete("/api/crypto/connect").json()["connected"] is False
+
+
+def test_spot_balance_and_inr_transfer(client, monkeypatch, tmp_path):
+    import mudrex
+
+    from app.services import crypto as svc
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.sqlite3"))
+    wallets = {"SPOT": 5000.0, "FUTURES": 0.0}
+    posted = []
+
+    class FakeClient:
+        def __init__(self, api_secret=None, trade_currency="USDT", **k):
+            assert trade_currency == "INR"
+
+        def get_available_funds(self):
+            return {"balance": str(wallets["FUTURES"]), "locked_amount": "0", "first_time_user": True}
+
+        def get_wallet_funds(self):
+            return {"total": wallets["SPOT"], "withdrawable": wallets["SPOT"]}
+
+        def get_positions(self, limit=50):
+            return []
+
+        def _post(self, path, params=None, body=None, version="v1"):
+            posted.append((path, body))
+            amt = float(body["amount"])
+            wallets[body["from_wallet_type"]] -= amt
+            wallets[body["to_wallet_type"]] += amt
+            return {"id": "tx-1"}
+
+    monkeypatch.setattr(mudrex, "TradeClient", FakeClient)
+    svc._account_cache.clear()
+    assert client.post("/api/crypto/connect", json={"api_secret": "s" * 32}).status_code == 200
+    c = client.get("/api/crypto/connection?check=true").json()
+    assert c["balance"] == 0 and c["spot"] == {"total": 5000.0, "withdrawable": 5000.0}
+
+    too_much = client.post("/api/crypto/transfer", json={"amount": 6000, "direction": "to_futures"})
+    assert too_much.status_code == 422 and "5,000.00" in too_much.json()["detail"] and not posted
+    ok = client.post("/api/crypto/transfer", json={"amount": "2500", "direction": "to_futures"}).json()
+    assert posted == [("/futures/transfers/inr", {"amount": "2500.00", "from_wallet_type": "SPOT", "to_wallet_type": "FUTURES"})]
+    assert ok["transfer"]["id"] == "tx-1" and ok["balance"] == 2500.0 and ok["spot"]["withdrawable"] == 2500.0
+    assert client.post("/api/crypto/transfer", json={"amount": 0, "direction": "to_futures"}).status_code == 422
+    assert client.post("/api/crypto/transfer", json={"amount": 10, "direction": "sideways"}).status_code == 422

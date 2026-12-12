@@ -67,6 +67,11 @@ class CryptoService:
         try:
             ex = LiveExchange(secret, "INR")         # the constructor pings Mudrex (checks the secret)
             out: dict[str, Any] = {"ok": True, "currency": "INR", "balance": ex.balance(), "positions": ex.positions()}
+            try:   # deposits land in the SPOT wallet; the bot trades from FUTURES
+                spot = ex.spot()
+                out["spot"] = {"total": float(spot.get("total") or 0), "withdrawable": float(spot.get("withdrawable") or 0)}
+            except Exception as exc:
+                out["spot"] = {"error": _account_error(exc)}
         except Exception as exc:
             out = {"ok": False, "error": _account_error(exc)}
         out["checked_at"] = utc_now().isoformat(timespec="seconds")
@@ -79,7 +84,7 @@ class CryptoService:
         out = self._connection()
         if check and out["connected"]:
             acct = self.account(fresh=True)
-            out.update(ok=acct.get("ok"), error=acct.get("error"), balance=acct.get("balance"),
+            out.update(ok=acct.get("ok"), error=acct.get("error"), balance=acct.get("balance"), spot=acct.get("spot"),
                        open_positions=len(acct.get("positions") or []), checked_at=acct.get("checked_at"))
         st = self.store.load()
         out["bot"] = {"running": bool(st.get("running")), "mode": st.get("mode")}
@@ -108,6 +113,38 @@ class CryptoService:
         _account_cache.clear()
         log.warning("[CRYPTO] Mudrex account connected (%s)", mask(secret))
         return self.connection(check=True)
+
+    def transfer(self, amount: Any, direction: str) -> dict[str, Any]:
+        """Move INR Spot → Futures (so the bot can trade it) or back. Only when you confirm it in the app."""
+        secret, _ = api_secret(self.repos)
+        if not secret:
+            raise Unprocessable("Connect Mudrex first")
+        if direction not in ("to_futures", "to_spot"):
+            raise Unprocessable("direction must be to_futures or to_spot")
+        try:
+            value = round(float(amount), 2)
+        except (TypeError, ValueError):
+            raise Unprocessable("Enter an amount in ₹")
+        if not 1 <= value <= 10_000_000:
+            raise Unprocessable("Amount must be at least ₹1")
+        to_futures = direction == "to_futures"
+        try:
+            ex = LiveExchange(secret, "INR")
+            available = float(ex.spot().get("withdrawable") or 0) if to_futures else ex.balance()
+        except Exception as exc:
+            raise Unprocessable(_account_error(exc))
+        if value > available + 1e-6:
+            raise Unprocessable(f"Only ₹{available:,.2f} can be moved from {'Spot' if to_futures else 'Futures'}")
+        try:
+            res = ex.transfer_inr(f"{value:.2f}", to_futures)
+        except Exception as exc:
+            raise Unprocessable(f"Mudrex refused the transfer: {_account_error(exc)}")
+        _account_cache.clear()
+        st_note = f"Moved ₹{value:,.2f} {'Spot → Futures' if to_futures else 'Futures → Spot'}"
+        self.store.update(lambda st: CryptoBot(self.store).event(st, st_note, "trade", None, {"transfer_id": res.get("id")}))
+        out = self.connection(check=True)
+        out["transfer"] = {"id": res.get("id"), "amount": value, "direction": direction}
+        return out
 
     def disconnect(self) -> dict[str, Any]:
         st = self.store.load()
@@ -205,7 +242,14 @@ class CryptoService:
             try:
                 ex = LiveExchange(api_secret(self.repos)[0], cfg.trade_currency)
                 balance = ex.balance()
-                check("Futures balance", balance > 0, not cfg.dry_run, f"₹{balance:,.2f} available ({cfg.trade_currency} futures wallet)")
+                spot_note = ""
+                if balance <= 0:
+                    try:
+                        spot_free = float(ex.spot().get("withdrawable") or 0)
+                        spot_note = f" — ₹{spot_free:,.2f} is in your Spot wallet: move it to Futures first" if spot_free > 0 else " — deposit INR in Mudrex, then move it to Futures"
+                    except Exception:
+                        pass
+                check("Futures balance", balance > 0, not cfg.dry_run, f"₹{balance:,.2f} available ({cfg.trade_currency} futures wallet){spot_note}")
                 for sym in cfg.symbols:
                     a = ex.asset(sym)
                     mx = int(float(a.get("max_leverage") or cfg.leverage))

@@ -24,7 +24,7 @@ export default function Section({ title, term, info, description, actions, child
         <CardHeader>
           {title && <CardTitle className="flex items-center">{title}<Info term={term} text={info} /></CardTitle>}
           {description && <CardDescription>{description}</CardDescription>}
-          {actions && <CardAction className="flex gap-2">{actions}</CardAction>}
+          {actions && <CardAction className="flex flex-wrap justify-end gap-2">{actions}</CardAction>}
         </CardHeader>
       )}
       <CardContent className={contentClassName}>{children}</CardContent>
