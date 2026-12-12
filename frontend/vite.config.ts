@@ -58,7 +58,7 @@ export default defineConfig({
         manualChunks: {
           charts: ['lightweight-charts'],
           tanstack: ['@tanstack/react-query', '@tanstack/react-table'],
-          ui: ['radix-ui', 'react-toastify', 'next-themes', 'react-icons/lu'],
+          ui: ['radix-ui', 'sonner', 'vaul', 'next-themes', 'react-icons/lu'],
         },
       },
     },
