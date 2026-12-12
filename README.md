@@ -335,6 +335,26 @@ the notification opens the app and goes straight to the Upstox login page.
   preview`, or on the deployed site.
 - Code: `backend/app/services/push.py`, `/api/push/*`, `frontend/public/push-sw.js`, `frontend/src/lib/push.js`.
 
+## Crypto futures bot (Mudrex, 24/7)
+
+A third system, **Crypto 9/21 EMA (Mudrex)**, trades USDT perpetual futures on [Mudrex](https://docs.trade.mudrex.com/docs/quickstart) with INR margin.
+
+- **Rules:** signals use closed candles only. LONG when EMA 9 crosses above EMA 21 and the close is above EMA 200; SHORT is the mirror image. Each order carries an exchange-side stop-loss (`is_stoploss`) 2 × ATR(14) from the entry. The opposite 9/21 crossover closes the position.
+- **Safety:**
+  - Reads the open position first, so it never opens a duplicate.
+  - Sets ISOLATED margin and leverage before every entry, capped by `CRYPTO_MAX_LEVERAGE` (default 3) and the coin's own maximum.
+  - Caps margin per trade at `CRYPTO_MAX_MARGIN_INR` (default 5000).
+  - Retries rate limits (429/423), 5xx and network drops with exponential backoff. An order whose reply was lost is looked up by `client_order_id`, never resent.
+- **Dry run is the default.** It logs the exact order payload and keeps virtual positions. The app's PAPER mode forces a dry run. A live start needs a preview, the confirm box and typing START.
+- **Mudrex "login":** Mudrex has no OAuth. Paste the API secret on Rules & settings → Connect Mudrex. It is checked against Mudrex, then stored Fernet-encrypted (key file `db/.mudrex.key`, chmod 600) and only the last 4 characters are ever shown. `MUDREX_API_SECRET` in `.env` takes priority.
+- **Runs** inside the backend as a thread that ticks 2 s after each candle close (UTC). Set `CRYPTO_BOT=off` to disable it. State lives in the kv table, so a restart resumes the bot. The log is `backend/logs/trading_bot.log`.
+- **Command line:**
+  - `python -m crypto.backtester --days 365`
+  - `python -m crypto.bot` (or `--once`)
+  - A heartbeat makes sure only one runner, the app or the CLI, drives the bot.
+- **Approximations:** sizing converts USDT to INR at `CRYPTO_USDT_INR` (default 90). The backtest ignores funding fees.
+- **Backtest, 1h candles, last 365 days** (after 0.12% fees and 0.05% slippage per side): BTC −29%, ETH +4%, win rate about 24%. Treat these rules as unproven.
+
 ## Tests (run before every deploy)
 
 `./test.sh` runs everything and stops at the first failure. `./test.sh backend` or `./test.sh frontend` runs one side.

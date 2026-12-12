@@ -21,6 +21,7 @@ from .errors import AppError
 from .auth import require_user
 from .handlers import PUBLIC_ROUTERS, ROUTERS
 from .services.autopilot import AutoPilotScheduler
+from .services.crypto import CryptoScheduler
 from .services.push import ReminderScheduler
 
 
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     def start_reminders():                 # PUSH_REMINDERS=on only on the server that should send them
         AutoPilotScheduler.start(config)   # armed day plans (AUTOPILOT=off disables it)
+        CryptoScheduler.start(config)      # the 24/7 Mudrex bot while started (CRYPTO_BOT=off disables it)
         if config.push_reminders and config.push_configured:
             ReminderScheduler.start(config)
         elif config.push_reminders:

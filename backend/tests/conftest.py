@@ -40,6 +40,8 @@ def repos(monkeypatch):
     monkeypatch.delenv("UPSTOX_ACCESS_TOKEN", raising=False)    # tests never use a real Upstox token
     monkeypatch.delenv("PUSH_REMINDERS", raising=False)
     monkeypatch.setenv("AUTOPILOT", "off")                     # no background day-plan thread in tests
+    monkeypatch.setenv("CRYPTO_BOT", "off")                    # no background crypto bot thread in tests
+    monkeypatch.delenv("MUDREX_API_SECRET", raising=False)
     with temp_schema() as r:
         yield r
 

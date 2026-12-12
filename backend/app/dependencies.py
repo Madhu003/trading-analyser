@@ -14,7 +14,7 @@ from screener.settings import Settings
 from .config import AppConfig
 from .services import (AutoPilotService, BooksService, BrokerService, ChartService, EmaService, OrdersAppService, PushService, RunService,
                        IndexService, StorageService, SystemService, TrackerService, TradingService,
-                       UpstoxService, WealthService)
+                       UpstoxService, WealthService, CryptoService)
 
 
 @lru_cache
@@ -93,3 +93,7 @@ def get_index_service(repos: Repositories = Depends(get_repositories)) -> IndexS
 def get_wealth_service(settings: Settings = Depends(get_settings),
                        repos: Repositories = Depends(get_repositories)) -> WealthService:
     return WealthService(settings, repos)
+
+
+def get_crypto_service(repos: Repositories = Depends(get_repositories)) -> CryptoService:
+    return CryptoService(repos)

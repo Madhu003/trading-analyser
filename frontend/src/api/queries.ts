@@ -64,6 +64,7 @@ export const keys = {
   indices: ['market', 'indices'],
   indexMembers: (id: string) => ['market', 'indices', id],
   wealth: ['wealth'],
+  crypto: ['crypto'],
 } satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /** What each kind of change makes out of date. */
@@ -221,6 +222,22 @@ export function useAutoPilotActions() {
     arm: useMutation({ mutationFn: api.autopilot.arm, onSuccess: saved }),
     pause: useMutation({ mutationFn: ({ id, paused }: { id: number; paused: boolean }) => api.autopilot.pause(id, paused), onSuccess: saved }),
     stop: useMutation({ mutationFn: api.autopilot.stop, onSuccess: saved }),
+  }
+}
+
+// ── crypto futures bot (Mudrex) ─────────────────────────────────────────────
+/** Bot state, signals, log, balance and positions: polled while shown (it trades by itself, 24/7). */
+export const useCrypto = () => useQuery({ queryKey: keys.crypto, queryFn: api.crypto.status, ...LIVE(30_000) })
+export function useCryptoActions() {
+  const qc = useQueryClient()
+  const saved = (st: import('@/types/api').CryptoStatus) => qc.setQueryData(keys.crypto, st)
+  return {
+    connect: useMutation({ mutationFn: api.crypto.connect, onSuccess: saved }),
+    disconnect: useMutation({ mutationFn: api.crypto.disconnect, onSuccess: saved }),
+    preview: useMutation({ mutationFn: api.crypto.preview }),
+    start: useMutation({ mutationFn: api.crypto.start, onSuccess: saved }),
+    stop: useMutation({ mutationFn: api.crypto.stop, onSuccess: saved }),
+    backtest: useMutation({ mutationFn: api.crypto.backtest }),
   }
 }
 

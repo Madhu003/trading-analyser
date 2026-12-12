@@ -896,3 +896,52 @@ export interface Wealth {
   overall: WealthTotals
 }
 export interface WealthSettings { people?: string[]; upstox_owner?: string | null }
+
+// ── crypto futures on Mudrex (9/21 EMA + 200 EMA, 24/7) ─────────────────────
+export interface CryptoConfig {
+  symbols: string[]; timeframe: string; trade_currency: string; leverage: number; margin_type: string
+  risk_per_trade_pct: number; dry_run: boolean; max_margin_inr: number
+  ema_fast: number; ema_slow: number; ema_trend: number; atr_period: number; atr_stop_mult: number
+  fee_round_trip_pct: number; slippage_pct: number; usdt_inr: number
+  caps?: { max_leverage: number; max_margin_inr: number }; timeframes?: string[]
+}
+export type CryptoForm = Pick<CryptoConfig, 'symbols' | 'timeframe' | 'leverage' | 'risk_per_trade_pct' | 'dry_run' | 'max_margin_inr'>
+export interface CryptoSignal {
+  candle_time: string; close: number; ema_fast: number | null; ema_slow: number | null; ema_trend: number | null; atr: number | null
+  cross_up: boolean; cross_down: boolean; entry: 'LONG' | 'SHORT' | null; trend: 'up' | 'down' | null
+}
+export interface CryptoEvent { time: string; level: 'info' | 'signal' | 'trade' | 'warn' | 'error'; symbol: string | null; message: string; data?: Record<string, unknown> }
+export interface CryptoPosition {
+  id?: string; position_id?: string; symbol: string; order_type: 'LONG' | 'SHORT'; quantity: string; entry_price: string
+  leverage?: string; stoploss?: { price?: string } | null; unrealized_pnl?: string; created_at?: string
+  exit_price?: string; closed_at?: string; reason?: string; pnl?: number
+}
+export interface CryptoStatus {
+  connection: { connected: boolean; source: 'env' | 'app' | null; hint: string | null; saved_at: string | null }
+  app_mode: TradingMode
+  defaults: CryptoConfig
+  config: CryptoConfig
+  bot: { running: boolean | null; mode: 'dry_run' | 'live' | null; started_at: string | null; stopped_at: string | null; last_tick: string | null; next_tick: string | null }
+  signals: Record<string, CryptoSignal>
+  events: CryptoEvent[]
+  paper: { balance: number; start_balance: number; positions: Record<string, CryptoPosition>; closed: CryptoPosition[] } | null
+  account: { currency?: string; balance?: number; positions?: CryptoPosition[]; error?: string } | null
+  runner: { alive: boolean }
+}
+export interface CryptoCheck { check: string; ok: boolean; blocking: boolean; detail: string }
+export interface CryptoPreview {
+  mode: 'dry_run' | 'live'; plan: CryptoConfig; checks: CryptoCheck[]; blocked_by: string[]; steps: string[]
+  balance: number | null; confirm_token?: string; expires_in?: number
+}
+export interface CryptoMetrics {
+  net_return_pct: number; win_rate_pct: number; profit_factor: number | null; max_drawdown_pct: number; total_trades: number
+  longs: number; shorts: number; stop_losses: number; fees_pct_of_capital: number
+}
+export interface CryptoTrade {
+  side: 'LONG' | 'SHORT'; entry_time: string; entry: number; qty: number; stop: number
+  exit_time: string | null; exit: number | null; reason: string; pnl: number; fees: number; pnl_pct: number
+}
+export interface CryptoBacktest {
+  config: CryptoConfig; days: number
+  symbols: Record<string, { metrics: CryptoMetrics; from: string; to: string; bars: number; trades: CryptoTrade[]; curve: { time: string; value: number }[] }>
+}

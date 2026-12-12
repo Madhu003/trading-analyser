@@ -9,7 +9,7 @@ export const TradingMode = { Live: 'live', Paper: 'paper' } as const
 export type TradingMode = (typeof TradingMode)[keyof typeof TradingMode]
 
 /** The trading systems (see src/strategies/index.tsx). */
-export const StrategyId = { Breakout52w: '52w', Ema: 'ema' } as const
+export const StrategyId = { Breakout52w: '52w', Ema: 'ema', Crypto: 'crypto' } as const
 export type StrategyId = (typeof StrategyId)[keyof typeof StrategyId]
 
 export const OrderAction = { Buy: 'BUY', Sell: 'SELL' } as const
@@ -36,7 +36,7 @@ export const Segment = { Option: 'option', Equity: 'equity' } as const
 export type Segment = (typeof Segment)[keyof typeof Segment]
 
 /** How long a system holds a trade: intraday systems can run on autopilot. */
-export const Horizon = { Intraday: 'intraday', Positional: 'positional' } as const
+export const Horizon = { Intraday: 'intraday', Positional: 'positional', Always: '24x7' } as const
 export type Horizon = (typeof Horizon)[keyof typeof Horizon]
 
 /** Intraday autopilot day plan lifecycle. */

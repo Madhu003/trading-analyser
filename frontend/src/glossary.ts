@@ -87,6 +87,12 @@ export const GLOSSARY: Record<string, string> = {
   tool_status: 'PENDING = GTT placed, buy not filled yet · OPEN = bought, stop-loss/target active · EXITING = sell sent from the tool · CLOSED = stop-loss, target, sold from the tool, or sold outside the tool · CANCELLED = the buy never filled.',
   tool_vs_yours: 'Tool = shares this app bought (and will manage). Yours = shares of the same stock you bought directly in Upstox — the tool never sells these.',
   clear: 'Sell = cancel the tool position’s GTT (stop-loss + target) and market-sell only the tool’s shares — shares you bought directly in Upstox are never touched.',
+  crypto_dry_run: 'DRY RUN: the bot works out every signal and logs the exact order it would send, but sends nothing to Mudrex. Positions and P&L are virtual (₹10,000, or your real balance if Mudrex is connected).',
+  crypto_stop: 'Each order carries an exchange-side stop-loss (is_stoploss) 2 × ATR(14) away from the entry. Mudrex holds it, so it works even if this server is down.',
+  crypto_ema200: 'The 200 EMA is the trend filter: longs only when the close is above it, shorts only when below it.',
+  crypto_isolated: 'ISOLATED margin: only the margin put into a trade can be lost on it — the rest of your futures wallet is untouched.',
+  crypto_risk: 'Risk per trade: the size is chosen so hitting the stop-loss loses about this % of the balance (before fees), capped by the margin limit.',
+  crypto_secret: 'The Mudrex API secret (Mudrex → API keys). It is checked with Mudrex, stored encrypted on the server, and never shown again — only its last 4 characters.',
   database: 'All data — prices, the NIFTY 100 list, every run, every order — is stored in your Supabase (Postgres) database, schema “trading”. The app reads the latest run back from it.',
 }
 

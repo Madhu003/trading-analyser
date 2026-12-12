@@ -1,0 +1,558 @@
+/**
+ * Crypto futures on Mudrex — 9/21 EMA crossover + 200 EMA trend filter, 24/7.
+ *   Today      bot status, latest signal per coin, positions, start (confirmed) / stop, activity log
+ *   Backtest   the rules on Mudrex's past candles, after fees and slippage
+ *   Rules      how it trades + Connect Mudrex (API secret, stored encrypted)
+ */
+import { useEffect, useState } from 'react'
+import {
+  LuBan, LuBitcoin, LuCircleCheck, LuKeyRound, LuLoaderCircle, LuPlay, LuRefreshCw, LuSquare, LuTriangleAlert, LuUnplug,
+} from 'react-icons/lu'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useCrypto, useCryptoActions } from '@/api/queries'
+import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
+import type { CryptoBacktest, CryptoEvent, CryptoForm, CryptoPosition, CryptoPreview, CryptoStatus } from '@/types/api'
+import { systemHref } from '../app/nav'
+import { ToneBadge } from '../components/badges'
+import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
+import Info from '../components/Info'
+import Section from '../components/Section'
+import Stat from '../components/Stat'
+import { dateTime, inr, num, pct, tone } from '../format'
+
+const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT']
+const local = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—')
+const pickForm = (c: CryptoStatus['config']): CryptoForm => ({
+  symbols: c.symbols, timeframe: c.timeframe, leverage: c.leverage, risk_per_trade_pct: c.risk_per_trade_pct,
+  dry_run: c.dry_run, max_margin_inr: c.max_margin_inr,
+})
+
+function Loading() {
+  return <div className="flex justify-center p-10 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>
+}
+
+function useStatus() {
+  const q = useCrypto()
+  return { st: q.data, error: q.error as Error | null, loading: q.isLoading }
+}
+
+// ─────────────────────────────────────────────────────────────── shared form
+function Field({ label, info, children }: { label: string; info?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <Label className="flex items-center gap-1 text-xs text-muted-foreground">{label}{info && <Info term={info} />}</Label>
+      {children}
+    </div>
+  )
+}
+
+function CoinPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [extra, setExtra] = useState('')
+  const all = Array.from(new Set([...COINS, ...value]))
+  const toggle = (s: string) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s].slice(0, 10))
+  const add = () => {
+    const s = extra.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (!s) return
+    onChange(Array.from(new Set([...value, s.endsWith('USDT') ? s : `${s}USDT`])).slice(0, 10))
+    setExtra('')
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        {all.map((s) => (
+          <button key={s} type="button" onClick={() => toggle(s)}
+            className={cn('rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+              value.includes(s) ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}>
+            {s.replace('USDT', '')}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <Input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Other coin, e.g. ADA" className="h-8 max-w-48"
+          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), add())} />
+        <Button type="button" size="sm" variant="outline" onClick={add}>Add</Button>
+      </div>
+    </div>
+  )
+}
+
+function SettingsFields({ form, set, st, showDryRun = true }: {
+  form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus; showDryRun?: boolean
+}) {
+  const caps = st.defaults.caps || { max_leverage: 3, max_margin_inr: 5000 }
+  const paperApp = st.app_mode === 'paper'
+  const numIn = (v: number, on: (n: number) => void, step = 1, min = 0, max?: number) => (
+    <Input type="number" inputMode="decimal" step={step} min={min} max={max} value={Number.isFinite(v) ? v : ''}
+      onChange={(e) => on(Number(e.target.value))} className="h-9" />
+  )
+  return (
+    <div className="grid gap-4">
+      <Field label="Coins (USDT perpetual futures)"><CoinPicker value={form.symbols} onChange={(symbols) => set({ symbols })} /></Field>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Field label="Candle">
+          <Select value={form.timeframe} onValueChange={(timeframe) => set({ timeframe })}>
+            <SelectTrigger className="h-9 w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>{(st.defaults.timeframes || ['1h', '4h']).map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
+          </Select>
+        </Field>
+        <Field label={`Leverage (max ${caps.max_leverage}x)`} info="crypto_isolated">
+          {numIn(form.leverage, (leverage) => set({ leverage }), 1, 1, caps.max_leverage)}
+        </Field>
+        <Field label="Risk % per trade" info="crypto_risk">{numIn(form.risk_per_trade_pct, (risk_per_trade_pct) => set({ risk_per_trade_pct }), 0.25, 0.1, 5)}</Field>
+        <Field label={`Max margin / trade (₹, ≤ ${num(caps.max_margin_inr)})`}>
+          {numIn(form.max_margin_inr, (max_margin_inr) => set({ max_margin_inr }), 500, 100, caps.max_margin_inr)}
+        </Field>
+      </div>
+      {showDryRun && (
+        <label className={cn('flex items-start gap-2 rounded-lg border p-3 text-sm', form.dry_run ? 'border-warning/40 bg-warning/5' : 'border-destructive/40 bg-destructive/5')}>
+          <Checkbox checked={form.dry_run || paperApp} disabled={paperApp} onCheckedChange={(v) => set({ dry_run: !!v })} className="mt-0.5" />
+          <span><b>Dry run</b> <Info term="crypto_dry_run" /> — simulate only, send nothing to Mudrex.
+            {paperApp ? <span className="block text-xs text-muted-foreground">The app is in PAPER mode, so the bot always runs as a dry run.</span>
+              : !form.dry_run && <span className="block text-xs text-destructive">Unticked: the bot places REAL futures orders with your money.</span>}
+          </span>
+        </label>
+      )}
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────── Today
+export function StartDialog({ pv, onClose, onRecheck }: { pv: CryptoPreview; onClose: () => void; onRecheck: () => void }) {
+  const { start } = useCryptoActions()
+  const [ack, setAck] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [left, setLeft] = useState(pv.expires_in || 0)
+  const live = pv.mode === 'live'
+  useEffect(() => { setLeft(pv.expires_in || 0); setAck(false); setTyped('') }, [pv])
+  useEffect(() => {
+    if (!left) return undefined
+    const t = setTimeout(() => setLeft((v) => v - 1), 1000)
+    return () => clearTimeout(t)
+  }, [left])
+  const can = pv.confirm_token && ack && left > 0 && !start.isPending && (!live || typed.trim().toUpperCase() === 'START')
+  const go = () => pv.confirm_token && start.mutate(pv.confirm_token, {
+    onSuccess: () => { toast.success(`Crypto bot started${live ? '' : ' (dry run)'}`, { description: 'It acts 2 s after the next candle closes.' }); onClose() },
+    onError: (e) => toast.error('Couldn’t start the bot', { description: e.message }),
+  })
+  return (
+    <Dialog open onOpenChange={(o) => !o && !start.isPending && onClose()}>
+      <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2"><LuBitcoin /> Start the crypto bot
+            {live ? <ToneBadge tone="danger">REAL money</ToneBadge> : <ToneBadge tone="warning">dry run</ToneBadge>}</DialogTitle>
+          <DialogDescription>
+            {live ? 'Once started it places real Mudrex futures orders by itself, day and night, without asking again.'
+              : 'Dry run: every order is logged and simulated. Nothing is sent to Mudrex.'}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <ol className="ml-5 list-decimal space-y-1 text-sm">{pv.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+          <ul className="space-y-1.5 text-sm">
+            {pv.checks.map((c) => {
+              const Icon = c.ok ? LuCircleCheck : c.blocking ? LuBan : LuTriangleAlert
+              return (
+                <li key={c.check} className="flex gap-2">
+                  <Icon className={cn('mt-0.5 size-4 shrink-0', c.ok ? 'text-success' : c.blocking ? 'text-destructive' : 'text-warning')} />
+                  <span><b>{c.check}</b> <span className="text-muted-foreground">— {c.detail}</span></span>
+                </li>
+              )
+            })}
+          </ul>
+          {!!pv.blocked_by.length && (
+            <Alert variant="destructive"><AlertTitle>Can’t start</AlertTitle><AlertDescription>Fix: {pv.blocked_by.join(', ')}</AlertDescription></Alert>
+          )}
+          {pv.confirm_token && (
+            <div className={cn('space-y-3 rounded-lg border p-3 text-sm', live ? 'border-destructive/40 bg-destructive/5' : 'border-warning/40 bg-warning/5')}>
+              <label className="flex items-start gap-2">
+                <Checkbox checked={ack} onCheckedChange={(v) => setAck(!!v)} className="mt-0.5" />
+                <span>I understand the bot will <b>open and close leveraged futures positions by itself, 24/7</b> with {live ? <b>my real money</b> : 'virtual money'} —
+                  up to {inr(pv.plan.max_margin_inr)} margin per trade at {pv.plan.leverage}x — and that I can stop it at any time.</span>
+              </label>
+              {live && (
+                <div className="grid gap-1">
+                  <Label htmlFor="crypto-start-word" className="text-xs text-muted-foreground">Type <b className="text-foreground">START</b> to confirm</Label>
+                  <Input id="crypto-start-word" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className="h-8" />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <DialogFooter className="gap-2">
+          {pv.confirm_token && (left > 0 ? <span className="mr-auto self-center text-xs text-muted-foreground">confirm within {left}s</span>
+            : <Button variant="ghost" size="sm" className="mr-auto" onClick={onRecheck}><LuRefreshCw /> Check again</Button>)}
+          <Button variant="outline" onClick={onClose} disabled={start.isPending}>Cancel</Button>
+          <Button variant={live ? 'destructive' : 'default'} onClick={go} disabled={!can}>
+            {start.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} Start {live ? 'real' : 'dry-run'} bot
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function StartPanel({ st }: { st: CryptoStatus }) {
+  const { preview } = useCryptoActions()
+  const [form, setForm] = useState<CryptoForm>(() => pickForm(st.config))
+  const [open, setOpen] = useState(false)
+  const set = (p: Partial<CryptoForm>) => setForm((f) => ({ ...f, ...p }))
+  const review = () => preview.mutate(form, {
+    onSuccess: () => setOpen(true),
+    onError: (e) => toast.error('Check failed', { description: e.message }),
+  })
+  return (
+    <Section title="Start the bot" description="Nothing starts until you confirm on the next screen. It acts from the next candle close.">
+      <SettingsFields form={form} set={set} st={st} />
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button onClick={review} disabled={preview.isPending || !form.symbols.length}>
+          {preview.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} Check and start
+        </Button>
+        {!st.connection.connected && (
+          <span className="text-xs text-muted-foreground">Mudrex not connected — a dry run still works. <a className="text-primary underline-offset-4 hover:underline" href={systemHref('crypto', 'rules')}>Connect Mudrex</a></span>
+        )}
+      </div>
+      {open && preview.data && <StartDialog pv={preview.data} onClose={() => { setOpen(false); preview.reset() }} onRecheck={review} />}
+    </Section>
+  )
+}
+
+function SignalCards({ st }: { st: CryptoStatus }) {
+  const entries = Object.entries(st.signals)
+  if (!entries.length) return null
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {entries.map(([sym, s]) => (
+        <div key={sym} className="rounded-lg border p-3 text-sm">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <b>{sym}</b>
+            {s.entry ? <ToneBadge tone={s.entry === 'LONG' ? 'success' : 'danger'}>{s.entry} signal</ToneBadge>
+              : <ToneBadge tone="muted">{s.cross_up ? 'crossed up' : s.cross_down ? 'crossed down' : 'no crossover'}</ToneBadge>}
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 text-xs text-muted-foreground tabular-nums">
+            <span>Close {num(s.close)}</span><span>Trend <b className={s.trend === 'up' ? 'text-success' : 'text-destructive'}>{s.trend || '—'}</b></span>
+            <span>EMA 9 / 21 {num(s.ema_fast)} / {num(s.ema_slow)}</span><span>EMA 200 {num(s.ema_trend)}</span>
+            <span>ATR {num(s.atr)}</span><span>Candle {dateTime(s.candle_time)} UTC</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PositionList({ rows, closed }: { rows: CryptoPosition[]; closed?: boolean }) {
+  if (!rows.length) return <p className="text-sm text-muted-foreground">{closed ? 'No closed trades yet.' : 'No open positions.'}</p>
+  return (
+    <ul className="divide-y text-sm">
+      {rows.map((p, i) => (
+        <li key={`${p.position_id || p.id || p.symbol}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="flex items-center gap-2">
+            <ToneBadge tone={p.order_type === 'LONG' ? 'success' : 'danger'}>{p.order_type}</ToneBadge>
+            <b>{p.symbol}</b> <span className="text-muted-foreground tabular-nums">{p.quantity} @ {num(Number(p.entry_price))}</span>
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {closed ? <>exit {num(Number(p.exit_price))} · {p.reason} · <b className={tone(p.pnl)}>{inr(p.pnl)}</b></>
+              : <>stop {p.stoploss?.price || '—'}{p.leverage ? ` · ${p.leverage}x` : ''}{p.unrealized_pnl ? <> · <b className={tone(Number(p.unrealized_pnl))}>{p.unrealized_pnl}</b></> : null}</>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const LEVEL_TONE: Record<CryptoEvent['level'], string> = {
+  info: 'text-muted-foreground', signal: 'text-foreground', trade: 'text-primary font-medium', warn: 'text-warning', error: 'text-destructive',
+}
+
+function ActivityLog({ events }: { events: CryptoEvent[] }) {
+  const [all, setAll] = useState(false)
+  if (!events.length) return <p className="text-sm text-muted-foreground">Nothing yet — the bot logs every candle it checks.</p>
+  const shown = all ? events : events.slice(0, 15)
+  return (
+    <div className="space-y-2">
+      <ul className="space-y-1.5 text-xs">
+        {shown.map((e, i) => (
+          <li key={`${e.time}-${i}`} className="flex gap-2">
+            <span className="shrink-0 text-muted-foreground tabular-nums">{local(e.time)}</span>
+            <span className={cn('min-w-0 break-words', LEVEL_TONE[e.level])}>{e.symbol && <b>{e.symbol} </b>}{e.message}</span>
+          </li>
+        ))}
+      </ul>
+      {events.length > 15 && <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)}>{all ? 'Show less' : `Show all ${events.length}`}</Button>}
+    </div>
+  )
+}
+
+function RunningPanel({ st }: { st: CryptoStatus }) {
+  const { stop } = useCryptoActions()
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const live = st.bot.mode === 'live'
+  const ask = (closeAll: boolean) => setConfirm({
+    title: closeAll ? 'Stop the bot and close its positions?' : 'Stop the bot?',
+    description: closeAll ? `Every open position in ${st.config.symbols.join(', ')} is closed now${live ? ' at market with real orders' : ''}.`
+      : 'No new trades. Open positions stay open with their exchange stop-loss.',
+    confirm: closeAll ? 'Stop & close all' : 'Stop',
+    onConfirm: () => stop.mutate(closeAll, {
+      onSuccess: () => { toast.success('Crypto bot stopped'); setConfirm(null) },
+      onError: (e) => toast.error('Stop failed', { description: e.message }),
+    }),
+  })
+  const c = st.config
+  return (
+    <Section title={<span className="flex flex-wrap items-center gap-2">Bot running {live ? <ToneBadge tone="danger">LIVE</ToneBadge> : <ToneBadge tone="warning">dry run</ToneBadge>}</span>}
+      description={`${c.symbols.join(', ')} · ${c.timeframe} · ${c.leverage}x isolated · risk ${c.risk_per_trade_pct}% · max ${inr(c.max_margin_inr)} margin`}
+      actions={<div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={() => ask(false)}><LuSquare /> Stop</Button>
+        <Button size="sm" variant="destructive" onClick={() => ask(true)}>Stop & close all</Button>
+      </div>}>
+      <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+        <span className="text-muted-foreground">Started <b className="text-foreground">{local(st.bot.started_at)}</b></span>
+        <span className="text-muted-foreground">Last check <b className="text-foreground">{local(st.bot.last_tick)}</b></span>
+        <span className="text-muted-foreground">Next check <b className="text-foreground">{local(st.bot.next_tick)}</b></span>
+      </div>
+      {!st.runner.alive && (
+        <Alert className="mt-3"><LuTriangleAlert /><AlertTitle>Runner not seen in the last 2 minutes</AlertTitle>
+          <AlertDescription>The server may be restarting. It picks the bot up again by itself.</AlertDescription></Alert>
+      )}
+      <ConfirmDialog open={confirm} onClose={() => setConfirm(null)} busy={stop.isPending} />
+    </Section>
+  )
+}
+
+export function CryptoTodayPage() {
+  const { st, error, loading } = useStatus()
+  if (loading) return <Loading />
+  if (error || !st) return <Alert variant="destructive"><AlertTitle>Couldn’t load the crypto bot</AlertTitle><AlertDescription>{error?.message}</AlertDescription></Alert>
+  const paper = st.paper
+  const running = !!st.bot.running
+  const dry = running ? st.bot.mode !== 'live' : st.config.dry_run
+  const acct = st.account
+  const openRows = dry ? Object.values(paper?.positions || {}) : acct?.positions || []
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Bot" value={running ? (st.bot.mode === 'live' ? 'Live' : 'Dry run') : 'Stopped'}
+          valueClass={running ? (st.bot.mode === 'live' ? 'text-destructive' : 'text-warning') : 'text-muted-foreground'} note={running ? `next check ${local(st.bot.next_tick)}` : 'not trading'} />
+        <Stat label="Mudrex" value={st.connection.connected ? 'Connected' : 'Not connected'} icon={LuKeyRound}
+          note={st.connection.hint ? `secret ${st.connection.hint}` : 'connect in Rules & settings'} href={systemHref('crypto', 'rules')} />
+        <Stat label="Futures balance" value={acct?.balance != null ? inr(acct.balance) : '—'} note={acct?.error ? 'couldn’t read it' : 'INR futures wallet'} />
+        <Stat label="Dry-run balance" value={paper ? inr(paper.balance) : '—'}
+          note={paper ? <span className={tone(paper.balance - paper.start_balance)}>{inr(paper.balance - paper.start_balance)} since start</span> : 'virtual money'} />
+      </div>
+      {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
+      {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
+      <Section title="Latest closed candle" description="What the rules say right now, per coin (updated each check).">
+        {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
+      </Section>
+      <Section title={`Open positions${dry ? ' (dry run)' : ''}`} term="crypto_stop"
+        actions={<Button size="sm" variant="ghost" asChild><a href={systemHref('crypto', 'positions')}>All positions</a></Button>}>
+        <PositionList rows={openRows} />
+      </Section>
+      <Section title="Activity" description="Every candle, signal, order payload and error (also in the server’s trading_bot.log).">
+        <ActivityLog events={st.events} />
+      </Section>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────── Positions
+export function CryptoPositionsPage() {
+  const { st, error, loading } = useStatus()
+  if (loading) return <Loading />
+  if (error || !st) return <Alert variant="destructive"><AlertTitle>Couldn’t load</AlertTitle><AlertDescription>{error?.message}</AlertDescription></Alert>
+  const paper = st.paper
+  return (
+    <div className="space-y-4">
+      <Section title="Mudrex futures positions" term="crypto_stop" description="Live positions in your INR futures wallet, each with its exchange stop-loss.">
+        {st.account?.error ? <p className="text-sm text-destructive break-words">{st.account.error}</p>
+          : st.connection.connected ? <PositionList rows={st.account?.positions || []} />
+            : <p className="text-sm text-muted-foreground">Mudrex not connected. <a className="text-primary underline-offset-4 hover:underline" href={systemHref('crypto', 'rules')}>Connect Mudrex</a></p>}
+      </Section>
+      <Section title="Dry-run positions" term="crypto_dry_run"
+        description={paper ? `Virtual balance ${inr(paper.balance)} (started at ${inr(paper.start_balance)})` : 'Shown once a dry run has started.'}>
+        <PositionList rows={Object.values(paper?.positions || {})} />
+        <div className="mt-4"><h4 className="mb-1 text-sm font-medium">Closed</h4><PositionList rows={paper?.closed || []} closed /></div>
+      </Section>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────── Backtest
+function Sparkline({ points }: { points: { time: string; value: number }[] }) {
+  if (points.length < 2) return null
+  const vals = points.map((p) => p.value)
+  const lo = Math.min(...vals, 100), hi = Math.max(...vals, 100)
+  const x = (i: number) => (i / (points.length - 1)) * 300
+  const y = (v: number) => 80 - ((v - lo) / (hi - lo || 1)) * 76 - 2
+  const up = vals[vals.length - 1] >= 100
+  return (
+    <svg viewBox="0 0 300 80" className="h-20 w-full" preserveAspectRatio="none" aria-label="Equity curve">
+      <line x1="0" x2="300" y1={y(100)} y2={y(100)} className="stroke-muted-foreground/40" strokeDasharray="3 3" />
+      <polyline fill="none" strokeWidth="1.5" className={up ? 'stroke-success' : 'stroke-destructive'}
+        points={points.map((p, i) => `${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ')} />
+    </svg>
+  )
+}
+
+function BacktestResult({ res }: { res: CryptoBacktest }) {
+  return (
+    <div className="space-y-4">
+      {Object.entries(res.symbols).map(([sym, r]) => {
+        const m = r.metrics
+        return (
+          <Section key={sym} title={sym} description={`${dateTime(r.from).slice(0, 10)} → ${dateTime(r.to).slice(0, 10)} · ${r.bars} candles · ${m.longs} long / ${m.shorts} short · ${m.stop_losses} stop-losses`}>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <Stat label="Net return" value={pct(m.net_return_pct)} valueClass={tone(m.net_return_pct)} />
+              <Stat label="Win rate" value={`${num(m.win_rate_pct)}%`} />
+              <Stat label="Profit factor" term="profit_factor" value={m.profit_factor == null ? '—' : num(m.profit_factor)} valueClass={m.profit_factor != null ? tone(m.profit_factor - 1) : ''} />
+              <Stat label="Max drawdown" value={pct(m.max_drawdown_pct)} valueClass="text-destructive" />
+              <Stat label="Trades" value={m.total_trades} note={`fees ${num(m.fees_pct_of_capital)}% of capital`} />
+            </div>
+            <div className="mt-3 rounded-lg border p-2"><Sparkline points={r.curve} /><p className="text-center text-[11px] text-muted-foreground">equity, start = 100</p></div>
+            <details className="mt-3">
+              <summary className="cursor-pointer text-sm text-primary">Last {Math.min(r.trades.length, 300)} trades</summary>
+              <div className="mt-2 max-h-96 overflow-auto">
+                <table className="w-full text-xs tabular-nums">
+                  <thead className="text-muted-foreground"><tr className="text-left"><th className="p-1">Entry</th><th className="p-1">Side</th><th className="p-1 text-right">Entry</th><th className="p-1 text-right">Exit</th><th className="p-1">Why</th><th className="p-1 text-right">P&L %</th></tr></thead>
+                  <tbody>
+                    {r.trades.map((t, i) => (
+                      <tr key={`${t.entry_time}-${i}`} className="border-t">
+                        <td className="p-1">{dateTime(t.entry_time)}</td><td className="p-1">{t.side}</td>
+                        <td className="p-1 text-right">{num(t.entry)}</td><td className="p-1 text-right">{num(t.exit)}</td>
+                        <td className="p-1">{t.reason}</td><td className={cn('p-1 text-right', tone(t.pnl_pct))}>{pct(t.pnl_pct)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </Section>
+        )
+      })}
+    </div>
+  )
+}
+
+export function CryptoBacktestPage() {
+  const { st, error, loading } = useStatus()
+  const { backtest } = useCryptoActions()
+  const [form, setForm] = useState<CryptoForm | null>(null)
+  const [days, setDays] = useState(365)
+  useEffect(() => { if (st && !form) setForm(pickForm(st.config)) }, [st, form])
+  if (loading || (!form && st)) return <Loading />
+  if (error || !st || !form) return <Alert variant="destructive"><AlertTitle>Couldn’t load</AlertTitle><AlertDescription>{error?.message}</AlertDescription></Alert>
+  const run = () => backtest.mutate({ ...form, days }, { onError: (e) => toast.error('Backtest failed', { description: e.message }) })
+  return (
+    <div className="space-y-4">
+      <Section title="Backtest" description="Mudrex’s public candles. Signals on closed candles, filled at the next open, 0.12% round-trip fees + slippage. Funding fees are not included.">
+        <SettingsFields form={form} set={(p) => setForm({ ...form, ...p })} st={st} showDryRun={false} />
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <Field label="Days of history">
+            <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
+              <SelectTrigger className="h-9 w-32"><SelectValue /></SelectTrigger>
+              <SelectContent>{[90, 180, 365, 730, 1095].map((d) => <SelectItem key={d} value={String(d)}>{d} days</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+          <Button onClick={run} disabled={backtest.isPending || !form.symbols.length}>
+            {backtest.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} Run backtest
+          </Button>
+        </div>
+      </Section>
+      {backtest.data && <BacktestResult res={backtest.data} />}
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────── Rules + Connect Mudrex
+export function ConnectMudrex({ st }: { st: CryptoStatus }) {
+  const { connect, disconnect } = useCryptoActions()
+  const [secret, setSecret] = useState('')
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const c = st.connection
+  const save = () => connect.mutate(secret.trim(), {
+    onSuccess: () => { setSecret(''); toast.success('Mudrex connected') },
+    onError: (e) => toast.error('Couldn’t connect Mudrex', { description: e.message }),
+  })
+  const forget = () => setConfirm({
+    title: 'Disconnect Mudrex?', description: 'The saved API secret is deleted from the server. Dry runs keep working.', confirm: 'Disconnect',
+    onConfirm: () => disconnect.mutate(undefined, {
+      onSuccess: () => { setConfirm(null); toast.success('Mudrex disconnected') },
+      onError: (e) => toast.error('Couldn’t disconnect', { description: e.message }),
+    }),
+  })
+  return (
+    <Section title="Connect Mudrex" term="crypto_secret"
+      description="Paste the API secret from Mudrex (Profile → API keys). The app never asks for your Mudrex password, PIN or OTP.">
+      {c.connected ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span className="flex items-center gap-2"><LuCircleCheck className="size-4 text-success" /> Connected — secret <b>{c.hint}</b>
+            <span className="text-muted-foreground">{c.source === 'env' ? '(from the server’s .env)' : c.saved_at ? `(saved ${local(c.saved_at)})` : ''}</span></span>
+          {c.source === 'app' && <Button size="sm" variant="outline" onClick={forget}><LuUnplug /> Disconnect</Button>}
+        </div>
+      ) : (
+        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); save() }}>
+          <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Mudrex API secret"
+            autoComplete="off" spellCheck={false} className="h-9 sm:max-w-md" />
+          <Button type="submit" disabled={connect.isPending || secret.trim().length < 16}>
+            {connect.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuKeyRound />} Check & save
+          </Button>
+        </form>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">Checked with Mudrex (reads your futures balance only), then stored encrypted on the server. It is never shown again.</p>
+      <ConfirmDialog open={confirm} onClose={() => setConfirm(null)} busy={disconnect.isPending} />
+    </Section>
+  )
+}
+
+export function CryptoRulesPage() {
+  const { st, error, loading } = useStatus()
+  if (loading) return <Loading />
+  if (error || !st) return <Alert variant="destructive"><AlertTitle>Couldn’t load</AlertTitle><AlertDescription>{error?.message}</AlertDescription></Alert>
+  const c = st.defaults
+  const rules: [string, React.ReactNode][] = [
+    ['When', `24/7, 2 seconds after every ${c.timeframe} candle closes (UTC). Only closed candles count — a candle still forming never does.`],
+    ['Long', <>EMA {c.ema_fast} crosses above EMA {c.ema_slow} on the last closed candle <b>and</b> the close is above EMA {c.ema_trend} <Info term="crypto_ema200" />.</>],
+    ['Short', <>EMA {c.ema_fast} crosses below EMA {c.ema_slow} <b>and</b> the close is below EMA {c.ema_trend}.</>],
+    ['Stop-loss', <>Sent with the order, held by Mudrex: {c.atr_stop_mult} × ATR({c.atr_period}) from the entry <Info term="crypto_stop" />.</>],
+    ['Exit', 'The opposite 9/21 crossover on a closed candle closes the position (and may open the other way if the trend filter agrees).'],
+    ['Size', <>Risk {c.risk_per_trade_pct}% of the balance per trade <Info term="crypto_risk" />, at most {inr(c.max_margin_inr)} margin, {c.leverage}x ISOLATED <Info term="crypto_isolated" /> (cap {c.caps?.max_leverage}x).</>],
+    ['Safety', 'Reads the open position first, so it never doubles up; sets isolated margin + leverage before each entry; retries rate limits / network drops with backoff and never resends an order blindly.'],
+    ['Money', `Margin and P&L in ${c.trade_currency}; prices in USDT. Sizing uses about ₹${c.usdt_inr} per USDT.`],
+  ]
+  return (
+    <div className="space-y-4">
+      <ConnectMudrex st={st} />
+      <Section title="How the crypto bot trades" description="9/21 EMA crossover with a 200 EMA trend filter, on Mudrex USDT perpetual futures.">
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {rules.map(([k, v]) => (
+            <div key={k} className="rounded-lg border bg-muted/30 p-3">
+              <dt className="text-sm font-medium">{k}</dt>
+              <dd className="text-sm text-muted-foreground">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <Alert className="mt-4"><LuTriangleAlert /><AlertTitle>Leverage cuts both ways</AlertTitle>
+          <AlertDescription>Futures can lose more than a stock trade. Backtest first and run it as a dry run before using real money.
+            In recent backtests on 1h candles this rule set was roughly flat to negative after fees.</AlertDescription></Alert>
+        <p className="mt-3 text-sm"><a className="text-primary underline-offset-4 hover:underline" href={systemHref('crypto', 'backtest')}>Backtest these rules →</a></p>
+      </Section>
+    </div>
+  )
+}
+
+/** Home card summary. */
+export function CryptoSummary() {
+  const { data: st } = useCrypto()
+  if (!st) return null
+  return (
+    <div className="space-y-1 text-sm">
+      <p>{st.bot.running ? <><b className={st.bot.mode === 'live' ? 'text-destructive' : 'text-warning'}>{st.bot.mode === 'live' ? 'Live' : 'Dry run'}</b> on {st.config.symbols.join(', ')}</> : <span className="text-muted-foreground">Bot stopped</span>}</p>
+      <p className="text-muted-foreground">Mudrex {st.connection.connected ? `connected (${st.connection.hint})` : 'not connected'}</p>
+    </div>
+  )
+}

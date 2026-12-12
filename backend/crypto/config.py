@@ -1,0 +1,232 @@
+"""
+Crypto futures (Mudrex) — configuration.
+
+Values come from, in order:  the defaults below  <-  backend/.env / environment  <-  the app's saved bot settings.
+
+    MUDREX_API_SECRET      the API secret from Mudrex (Settings → API keys). If it isn't in .env, the one saved
+                           with "Connect Mudrex" in the app is used (stored encrypted, see SecretStore).
+
+Hard caps that only .env can change (the app / API can never go above them):
+    CRYPTO_MAX_LEVERAGE    highest leverage the bot may set (default 3)
+    CRYPTO_MAX_MARGIN_INR  most margin one trade may lock (₹, default 5,000)
+
+Strategy (see bot.py / backtester.py): 9/21 EMA crossover on closed candles, with a 200 EMA trend filter,
+an exchange-side stop-loss 2 × ATR(14) from entry, and an exit on the opposite crossover.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import asdict, dataclass, field, fields
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Any
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+try:  # optional, like the rest of the backend
+    from dotenv import load_dotenv
+
+    load_dotenv(BACKEND_DIR / ".env")
+except ImportError:
+    pass
+
+# ─────────────────────────────────────────────────────────────── the spec's settings
+MUDREX_API_SECRET = os.getenv("MUDREX_API_SECRET", "").strip()
+SYMBOLS = ["BTCUSDT", "ETHUSDT"]
+TIMEFRAME = "1h"
+TRADE_CURRENCY = "INR"
+LEVERAGE = 2
+MARGIN_TYPE = "ISOLATED"
+RISK_PER_TRADE_PCT = 1.0
+DRY_RUN = True
+
+# ─────────────────────────────────────────────────────────────── API + strategy constants
+BASE_URL = "https://trade.mudrex.com"
+KLINE_URL = f"{BASE_URL}/fapi/v1/price/kline"     # public, no authentication
+KLINE_MAX_PER_CALL = 1440                         # candles per asset per request (Mudrex limit)
+
+# app timeframe -> (Mudrex kline aggregation, seconds per candle)
+TIMEFRAMES: dict[str, tuple[str, int]] = {"1h": ("1h", 3600), "4h": ("4h", 14400)}
+
+EMA_FAST, EMA_SLOW, EMA_TREND = 9, 21, 200
+ATR_PERIOD, ATR_STOP_MULT = 14, 2.0
+FEE_ROUND_TRIP_PCT = 0.12                         # taker fee, buy + sell
+SLIPPAGE_PCT = 0.05                               # per side, against us
+CANDLE_CLOSE_DELAY_S = 2                          # wake up 2 s after a candle closes (UTC)
+USDT_INR = float(os.getenv("CRYPTO_USDT_INR", "90"))   # only for sizing INR risk against USDT prices
+
+MAX_LEVERAGE = int(os.getenv("CRYPTO_MAX_LEVERAGE", "3"))
+MAX_MARGIN_INR = float(os.getenv("CRYPTO_MAX_MARGIN_INR", "5000"))
+DRY_RUN_BALANCE_INR = 10_000.0                    # dry run without a connected account sizes from this
+
+LOG_FILE = BACKEND_DIR / "logs" / "trading_bot.log"
+LOGGER = "crypto"
+
+
+@dataclass
+class CryptoConfig:
+    """Everything the bot and the backtester need. The app's saved settings override the defaults."""
+
+    symbols: list[str] = field(default_factory=lambda: list(SYMBOLS))
+    timeframe: str = TIMEFRAME
+    trade_currency: str = TRADE_CURRENCY
+    leverage: int = LEVERAGE
+    margin_type: str = MARGIN_TYPE
+    risk_per_trade_pct: float = RISK_PER_TRADE_PCT
+    dry_run: bool = DRY_RUN
+    max_margin_inr: float = MAX_MARGIN_INR       # per trade; never above the .env cap
+    ema_fast: int = EMA_FAST
+    ema_slow: int = EMA_SLOW
+    ema_trend: int = EMA_TREND
+    atr_period: int = ATR_PERIOD
+    atr_stop_mult: float = ATR_STOP_MULT
+    fee_round_trip_pct: float = FEE_ROUND_TRIP_PCT
+    slippage_pct: float = SLIPPAGE_PCT
+    usdt_inr: float = USDT_INR
+
+    EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr")
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any] | None) -> "CryptoConfig":
+        """Defaults + the editable keys of `raw` (anything else is ignored), validated."""
+        c = cls()
+        for k, v in (raw or {}).items():
+            if k in cls.EDITABLE and v is not None and v != "":
+                setattr(c, k, v)
+        c.symbols = [str(s).strip().upper().replace("/", "") for s in (c.symbols if isinstance(c.symbols, list)
+                     else str(c.symbols).split(",")) if str(s).strip()]
+        c.symbols = list(dict.fromkeys(c.symbols))
+        c.leverage = int(float(c.leverage))
+        c.risk_per_trade_pct = float(c.risk_per_trade_pct)
+        c.max_margin_inr = float(c.max_margin_inr)
+        c.dry_run = c.dry_run if isinstance(c.dry_run, bool) else str(c.dry_run).lower() in ("1", "true", "yes", "on")
+        c.validate()
+        return c
+
+    def validate(self) -> None:
+        errs = []
+        if not self.symbols or len(self.symbols) > 10:
+            errs.append("pick 1 to 10 symbols")
+        if any(not s.endswith("USDT") or not s[:-4].isalnum() for s in self.symbols):
+            errs.append("symbols look like BTCUSDT (USDT-quoted perpetuals)")
+        if self.timeframe not in TIMEFRAMES:
+            errs.append(f"timeframe must be one of {', '.join(TIMEFRAMES)}")
+        if not 1 <= self.leverage <= MAX_LEVERAGE:
+            errs.append(f"leverage must be 1 to {MAX_LEVERAGE} (CRYPTO_MAX_LEVERAGE)")
+        if self.margin_type != "ISOLATED":
+            errs.append("only ISOLATED margin is allowed")
+        if self.trade_currency not in ("INR", "USDT"):
+            errs.append("trade currency must be INR or USDT")
+        if not 0 < self.risk_per_trade_pct <= 5:
+            errs.append("risk per trade must be more than 0 and at most 5 %")
+        if not 0 < self.max_margin_inr <= MAX_MARGIN_INR:
+            errs.append(f"margin per trade must be more than 0 and at most ₹{MAX_MARGIN_INR:,.0f} (CRYPTO_MAX_MARGIN_INR)")
+        if errs:
+            raise ValueError("; ".join(errs))
+
+    @property
+    def aggregation(self) -> str:
+        return TIMEFRAMES[self.timeframe][0]
+
+    @property
+    def bar_seconds(self) -> int:
+        return TIMEFRAMES[self.timeframe][1]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+    def public(self) -> dict[str, Any]:
+        return {**asdict(self), "caps": {"max_leverage": MAX_LEVERAGE, "max_margin_inr": MAX_MARGIN_INR},
+                "timeframes": list(TIMEFRAMES)}
+
+
+# ─────────────────────────────────────────────────────────────── the API secret
+class SecretStore:
+    """
+    The Mudrex API secret saved from the app ("Connect Mudrex"). It is encrypted with a key kept in a file
+    next to the database (backend/db/.mudrex.key, never committed), so a copy of the database alone — e.g.
+    a backup — doesn't reveal it. MUDREX_API_SECRET in .env, if set, wins.
+    """
+
+    KV_KEY = "mudrex_api_secret"
+
+    def __init__(self, repos=None):
+        self._repos = repos
+
+    @property
+    def repos(self):
+        if self._repos is None:
+            from screener.repositories import Repositories
+
+            self._repos = Repositories.for_schema(None)
+        return self._repos
+
+    @staticmethod
+    def _key_file() -> Path:
+        from screener.db import DEFAULT_DB_FILE
+
+        db = Path(os.getenv("DB_PATH") or DEFAULT_DB_FILE).expanduser()
+        return db.parent / ".mudrex.key"
+
+    def _fernet(self):
+        from cryptography.fernet import Fernet
+
+        f = self._key_file()
+        if not f.exists():
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(Fernet.generate_key())
+            f.chmod(0o600)
+        return Fernet(f.read_bytes().strip())
+
+    def save(self, secret: str) -> None:
+        self.repos.kv.set(self.KV_KEY, self._fernet().encrypt(secret.encode()).decode())
+
+    def clear(self) -> None:
+        self.repos.kv.delete(self.KV_KEY)
+
+    def read(self) -> str:
+        raw, _ = self.repos.kv.get(self.KV_KEY)
+        if not raw:
+            return ""
+        try:
+            return self._fernet().decrypt(raw.encode()).decode()
+        except Exception:   # key file lost / changed: treat as not connected
+            return ""
+
+    def saved_at(self) -> str | None:
+        return self.repos.kv.get(self.KV_KEY)[1]
+
+
+def api_secret(repos=None) -> tuple[str, str]:
+    """(secret, source): source is "env", "app" or "" when not connected."""
+    env = os.getenv("MUDREX_API_SECRET", "").strip()
+    if env:
+        return env, "env"
+    saved = SecretStore(repos).read()
+    return (saved, "app") if saved else ("", "")
+
+
+def mask(secret: str) -> str:
+    return f"••••{secret[-4:]}" if len(secret) >= 8 else "••••"
+
+
+# ─────────────────────────────────────────────────────────────── logging
+def setup_logging(console: bool = True) -> logging.Logger:
+    """Every signal, payload and error, with timestamps, to the console and trading_bot.log (rotated)."""
+    log = logging.getLogger(LOGGER)
+    if getattr(log, "_configured", False):
+        return log
+    log.setLevel(logging.INFO)
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S")
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fh = RotatingFileHandler(LOG_FILE, maxBytes=5_000_000, backupCount=5, encoding="utf-8")
+    fh.setFormatter(fmt)
+    log.addHandler(fh)
+    if console:
+        sh = logging.StreamHandler()
+        sh.setFormatter(fmt)
+        log.addHandler(sh)
+    log.propagate = False
+    log._configured = True   # type: ignore[attr-defined]
+    return log

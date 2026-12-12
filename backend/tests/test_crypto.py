@@ -1,0 +1,314 @@
+"""Crypto futures (Mudrex): indicators without lookahead, the backtest, the bot's order safety, and the API."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from crypto import config as ccfg
+from crypto.backtester import add_indicators, backtest, closed_only, latest_signal
+from crypto.bot import CryptoBot, DryRunExchange, LiveExchange, StateStore
+from crypto.config import CryptoConfig, SecretStore
+
+H = 3600
+T0 = 1_700_000_000 // H * H
+
+
+def candles(close: np.ndarray, t0: int = T0) -> pd.DataFrame:
+    ts = t0 + np.arange(len(close)) * H
+    c = np.asarray(close, float)
+    o = np.r_[c[0], c[:-1]]
+    return pd.DataFrame({"ts": ts, "time": pd.to_datetime(ts, unit="s", utc=True), "open": o,
+                         "high": np.maximum(o, c) * 1.002, "low": np.minimum(o, c) * 0.998, "close": c, "volume": 1.0})
+
+
+def uptrend_with_pullbacks(n: int = 700) -> np.ndarray:
+    x = np.arange(n)
+    return 100 + x * 0.15 + 4 * np.sin(x / 9)          # rising, with swings that cross the 9/21 EMAs
+
+
+def cut_at_last(df: pd.DataFrame, col: str) -> pd.DataFrame:
+    d = add_indicators(df, CryptoConfig())
+    i = int(np.flatnonzero(d[col].to_numpy())[-1])
+    return df.iloc[: i + 1].reset_index(drop=True)
+
+
+# ─────────────────────────────────────────────────────────────── indicators / backtest
+def test_signals_never_look_ahead():
+    df = candles(uptrend_with_pullbacks())
+    full = add_indicators(df, CryptoConfig())
+    for i in (250, 400, 650):
+        part = add_indicators(df.iloc[: i + 1], CryptoConfig())
+        cols = ["ema_fast", "ema_slow", "ema_trend", "atr", "long_entry", "short_entry"]
+        pd.testing.assert_frame_equal(part[cols].iloc[-1:].reset_index(drop=True), full[cols].iloc[i:i + 1].reset_index(drop=True))
+    assert not full["long_entry"].iloc[:200].any(), "no entries before the 200 EMA exists"
+    assert full["long_entry"].any() and not full["short_entry"].any(), "an uptrend only gives longs (close > EMA200)"
+
+
+def test_forming_candle_is_dropped():
+    df = candles(np.linspace(100, 110, 10))
+    now = T0 + 9 * H + 1800                              # half way through the 10th candle
+    assert len(closed_only(df, H, now)) == 9
+    assert len(closed_only(df, H, T0 + 10 * H)) == 10
+
+
+def test_backtest_trades_next_open_with_fees():
+    df = candles(uptrend_with_pullbacks())
+    r = backtest(df, CryptoConfig(), 10_000)
+    m = r["metrics"]
+    assert m["total_trades"] > 3 and m["shorts"] == 0
+    d = add_indicators(df, CryptoConfig())
+    first = r["trades"][0]
+    sig_i = int(np.flatnonzero(d["long_entry"].to_numpy())[0])
+    assert first["entry_time"] == df["time"].iloc[sig_i + 1].isoformat(), "signal at a close → fill at the next open"
+    assert first["entry"] > df["open"].iloc[sig_i + 1], "slippage against us"
+    assert all(t["fees"] > 0 for t in r["trades"])
+    free = backtest(df, CryptoConfig(fee_round_trip_pct=0, slippage_pct=0), 10_000)["metrics"]
+    assert free["net_return_pct"] > m["net_return_pct"]
+
+
+def test_stop_loss_and_gap_fill():
+    c = np.r_[uptrend_with_pullbacks(700)]
+    df = cut_at_last(candles(c), "long_entry")
+    last = df["close"].iloc[-1]
+    crash = candles(np.r_[df["close"].to_numpy(), last * 1.001, last * 0.80, last * 0.79])
+    i = len(df) + 1                                       # the candle after the entry candle OPENS far below the stop
+    crash.loc[i, ["open", "high"]] = last * 0.81, last * 0.815
+    r = backtest(crash, CryptoConfig(), 10_000)
+    t = next(t for t in r["trades"] if t["entry_time"] == crash["time"].iloc[len(df)].isoformat())
+    assert t["reason"].startswith("Stop-loss") and "gap" in t["reason"]
+    assert t["exit"] < t["stop"]
+
+
+# ─────────────────────────────────────────────────────────────── the bot
+class FakeKV:
+    def __init__(self):
+        self.d = {}
+
+    def get(self, k):
+        return self.d.get(k, (None, None))
+
+    def set(self, k, v):
+        self.d[k] = (v, "2026-12-12T00:00:00")
+
+    def delete(self, k):
+        self.d.pop(k, None)
+
+
+class FakeRepos:
+    def __init__(self):
+        self.kv = FakeKV()
+
+
+class FakeLive:
+    """Records what a live exchange would be asked to do."""
+
+    def __init__(self, positions=None, leverage=None, asset=None):
+        self.pos = positions or {}
+        self.lev = leverage
+        self.calls = []
+        self.a = asset or {"quantity_step": "0.001", "price_step": "0.1", "min_contract": "0.001", "max_contract": "100",
+                           "min_notional_value": "5", "max_leverage": "100"}
+
+    def balance(self):
+        return 50_000.0
+
+    def positions(self):
+        return list(self.pos.values())
+
+    def position(self, s):
+        return self.pos.get(s)
+
+    def asset(self, s):
+        return self.a
+
+    def leverage(self, s):
+        return self.lev
+
+    def set_leverage(self, s, lev, mt):
+        self.calls.append(("set_leverage", s, lev, mt))
+        self.lev = {"leverage": str(lev), "margin_type": mt}
+        return self.lev
+
+    def place_order(self, s, payload):
+        self.calls.append(("order", s, payload))
+        self.pos[s] = {"id": "p1", "symbol": s, "order_type": payload["order_type"], "status": "OPEN"}
+        return {"order_id": "o1", "position_id": "p1", "status": "CREATED"}
+
+    def close_position(self, pos, price=None, reason=""):
+        self.calls.append(("close", pos["symbol"]))
+        self.pos.pop(pos["symbol"], None)
+        return {"status": "CREATED"}
+
+    def wait_closed(self, s, tries=6):
+        return s not in self.pos
+
+    def check_stops(self, *a):
+        return None
+
+
+def started_bot(df: pd.DataFrame, ex=None, **cfg):
+    store = StateStore(FakeRepos())
+    conf = CryptoConfig.from_dict({"symbols": ["BTCUSDT"], **cfg})
+    store.update(lambda st: st.update(running=True, config=conf.to_dict()))
+    bot = CryptoBot(store, fetch=lambda *a, **k: df, exchange=ex)
+    return bot, store
+
+
+def now_after(df: pd.DataFrame) -> float:
+    return float(df["ts"].iloc[-1] + H + 2)
+
+
+def test_live_entry_sets_isolated_leverage_and_attaches_stop_loss():
+    df = cut_at_last(candles(uptrend_with_pullbacks()), "long_entry")
+    ex = FakeLive()
+    bot, store = started_bot(df, ex, dry_run=False, leverage=2)
+    bot.tick(now_after(df))
+    assert ex.calls[0] == ("set_leverage", "BTCUSDT", 2, "ISOLATED"), "isolated + leverage before the order"
+    kind, sym, payload = ex.calls[1]
+    sig = latest_signal(add_indicators(df, CryptoConfig()))
+    assert payload["order_type"] == "LONG" and payload["trigger_type"] == "MARKET" and payload["is_stoploss"] is True
+    assert float(payload["stoploss_price"]) == pytest.approx(sig["close"] - 2 * sig["atr"], abs=0.11)
+    assert payload["client_order_id"].startswith("e921-BTCUSDT-")
+    # margin cap: qty × price / leverage ≤ ₹5,000 at the configured USDT/INR rate
+    assert float(payload["quantity"]) * sig["close"] * ccfg.USDT_INR / 2 <= ccfg.MAX_MARGIN_INR + 1
+    events = store.load()["events"]
+    assert any("Placing LONG" in e["message"] and e.get("data", {}).get("is_stoploss") for e in events), "payload logged"
+
+    bot.tick(now_after(df) + 30)                          # same candle again: nothing new
+    assert len([c for c in ex.calls if c[0] == "order"]) == 1
+
+
+def test_existing_position_is_never_duplicated():
+    df = cut_at_last(candles(uptrend_with_pullbacks()), "long_entry")
+    ex = FakeLive(positions={"BTCUSDT": {"id": "p0", "symbol": "BTCUSDT", "order_type": "LONG", "status": "OPEN"}},
+                  leverage={"leverage": "2", "margin_type": "ISOLATED"})
+    bot, store = started_bot(df, ex, dry_run=False)
+    bot.tick(now_after(df))
+    assert not [c for c in ex.calls if c[0] == "order"]
+    assert any("no duplicate" in e["message"] for e in store.load()["events"])
+
+
+def test_opposite_crossover_closes_the_position():
+    df = cut_at_last(candles(uptrend_with_pullbacks()), "cross_down")
+    ex = FakeLive(positions={"BTCUSDT": {"id": "p0", "symbol": "BTCUSDT", "order_type": "LONG", "status": "OPEN"}},
+                  leverage={"leverage": "2", "margin_type": "ISOLATED"})
+    bot, _ = started_bot(df, ex, dry_run=False)
+    bot.tick(now_after(df))
+    assert ("close", "BTCUSDT") in ex.calls
+    assert not [c for c in ex.calls if c[0] == "order"], "no short: close is above EMA200"
+
+
+def test_stopped_bot_does_nothing_and_stop_wins():
+    df = cut_at_last(candles(uptrend_with_pullbacks()), "long_entry")
+    ex = FakeLive()
+    bot, store = started_bot(df, ex, dry_run=False)
+    bot.stop()
+    bot.tick(now_after(df))
+    assert ex.calls == [] and store.load()["running"] is False
+
+
+def test_dry_run_keeps_virtual_positions_and_simulates_the_stop():
+    df = cut_at_last(candles(uptrend_with_pullbacks()), "long_entry")
+    bot, store = started_bot(df, None, dry_run=True)
+    bot._exchange = None
+    bot.store = store
+    st = store.load()
+    ex = DryRunExchange(st.setdefault("paper", {}), CryptoConfig.from_dict(st["config"]), None)
+    bot._exchange = ex
+    bot.tick(now_after(df))
+    pos = ex.position("BTCUSDT")
+    assert pos and pos["order_type"] == "LONG" and pos["stoploss"]["price"]
+    sl = float(pos["stoploss"]["price"])
+    last = df["close"].iloc[-1]
+    later = candles(np.r_[df["close"].to_numpy(), sl * 0.99, sl * 0.98])      # the next candles fall through the stop
+    bot.fetch = lambda *a, **k: later
+    bot.tick(now_after(later))
+    assert ex.position("BTCUSDT") is None
+    assert ex.paper["closed"][0]["reason"].startswith("Stop-loss") and ex.paper["closed"][0]["pnl"] < 0
+    assert last > sl
+
+
+def test_due_waits_for_two_seconds_after_the_close():
+    bot = CryptoBot(StateStore(FakeRepos()))
+    st = {"running": True, "config": CryptoConfig().to_dict(), "last_candle": {}}
+    assert not bot.due(st, T0 + H + 1)                    # 1 s after the close: too early
+    assert bot.due(st, T0 + H + 2)
+    assert CryptoBot.next_wake(T0 + 10, H) == T0 + H + 2
+
+
+def test_leverage_cap_and_validation():
+    with pytest.raises(ValueError):
+        CryptoConfig.from_dict({"leverage": ccfg.MAX_LEVERAGE + 1})
+    with pytest.raises(ValueError):
+        CryptoConfig.from_dict({"symbols": ["BTC-INR"]})
+    with pytest.raises(ValueError):
+        CryptoConfig.from_dict({"max_margin_inr": ccfg.MAX_MARGIN_INR * 2})
+    c = CryptoConfig.from_dict({"symbols": "btc/usdt, ETHUSDT, ETHUSDT", "dry_run": "false"})
+    assert c.symbols == ["BTCUSDT", "ETHUSDT"] and c.dry_run is False and c.margin_type == "ISOLATED"
+
+
+# ─────────────────────────────────────────────────────────────── order idempotency (real LiveExchange, fake SDK)
+class FakeSDK:
+    def __init__(self, fail):
+        self.fail, self.sent = fail, 0
+
+    def place_order(self, symbol, **payload):
+        self.sent += 1
+        raise self.fail
+
+    def get_order_detail(self, client_order_id=None, **k):
+        return {"order_id": "found", "client_order_id": client_order_id}
+
+
+@pytest.mark.parametrize("make", [
+    lambda m: m.MudrexRequestError("read timeout"),
+    lambda m: m.MudrexAPIError("duplicate", code=409),
+])
+def test_lost_or_duplicate_order_is_looked_up_not_resent(make, monkeypatch):
+    import mudrex
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    ex = LiveExchange.__new__(LiveExchange)
+    ex.c = FakeSDK(make(mudrex))
+    res = ex.place_order("BTCUSDT", {"client_order_id": "e921-x", "quantity": "0.01", "order_type": "LONG",
+                                     "trigger_type": "MARKET", "is_stoploss": True, "stoploss_price": "1"})
+    assert res["order_id"] == "found" and ex.c.sent == 1
+
+
+# ─────────────────────────────────────────────────────────────── secret + API
+def test_secret_is_stored_encrypted(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "app.sqlite3"))
+    repos = FakeRepos()
+    SecretStore(repos).save("my-super-secret-value-123")
+    raw = repos.kv.get(SecretStore.KV_KEY)[0]
+    assert "my-super-secret" not in raw
+    assert SecretStore(repos).read() == "my-super-secret-value-123"
+    assert ccfg.api_secret(repos) == ("my-super-secret-value-123", "app")
+
+
+def test_api_status_connect_and_dry_run_start(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "x.sqlite3"))
+    df = cut_at_last(candles(uptrend_with_pullbacks()), "long_entry")
+    monkeypatch.setattr("app.services.crypto.fetch_klines", lambda *a, **k: df)
+    monkeypatch.setattr("app.services.crypto.closed_only", lambda d, *a, **k: d)
+    s = client.get("/api/crypto").json()
+    assert s["connection"]["connected"] is False and s["bot"]["running"] is None
+    assert s["config"]["dry_run"] is True and s["config"]["caps"]["max_leverage"] == ccfg.MAX_LEVERAGE
+    assert client.post("/api/crypto/connect", json={"api_secret": "x"}).status_code == 422
+
+    assert client.post("/api/crypto/bot/start", json={"confirm_token": "nope"}).status_code == 422
+    live = client.post("/api/crypto/bot/preview", json={"symbols": ["BTCUSDT"], "dry_run": False}).json()
+    assert "Mudrex connected" in live["blocked_by"] and "confirm_token" not in live, "live needs a connected account"
+    pv = client.post("/api/crypto/bot/preview", json={"symbols": ["BTCUSDT"], "dry_run": True}).json()
+    assert pv["mode"] == "dry_run" and not pv["blocked_by"] and pv["confirm_token"]
+    st = client.post("/api/crypto/bot/start", json={"confirm_token": pv["confirm_token"]}).json()
+    assert st["bot"]["running"] is True and st["bot"]["mode"] == "dry_run"
+    assert client.post("/api/crypto/bot/start", json={"confirm_token": pv["confirm_token"]}).status_code == 422, "one-time token"
+    st = client.post("/api/crypto/bot/stop", json={"close_all": True}).json()
+    assert st["bot"]["running"] is False
+    assert json.dumps(st).find("api_secret") == -1
+
+
+def test_api_requires_sign_in(anon):
+    assert anon.get("/api/crypto").status_code == 401

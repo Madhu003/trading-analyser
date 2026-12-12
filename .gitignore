@@ -28,3 +28,6 @@ frontend/dist/
 
 # Firebase CLI cache
 .firebase/
+
+# crypto bot log
+backend/logs/

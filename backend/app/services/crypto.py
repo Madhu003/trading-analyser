@@ -1,0 +1,282 @@
+"""
+Crypto futures on Mudrex (9/21 EMA + 200 EMA, 24/7): connect the account, backtest, and start / stop the bot.
+
+The bot only starts after a preview + one-time confirmation (like the stock autopilot). The app's PAPER mode
+forces a dry run. The bot runs in a background thread of this process (CRYPTO_BOT=off disables it).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import socket
+import time
+from threading import Lock
+from typing import Any
+
+import pandas as pd
+
+from crypto.backtester import KlineError, closed_only, fetch_klines
+from crypto.backtester import run as run_backtest
+from crypto.bot import CryptoBot, LiveExchange, StateStore, _iso, heartbeat, utc_now
+from crypto.config import MAX_LEVERAGE, MAX_MARGIN_INR, CryptoConfig, SecretStore, api_secret, mask
+from screener.constants import LOGGER_NAME, ORDER_MODE_PAPER
+from screener.orders import ConfirmationTokens, OrderError
+from screener.paper import TradingMode
+from screener.repositories import Repositories
+
+from ..config import AppConfig
+from ..errors import Unprocessable
+
+log = logging.getLogger(LOGGER_NAME)
+
+KIND_CRYPTO = "crypto_start"
+SECRET_RE = re.compile(r"^[A-Za-z0-9_\-.=+/]{16,256}$")
+_backtest_cache: dict[tuple, tuple[float, dict]] = {}
+
+
+class CryptoService:
+    def __init__(self, repos: Repositories):
+        self.repos = repos
+        self.store = StateStore(repos)
+
+    # ---------------------------------------------------------------- connection
+    def _connection(self) -> dict[str, Any]:
+        secret, source = api_secret(self.repos)
+        return {"connected": bool(secret), "source": source or None, "hint": mask(secret) if secret else None,
+                "saved_at": SecretStore(self.repos).saved_at() if source == "app" else None}
+
+    def connect(self, secret: str) -> dict[str, Any]:
+        """Check the secret against Mudrex (read-only: the futures balance), then keep it encrypted."""
+        secret = (secret or "").strip()
+        if not SECRET_RE.match(secret):
+            raise Unprocessable("That doesn't look like a Mudrex API secret — copy it again from Mudrex → API keys")
+        if os.getenv("MUDREX_API_SECRET"):
+            raise Unprocessable("The server uses MUDREX_API_SECRET from .env — change it there")
+        try:
+            from mudrex import MudrexAPIError, TradeClient
+
+            TradeClient(api_secret=secret, trade_currency="INR", timeout=15).get_available_funds()
+        except MudrexAPIError as exc:
+            raise Unprocessable(f"Mudrex refused the secret: {exc.message}" if exc.code in (401, 403)
+                                else f"Mudrex error: {exc}")
+        except Exception as exc:
+            raise Unprocessable(f"Couldn't reach Mudrex: {exc.__class__.__name__}")
+        SecretStore(self.repos).save(secret)
+        log.warning("[CRYPTO] Mudrex account connected (%s)", mask(secret))
+        return self.status()
+
+    def disconnect(self) -> dict[str, Any]:
+        st = self.store.load()
+        if st.get("running") and not (st.get("config") or {}).get("dry_run", True):
+            raise Unprocessable("Stop the live bot before disconnecting Mudrex")
+        SecretStore(self.repos).clear()
+        return self.status()
+
+    # ---------------------------------------------------------------- status
+    def status(self, account: bool = True) -> dict[str, Any]:
+        st = self.store.load()
+        conn = self._connection()
+        cfg = CryptoConfig.from_dict(st.get("config")) if st.get("config") else CryptoConfig()
+        out: dict[str, Any] = {
+            "connection": conn, "app_mode": TradingMode.get(self.repos),
+            "defaults": CryptoConfig().public(), "config": cfg.public(),
+            "bot": {k: st.get(k) for k in ("running", "mode", "started_at", "stopped_at", "last_tick", "next_tick")},
+            "signals": st.get("signals") or {}, "events": (st.get("events") or [])[:100],
+            "paper": st.get("paper") or None, "account": None,
+            "runner": {"alive": time.time() - float((st.get("runner") or {}).get("beat", 0)) < 120},
+        }
+        if account and conn["connected"]:
+            try:
+                ex = LiveExchange(api_secret(self.repos)[0], cfg.trade_currency)
+                out["account"] = {"currency": cfg.trade_currency, "balance": ex.balance(), "positions": ex.positions()}
+            except Exception as exc:
+                out["account"] = {"error": f"{exc.__class__.__name__}: {exc}"[:200]}
+        return out
+
+    # ---------------------------------------------------------------- backtest
+    def backtest(self, raw: dict[str, Any]) -> dict[str, Any]:
+        try:
+            cfg = CryptoConfig.from_dict(raw)
+            days = int(raw.get("days") or 365)
+        except (ValueError, TypeError) as exc:
+            raise Unprocessable(str(exc))
+        if not 30 <= days <= 1095:
+            raise Unprocessable("days must be 30 to 1095")
+        end = int(time.time()) // cfg.bar_seconds * cfg.bar_seconds   # whole candles → cacheable
+        key = (tuple(cfg.symbols), cfg.timeframe, cfg.leverage, cfg.risk_per_trade_pct, days, end)
+        hit = _backtest_cache.get(key)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        try:
+            res = run_backtest(cfg, days, end)
+        except KlineError as exc:
+            raise Unprocessable(str(exc))
+        except Exception as exc:
+            raise Unprocessable(f"Mudrex candles unavailable: {exc.__class__.__name__}: {exc}")
+        out = {"config": cfg.public(), "days": days, "symbols": {}}
+        for sym, r in res.items():
+            curve = pd.Series(r["curve"], index=pd.DatetimeIndex(r["times"]))
+            daily = curve.resample("1D").last().dropna()
+            out["symbols"][sym] = {
+                "metrics": r["metrics"], "from": r["from"], "to": r["to"], "bars": r["bars"],
+                "trades": r["trades"][-300:][::-1],
+                "curve": [{"time": t.strftime("%Y-%m-%d"), "value": round(float(v) / 100, 2)} for t, v in daily.items()],
+            }
+        _backtest_cache.clear()
+        _backtest_cache[key] = (time.time(), out)
+        return out
+
+    # ---------------------------------------------------------------- start / stop
+    def preview(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Check a bot setup and issue a one-time confirm token. Nothing starts here."""
+        paper_app = TradingMode.get(self.repos) == ORDER_MODE_PAPER
+        try:
+            cfg = CryptoConfig.from_dict({**raw, **({"dry_run": True} if paper_app else {})})
+        except (ValueError, TypeError) as exc:
+            raise Unprocessable(str(exc))
+        checks: list[dict] = []
+
+        def check(name: str, ok: bool, blocking: bool, detail: str) -> None:
+            checks.append({"check": name, "ok": ok, "blocking": blocking, "detail": detail})
+
+        st = self.store.load()
+        check("Not already running", not st.get("running"), True,
+              "the bot is stopped" if not st.get("running") else "stop the running bot first")
+        conn = self._connection()
+        if paper_app and not raw.get("dry_run", True) in (True, "true"):
+            check("Dry run", True, False, "the app is in PAPER mode, so the bot runs as a dry run")
+        check("Mudrex connected", conn["connected"], not cfg.dry_run,
+              f"API secret {conn['hint']} ({conn['source']})" if conn["connected"]
+              else "not connected — a dry run still works with ₹10,000 of virtual money")
+        now = time.time()
+        for sym in cfg.symbols:
+            try:
+                df = closed_only(fetch_klines(sym, cfg.aggregation, cfg.bar_seconds,
+                                              int(now) - cfg.bar_seconds * (cfg.ema_trend + 10), int(now)), cfg.bar_seconds, now)
+                check(f"{sym} candles", len(df) >= cfg.ema_trend + 2, True,
+                      f"{len(df)} closed {cfg.timeframe} candles, last close {df['close'].iloc[-1]:,} USDT" if len(df)
+                      else "no candles")
+            except Exception as exc:
+                check(f"{sym} candles", False, True, f"{exc}")
+        balance = None
+        if conn["connected"]:
+            try:
+                ex = LiveExchange(api_secret(self.repos)[0], cfg.trade_currency)
+                balance = ex.balance()
+                check("Futures balance", balance > 0, not cfg.dry_run, f"₹{balance:,.2f} available ({cfg.trade_currency} futures wallet)")
+                for sym in cfg.symbols:
+                    a = ex.asset(sym)
+                    mx = int(float(a.get("max_leverage") or cfg.leverage))
+                    check(f"{sym} leverage", cfg.leverage <= mx, True,
+                          f"{cfg.leverage}x isolated (asset allows up to {mx}x; app cap {MAX_LEVERAGE}x)")
+            except Exception as exc:
+                check("Mudrex account", False, not cfg.dry_run, f"couldn't read it: {exc.__class__.__name__}: {exc}"[:200])
+        blocked = [c["check"] for c in checks if c["blocking"] and not c["ok"]]
+        money = ("DRY RUN — nothing is sent to Mudrex; trades are simulated" if cfg.dry_run else
+                 "REAL money — orders go to your Mudrex futures account by themselves, 24/7, without asking again")
+        steps = [
+            f"{money}",
+            f"Every {cfg.timeframe} candle close (UTC, +2 s), for {', '.join(cfg.symbols)}: LONG when EMA {cfg.ema_fast} crosses above "
+            f"EMA {cfg.ema_slow} and the close is above EMA {cfg.ema_trend}; SHORT on the opposite",
+            f"Each order carries an exchange stop-loss {cfg.atr_stop_mult:g} × ATR({cfg.atr_period}) away; the opposite crossover closes it",
+            f"Risk {cfg.risk_per_trade_pct:g}% of the balance per trade, at most ₹{cfg.max_margin_inr:,.0f} margin per trade, "
+            f"{cfg.leverage}x ISOLATED, margin in {cfg.trade_currency}",
+            "It never opens a second position in the same symbol; it only touches the symbols above",
+            "You can stop it any time, or stop and close every position it holds",
+        ]
+        pv = {"kind": KIND_CRYPTO, "action": "CRYPTO_START", "symbol": "CRYPTO", "plan": cfg.to_dict(),
+              "mode": "dry_run" if cfg.dry_run else "live", "checks": checks, "blocked_by": blocked, "steps": steps,
+              "balance": balance}
+        if not blocked:
+            pv.update(confirm_token=ConfirmationTokens.issue(pv), expires_in=ConfirmationTokens.TTL)
+        return pv
+
+    def start(self, token: str) -> dict[str, Any]:
+        try:
+            pv = ConfirmationTokens.redeem(token, KIND_CRYPTO)
+        except OrderError as exc:
+            raise Unprocessable(str(exc))
+        cfg = CryptoConfig.from_dict(pv["plan"])
+        if not cfg.dry_run and TradingMode.get(self.repos) == ORDER_MODE_PAPER:
+            raise Unprocessable("The app switched to PAPER mode after this preview — check again")
+        bot = CryptoBot(self.store)
+        now = time.time()
+        first = _iso(bot.last_closed_open(now, cfg.bar_seconds))
+
+        def run(st: dict) -> None:
+            if st.get("running"):
+                raise Unprocessable("The bot is already running")
+            if cfg.dry_run and not st.get("paper", {}).get("positions"):
+                st["paper"] = {}       # a fresh virtual account for a new dry run
+            st.update(running=True, mode="dry_run" if cfg.dry_run else "live", config=cfg.to_dict(),
+                      started_at=utc_now().isoformat(timespec="seconds"), stopped_at=None,
+                      # act from the NEXT candle close — never on a crossover that is up to an hour old
+                      last_candle={s: first for s in cfg.symbols}, next_tick=_iso(bot.next_wake(now, cfg.bar_seconds)))
+            bot.event(st, f"Bot started ({'DRY RUN' if cfg.dry_run else 'LIVE — real money'}): {', '.join(cfg.symbols)}, "
+                          f"{cfg.timeframe}, {cfg.leverage}x isolated, risk {cfg.risk_per_trade_pct:g}%/trade", "warn")
+
+        self.store.update(run)
+        log.warning("[CRYPTO] bot started in %s mode", "DRY RUN" if cfg.dry_run else "LIVE")
+        return self.status()
+
+    def stop(self, close_all: bool) -> dict[str, Any]:
+        try:
+            CryptoBot(self.store).stop(close_all)
+        except Exception as exc:
+            raise Unprocessable(f"Stop failed: {exc}")
+        return self.status()
+
+
+class CryptoScheduler:
+    """Background thread: runs the bot 2 s after every candle close while it is started."""
+
+    INTERVAL = 10
+    _started = False
+    _lock = Lock()
+
+    @classmethod
+    def enabled(cls) -> bool:
+        return os.getenv("CRYPTO_BOT", "on").strip().lower() not in ("0", "off", "false", "no")
+
+    @classmethod
+    def start(cls, config: AppConfig) -> None:
+        import threading
+
+        if not cls.enabled():
+            log.info("[CRYPTO] bot runner off in this process (CRYPTO_BOT=off)")
+            return
+        with cls._lock:
+            if cls._started:
+                return
+            cls._started = True
+        who = f"app:{socket.gethostname()}:{os.getpid()}"
+
+        def notify(title: str, body: str) -> None:
+            if not config.push_configured:
+                return
+            try:
+                from .push import PushService
+
+                PushService(Repositories.for_schema(None), config).send({"title": title, "body": body, "url": "/#/s/crypto/today"})
+            except Exception as exc:
+                log.info("[CRYPTO] push failed: %s", exc)
+
+        def loop():
+            log.info("[CRYPTO] bot runner on (checks every %ss)", cls.INTERVAL)
+            while True:
+                try:
+                    store = StateStore(Repositories.for_schema(None))
+                    st = store.load()
+                    if st.get("running") and heartbeat(store, who):
+                        bot = CryptoBot(store, notify=notify)
+                        if bot.due(st):
+                            bot.tick()
+                except Exception:
+                    log.exception("[CRYPTO] tick failed")
+                time.sleep(cls.INTERVAL)
+
+        threading.Thread(target=loop, name="crypto-bot", daemon=True).start()
+
+
+__all__ = ["CryptoService", "CryptoScheduler", "MAX_MARGIN_INR"]

@@ -13,8 +13,9 @@
 import type { ComponentType } from 'react'
 import type { IconType } from 'react-icons'
 import { Horizon, StrategyId } from '@/constants'
-import { LuActivity, LuBot, LuChartSpline, LuPackage, LuRadar, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
+import { LuActivity, LuBitcoin, LuBot, LuChartSpline, LuPackage, LuRadar, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
 import AutoPilotPage from '../pages/AutoPilotPage'
+import { CryptoBacktestPage, CryptoPositionsPage, CryptoRulesPage, CryptoTodayPage } from '../pages/CryptoPages'
 import EmaBacktestPage from '../pages/EmaBacktestPage'
 import EmaPositionsPage from '../pages/EmaPositionsPage'
 import EmaRulesPage from '../pages/EmaRulesPage'
@@ -93,8 +94,19 @@ export const STRATEGIES: Strategy[] = [
     pages: pages({ today: EmaSignalPage, autopilot: AutoPilotPage, positions: EmaPositionsPage, backtest: EmaBacktestPage, rules: EmaRulesPage }),
     aliases: { signal: 'today' },
   },
+  {
+    id: StrategyId.Crypto,
+    name: 'Crypto 9/21 EMA (Mudrex)',
+    short: 'CRYPTO',
+    icon: LuBitcoin,
+    horizon: Horizon.Always,
+    badge: 'border-violet-500/40 bg-violet-500/10 text-violet-600 dark:text-violet-400',
+    blurb: '24/7 bot on Mudrex futures: 9/21 EMA crossover with a 200 EMA trend filter and an exchange stop-loss. Dry run by default.',
+    trades: 'BTC / ETH USDT futures · long & short',
+    pages: pages({ today: CryptoTodayPage, positions: CryptoPositionsPage, backtest: CryptoBacktestPage, rules: CryptoRulesPage }),
+  },
 ]
 
 export const strategyById = (id: string | null | undefined): Strategy | undefined => STRATEGIES.find((s) => s.id === id)
 export const strategyName = (id: string | null | undefined): string => strategyById(id)?.name || (id === 'other' || !id ? 'Other' : id)
-export const HORIZON_LABEL: Record<Horizon, string> = { intraday: 'Intraday', positional: 'Positional' }
+export const HORIZON_LABEL: Record<Horizon, string> = { intraday: 'Intraday', positional: 'Positional', '24x7': '24/7 futures' }
