@@ -43,3 +43,11 @@ export const istStamp = (v: string | null | undefined): string => {
   const d = new Date(HAS_ZONE.test(s) || s.length <= 10 ? s : `${s}+05:30`)
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: IST })
 }
+
+/** "13 Dec, 10:31 am" in IST — compact, for list rows. */
+export const istShort = (v: string | null | undefined): string => {
+  if (!v) return '—'
+  const s = String(v)
+  const d = new Date(HAS_ZONE.test(s) || s.length <= 10 ? s : `${s}+05:30`)
+  return Number.isNaN(d.getTime()) ? s : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: IST })
+}
