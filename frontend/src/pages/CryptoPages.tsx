@@ -273,9 +273,16 @@ function StartPanel({ st }: { st: CryptoStatus }) {
 }
 
 function SignalCards({ st }: { st: CryptoStatus }) {
-  const entries = Object.entries(st.signals)
+  // signals and crossovers first, then the rest A–Z; a fixed-height box that scrolls (many coins)
+  const rank = (s: CryptoStatus['signals'][string]) => (s.entry ? 0 : s.cross_up || s.cross_down ? 1 : 2)
+  const entries = Object.entries(st.signals).sort(([a, x], [b, y]) => rank(x) - rank(y) || a.localeCompare(b))
   if (!entries.length) return null
+  const sig = entries.filter(([, s]) => s.entry).length
+  const crossed = entries.filter(([, s]) => !s.entry && (s.cross_up || s.cross_down)).length
   return (
+    <div className="space-y-1">
+    <p className="text-xs text-muted-foreground">{entries.length} coins · {sig} signal{sig === 1 ? '' : 's'} · {crossed} other crossover{crossed === 1 ? '' : 's'} — listed first; scroll for the rest</p>
+    <div className="max-h-96 overflow-y-auto overscroll-contain rounded-lg pr-1 [scrollbar-gutter:stable]">
     <div className="grid gap-3 sm:grid-cols-2">
       {entries.map(([sym, s]) => (
         <div key={sym} className="rounded-lg border p-3 text-sm">
@@ -291,6 +298,8 @@ function SignalCards({ st }: { st: CryptoStatus }) {
           </div>
         </div>
       ))}
+    </div>
+    </div>
     </div>
   )
 }
@@ -320,21 +329,47 @@ const LEVEL_TONE: Record<CryptoEvent['level'], string> = {
 }
 
 function ActivityLog({ events }: { events: CryptoEvent[] }) {
-  const [all, setAll] = useState(false)
   if (!events.length) return <p className="text-sm text-muted-foreground">Nothing yet — the bot logs every candle it checks.</p>
-  const shown = all ? events : events.slice(0, 15)
   return (
-    <div className="space-y-2">
-      <ul className="space-y-1.5 text-xs">
-        {shown.map((e, i) => (
+    <div className="space-y-1">
+      <p className="text-xs text-muted-foreground">{events.length} entries, newest first — scroll for more</p>
+      <ul className="max-h-96 space-y-1.5 overflow-y-auto overscroll-contain rounded-lg border p-2 text-xs [scrollbar-gutter:stable]">
+        {events.map((e, i) => (
           <li key={`${e.time}-${i}`} className="flex gap-2">
             <span className="shrink-0 text-muted-foreground tabular-nums">{local(e.time)}</span>
             <span className={cn('min-w-0 break-words', LEVEL_TONE[e.level])}>{e.symbol && <b>{e.symbol} </b>}{e.message}</span>
           </li>
         ))}
       </ul>
-      {events.length > 15 && <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)}>{all ? 'Show less' : `Show all ${events.length}`}</Button>}
     </div>
+  )
+}
+
+/** The bot's coins on one line (ellipsis) + a link that opens the full list. */
+function CoinLine({ symbols }: { symbols: string[] }) {
+  const [open, setOpen] = useState(false)
+  const short = (s: string) => s.replace(/USDT$/, '')
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="min-w-0 flex-1 truncate">{symbols.map(short).join(', ')}</span>
+      {symbols.length > 1 && (
+        <button type="button" onClick={() => setOpen(true)} className="shrink-0 font-medium text-primary underline underline-offset-2">
+          All {symbols.length} coins
+        </button>
+      )}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{symbols.length} coins the bot watches</DialogTitle>
+            <DialogDescription>Mudrex USDT perpetuals, in the order you added them.</DialogDescription>
+          </DialogHeader>
+          <div className="flex max-h-[60svh] flex-wrap gap-1.5 overflow-y-auto overscroll-contain">
+            {symbols.map((s) => <span key={s} className="rounded-full border px-2.5 py-0.5 text-xs font-medium">{short(s)}</span>)}
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </span>
   )
 }
 
@@ -344,7 +379,7 @@ function RunningPanel({ st }: { st: CryptoStatus }) {
   const live = st.bot.mode === 'live'
   const ask = (closeAll: boolean) => setConfirm({
     title: closeAll ? 'Stop the bot and close its positions?' : 'Stop the bot?',
-    description: closeAll ? `Every open position in ${st.config.symbols.join(', ')} is closed now${live ? ' at market with real orders' : ''}.`
+    description: closeAll ? `Every open position in the bot's ${st.config.symbols.length} coin${st.config.symbols.length === 1 ? '' : 's'} is closed now${live ? ' at market with real orders' : ''}.`
       : 'No new trades. Open positions stay open with their exchange stop-loss.',
     confirm: closeAll ? 'Stop & close all' : 'Stop',
     onConfirm: () => stop.mutate(closeAll, {
@@ -353,13 +388,19 @@ function RunningPanel({ st }: { st: CryptoStatus }) {
     }),
   })
   const c = st.config
+  const stopButtons = <>
+    <Button size="sm" variant="outline" onClick={() => ask(false)}><LuSquare /> Stop</Button>
+    <Button size="sm" variant="destructive" onClick={() => ask(true)}>Stop & close all</Button>
+  </>
   return (
     <Section title={<span className="flex flex-wrap items-center gap-2">Bot running {live ? <ToneBadge tone="danger">LIVE</ToneBadge> : <ToneBadge tone="warning">dry run</ToneBadge>}{st.config.style === 'spot' && <ToneBadge tone="success">coins · long only 1x</ToneBadge>}</span>}
-      description={`${c.symbols.join(', ')} · ${c.timeframe} · ${c.leverage}x isolated · risk ${c.risk_per_trade_pct}% · max ${inr(c.max_margin_inr)} margin`}
-      actions={<div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => ask(false)}><LuSquare /> Stop</Button>
-        <Button size="sm" variant="destructive" onClick={() => ask(true)}>Stop & close all</Button>
-      </div>}>
+      description={<span className="block min-w-0 space-y-0.5">
+        <CoinLine symbols={c.symbols} />
+        <span className="block">{c.timeframe} · {c.leverage}x isolated · risk {c.risk_per_trade_pct}% · max {inr(c.max_margin_inr)} margin
+          {c.max_open_positions ? ` · max ${c.max_open_positions} open` : ''}</span>
+      </span>}
+      actions={<div className="hidden gap-2 sm:flex">{stopButtons}</div>}>
+      <div className="mb-3 flex gap-2 sm:hidden">{stopButtons}</div>
       <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
         <span className="text-muted-foreground">Started <b className="text-foreground">{local(st.bot.started_at)}</b></span>
         <span className="text-muted-foreground">Last check <b className="text-foreground">{local(st.bot.last_tick)}</b></span>
