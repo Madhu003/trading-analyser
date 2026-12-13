@@ -21,7 +21,7 @@ import { useWealth, useWealthActions } from '../api/queries'
 import ConfirmDialog from '../components/ConfirmDialog'
 import Section from '../components/Section'
 import Tabs from '../components/Tabs'
-import { inr, pct, tone } from '../format'
+import { inr, pct, pnlInr, tone } from '../format'
 
 export const CATS: WealthCategory[] = ['equity', 'mf', 'gold', 'bonds', 'bank', 'debt']
 const CAT: Record<WealthCategory, { label: string; short: string; icon: IconType; color: string; text: string; hint: string }> = {
@@ -283,7 +283,7 @@ function Money({ value, invested }: { value: number; invested: number | null }) 
   return (
     <div className="shrink-0 text-right">
       <div className="text-sm font-semibold tabular-nums">{inr(value)}</div>
-      {gain != null && <div className={cn('text-xs tabular-nums', tone(gain))}>{gain >= 0 ? '+' : ''}{inr(gain)}</div>}
+      {gain != null && <div className={cn('text-xs tabular-nums', tone(gain))}>{gain >= 0 ? '+' : ''}{pnlInr(gain)}</div>}
     </div>
   )
 }

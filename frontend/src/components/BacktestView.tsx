@@ -10,7 +10,7 @@ import DataTable from './DataTable'
 import Section from './Section'
 import Stat from './Stat'
 import { RemarkBadge } from './badges'
-import { inr, num, pct, tone } from '../format'
+import { inr, num, pct, pnlInr, tone } from '../format'
 
 const CHECK: Record<TrustCheck['status'], { icon: IconType; cls: string }> = {
   pass: { icon: LuCircleCheck, cls: 'text-success' },
@@ -76,7 +76,7 @@ export default function BacktestView({ result }: { result: RunResult }) {
           <DataTable rows={bt.exit_breakdown} columns={[
             { key: 'remarks', label: 'Remarks', align: 'left', render: (r) => <RemarkBadge remark={r.remarks} /> },
             { key: 'count', label: 'Trades' },
-            { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{inr(r.total_pnl)}</span> },
+            { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{pnlInr(r.total_pnl)}</span> },
             { key: 'avg_ret_pct', label: 'Avg %', render: (r) => pct(r.avg_ret_pct) },
             { key: 'avg_days', label: 'Avg days' },
           ]} />
@@ -87,7 +87,7 @@ export default function BacktestView({ result }: { result: RunResult }) {
         <DataTable rows={bt.per_symbol} pageSize={15} onRowClick={(r) => setStock(r.symbol)} isSelected={(r) => r.symbol === stock} columns={[
           { key: 'symbol', label: 'Stock', align: 'left', render: (r) => <span className="font-medium">{r.symbol}</span> },
           { key: 'trades', label: 'Trades' },
-          { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{inr(r.total_pnl)}</span> },
+          { key: 'total_pnl', label: 'Total P&L', render: (r) => <span className={tone(r.total_pnl)}>{pnlInr(r.total_pnl)}</span> },
           { key: 'win_rate_pct', label: 'Win %', render: (r) => `${r.win_rate_pct}%` },
           { key: 'best', label: 'Best', render: (r) => inr(r.best) },
           { key: 'worst', label: 'Worst', render: (r) => inr(r.worst) },

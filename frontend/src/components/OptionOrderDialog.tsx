@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useOptionOrder } from '../api/queries'
-import { inr, num } from '../format'
+import { inr, num, pnlInr, tone } from '../format'
 
 function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -89,7 +89,7 @@ export default function OptionOrderDialog({ request, onClose }: { request: Optio
               <Field label="Live price"><LiveLtp instrumentKey={p.instrument_key} fallback={p.ltp} /></Field>
               <Field label={exit ? 'Limit (sell at least)' : 'Limit (pay at most)'}>{num(p.price)}</Field>
               <Field label={exit ? 'You receive about' : shares ? 'Order value' : 'Premium (total)'} className={exit ? '' : 'text-warning'}>{inr(p.value)}</Field>
-              {exit ? <Field label="P&L before charges" className={(p.pnl_estimate ?? 0) >= 0 ? 'text-success' : 'text-destructive'}>{inr(p.pnl_estimate)}</Field>
+              {exit ? <Field label="P&L before charges" className={tone(p.pnl_estimate)}>{pnlInr(p.pnl_estimate)}</Field>
                 : !shares && <Field label="Most you can lose" className="text-destructive">{inr(p.max_loss)}</Field>}
               <Field label="Product">{p.product === 'I' ? 'Intraday' : 'Carry (NRML)'}</Field>
             </div>

@@ -25,7 +25,7 @@ import Stat from '../components/Stat'
 import { StockMultiPicker } from '../components/StockPicker'
 import { UpstoxError } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
-import { dateTime, inr, tone } from '../format'
+import { dateTime, inr, pnlInr, tone } from '../format'
 import { PositionCard, isActive } from './EmaPositionsPage'
 
 const STORE = 'autopilot-plan'
@@ -370,7 +370,7 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
 
       {pnl && (
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <Stat label="Day P&L" value={inr(pnl.total)} valueClass={tone(pnl.total)} note={`booked ${inr(pnl.realised)} · open ${inr(pnl.unrealised)}`} />
+          <Stat label="Day P&L" value={pnlInr(pnl.total)} valueClass={tone(pnl.total)} note={`booked ${inr(pnl.realised)} · open ${inr(pnl.unrealised)}`} />
           <Stat label="Loss limit left" value={inr(c.max_loss + Math.min(0, pnl.total))} note={`of ${inr(c.max_loss)}`}
             valueClass={pnl.total < -c.max_loss * 0.7 ? 'text-destructive' : ''} />
           <Stat label="Money in trades" value={inr(pnl.in_use)} note={`budget ${inr(c.budget)} · ${pnl.open} of ${c.max_positions} positions`} />
@@ -413,7 +413,7 @@ function History({ st }: { st: AutoPilotStatus }) {
               {h.mode === 'paper' && <ToneBadge tone="warning">paper</ToneBadge>}
               <ToneBadge tone={PLAN_TONE[h.status]}>{h.status}</ToneBadge>
               <span className="text-muted-foreground">{h.trades} trades</span>
-              <span className={cn('font-medium tabular-nums', tone(h.pnl))}>{inr(h.pnl)}</span>
+              <span className={cn('font-medium tabular-nums', tone(h.pnl))}>{pnlInr(h.pnl)}</span>
             </span>
           </li>
         ))}

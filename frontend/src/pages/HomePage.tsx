@@ -11,7 +11,7 @@ import { useThisDevicePush } from '../components/NotificationsCard'
 import { ConnectButton } from '../components/UpstoxConnect'
 import { HORIZON_LABEL, STRATEGIES } from '../strategies'
 import { useBreakout } from '../strategies/breakout/BreakoutContext'
-import { IST, inr, istHour, istToday, num, pct, tone } from '../format'
+import { IST, istHour, istToday, num, pct, pnlInr, tone } from '../format'
 
 const today = () => istToday()
 const monthStart = () => `${today().slice(0, 7)}-01`
@@ -106,7 +106,7 @@ function EmaSummary() {
   const plan = pilot?.plan
   return (
     <div className="space-y-1.5">
-      <Line label="Autopilot today" value={plan ? `${plan.status}${plan.mode === 'paper' ? ' (paper)' : ''} · P&L ${inr(pilot?.pnl?.total)}` : 'not started'}
+      <Line label="Autopilot today" value={plan ? `${plan.status}${plan.mode === 'paper' ? ' (paper)' : ''} · P&L ${pnlInr(pilot?.pnl?.total)}` : 'not started'}
         className={plan ? tone(pilot?.pnl?.total) : ''} />
       {sig ? (
         <div className="flex items-center gap-2 text-sm">
@@ -115,7 +115,7 @@ function EmaSummary() {
           <span className="text-muted-foreground">· {sig.symbol} {sig.timeframe} · {num(sig.last_price)}</span>
         </div>
       ) : <Line label="Live signal" value={upstox?.connected ? 'loading…' : 'connect Upstox'} />}
-      {bt ? <Line label={`Last backtest (${bt.settings.symbol} ${bt.settings.timeframe})`} value={inr(bt.summary.net_pnl)} className={tone(bt.summary.net_pnl)} />
+      {bt ? <Line label={`Last backtest (${bt.settings.symbol} ${bt.settings.timeframe})`} value={pnlInr(bt.summary.net_pnl)} className={tone(bt.summary.net_pnl)} />
         : <Line label="Last backtest" value="none yet" />}
       {bt && <Line label="Win rate · profit factor" value={`${bt.summary.win_rate_pct ?? '—'}% · ${bt.summary.profit_factor ?? '—'}`} />}
     </div>
@@ -160,12 +160,12 @@ function BooksSnapshot() {
       <CardContent className="grid grid-cols-2 gap-4">
         <div>
           <div className="text-xs text-muted-foreground">This month</div>
-          <div className={cn('text-2xl font-semibold tabular-nums', tone(month?.realised_pnl))}>{month ? inr(month.realised_pnl) : '—'}</div>
+          <div className={cn('text-2xl font-semibold tabular-nums', tone(month?.realised_pnl))}>{month ? pnlInr(month.realised_pnl) : '—'}</div>
           <div className="text-xs text-muted-foreground">{month?.trades ?? 0} trades</div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground">All time</div>
-          <div className={cn('text-2xl font-semibold tabular-nums', tone(all?.realised_pnl))}>{all ? inr(all.realised_pnl) : '—'}</div>
+          <div className={cn('text-2xl font-semibold tabular-nums', tone(all?.realised_pnl))}>{all ? pnlInr(all.realised_pnl) : '—'}</div>
           <div className="text-xs text-muted-foreground">win rate {all?.win_rate_pct ?? '—'}%</div>
         </div>
       </CardContent>

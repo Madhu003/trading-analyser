@@ -10,7 +10,7 @@ import Section from '../components/Section'
 import Stat from '../components/Stat'
 import Tabs from '../components/Tabs'
 import { ToneBadge } from '../components/badges'
-import { inr, num, pct, tone } from '../format'
+import { inr, num, pct, pnlInr, tone } from '../format'
 import { useLiveQuotes } from '@/lib/live'
 import LiveDot from '../components/LiveDot'
 import TallyPage from './TallyPage'
@@ -56,7 +56,7 @@ function HoldingsView() {
         <div className="grid gap-3 sm:grid-cols-3">
           <Stat label="Invested" value={inr(invested)} note={`${hs.length} holdings`} />
           <Stat label="Current value" value={inr(value)} />
-          <Stat label="P&L" value={`${inr(value - invested)}`} valueClass={tone(value - invested)} note={pct(invested ? (value / invested - 1) * 100 : 0)} />
+          <Stat label="P&L" value={`${pnlInr(value - invested)}`} valueClass={tone(value - invested)} note={pct(invested ? (value / invested - 1) * 100 : 0)} />
         </div>
       )}
       <Tabs value={tab} onChange={setTab} items={[
@@ -93,7 +93,7 @@ function HoldingsView() {
             { key: 'last_price', label: <Term term="cmp">LTP</Term>, render: (r) => <>{num(r.last_price)}{r.live && <LiveDot />}</> },
             { key: 'invested', label: 'Invested', render: (r) => inr(r.invested) },
             { key: 'value', label: 'Value', render: (r) => inr(r.value) },
-            { key: 'pnl', label: 'P&L', render: (r) => <span className={tone(r.pnl)}>{inr(r.pnl)}</span> },
+            { key: 'pnl', label: 'P&L', render: (r) => <span className={tone(r.pnl)}>{pnlInr(r.pnl)}</span> },
             { key: 'pnl_pct', label: 'P&L %', render: (r) => <span className={tone(r.pnl_pct)}>{pct(r.pnl_pct)}</span> },
             { key: 'day_change_pct', label: 'Day', render: (r) => <span className={tone(r.day_change_pct)}>{pct(r.day_change_pct)}</span> },
             { key: 'stop_loss', label: <Term term="stop_loss">StopLoss</Term>, render: (r) => num(r.stop_loss) },
@@ -111,8 +111,8 @@ function HoldingsView() {
             { key: 'product', label: 'Product' }, { key: 'qty', label: 'Net qty' }, { key: 'buy_qty', label: 'Bought' }, { key: 'sell_qty', label: 'Sold' },
             { key: 'avg_price', label: 'Avg price', render: (r) => num(r.avg_price) },
             { key: 'last_price', label: 'LTP', render: (r) => <>{num(r.last_price)}{r.live && <LiveDot />}</> },
-            { key: 'realised', label: 'Realised', render: (r) => <span className={tone(r.realised)}>{inr(r.realised)}</span> },
-            { key: 'unrealised', label: 'Unrealised', render: (r) => <span className={tone(r.unrealised)}>{inr(r.unrealised)}</span> },
+            { key: 'realised', label: 'Realised', render: (r) => <span className={tone(r.realised)}>{pnlInr(r.realised)}</span> },
+            { key: 'unrealised', label: 'Unrealised', render: (r) => <span className={tone(r.unrealised)}>{pnlInr(r.unrealised)}</span> },
           ]} />
         </Section>
       )}

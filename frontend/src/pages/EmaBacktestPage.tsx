@@ -17,7 +17,7 @@ import StaleNotice from '../components/StaleNotice'
 import { changedSettings } from '@/lib/settingsDiff'
 import { cn } from '@/lib/utils'
 import { ToneBadge } from '../components/badges'
-import { dateTime, inr, num, pct, tone } from '../format'
+import { dateTime, inr, num, pct, pnlInr, tone } from '../format'
 
 const REASON_TONE: Record<string, Tone> = { 'Stop-loss': 'danger', Target: 'success', 'End-of-day square-off': 'warning' }
 
@@ -32,7 +32,7 @@ export default function EmaBacktestPage() {
     if (!settings) return
     const id = toast.loading('Running EMA backtest…', { description: 'Downloading candles from Upstox the first time can take ~20 s.' })
     bt.mutate(settings, {
-      onSuccess: (res) => toast.success('Backtest done', { id, description: `${res.summary.trades} trades · net ${inr(res.summary.net_pnl)}` }),
+      onSuccess: (res) => toast.success('Backtest done', { id, description: `${res.summary.trades} trades · net ${pnlInr(res.summary.net_pnl)}` }),
       onError: (e) => toast.error('Backtest failed', { id, description: e.message }),
     })
   }
@@ -84,7 +84,7 @@ export default function EmaBacktestPage() {
             {' '}{m.bars.toLocaleString('en-IN')} candles · run {dateTime(r.run_at)} IST
           </p>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Stat label="Net P&L (after costs)" value={inr(m.net_pnl)} valueClass={tone(m.net_pnl)}
+            <Stat label="Net P&L (after costs)" value={pnlInr(m.net_pnl)} valueClass={tone(m.net_pnl)}
               note={`${pct(m.return_pct)} on ${inr(rs.capital)} · buy & hold ${pct(m.benchmark_return_pct)}`} />
             <Stat label="Win rate" value={m.win_rate_pct == null ? '—' : `${num(m.win_rate_pct)}%`} note={`${m.wins} wins · ${m.losses} losses · ${m.trades} trades`} />
             <Stat label="Profit factor" value={m.profit_factor ?? '—'} valueClass={(m.profit_factor ?? 0) >= 1 ? 'text-success' : 'text-destructive'}
@@ -96,7 +96,7 @@ export default function EmaBacktestPage() {
           <div className="grid gap-4 lg:grid-cols-3">
             <Section title="Breakdown" className="lg:col-span-1">
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                <dt className="text-muted-foreground">Gross P&L</dt><dd className={`text-right tabular-nums ${tone(m.gross_pnl)}`}>{inr(m.gross_pnl)}</dd>
+                <dt className="text-muted-foreground">Gross P&L</dt><dd className={`text-right tabular-nums ${tone(m.gross_pnl)}`}>{pnlInr(m.gross_pnl)}</dd>
                 <dt className="text-muted-foreground">Costs paid</dt><dd className="text-right tabular-nums text-destructive">{inr(-m.charges)}</dd>
                 <dt className="text-muted-foreground">Avg win</dt><dd className="text-right tabular-nums text-success">{inr(m.avg_win)}</dd>
                 <dt className="text-muted-foreground">Avg loss</dt><dd className="text-right tabular-nums text-destructive">{inr(m.avg_loss)}</dd>
@@ -107,9 +107,9 @@ export default function EmaBacktestPage() {
                 <dt className="text-muted-foreground">Sharpe (daily)</dt><dd className="text-right tabular-nums">{m.sharpe ?? '—'}</dd>
                 <dt className="text-muted-foreground">CAGR</dt><dd className="text-right tabular-nums">{pct(m.cagr_pct)}</dd>
                 <dt className="text-muted-foreground">Long trades</dt>
-                <dd className={`text-right tabular-nums ${tone(m.long.net_pnl)}`}>{m.long.trades} · {inr(m.long.net_pnl)}</dd>
+                <dd className={`text-right tabular-nums ${tone(m.long.net_pnl)}`}>{m.long.trades} · {pnlInr(m.long.net_pnl)}</dd>
                 <dt className="text-muted-foreground">Short trades</dt>
-                <dd className={`text-right tabular-nums ${tone(m.short.net_pnl)}`}>{m.short.trades} · {inr(m.short.net_pnl)}</dd>
+                <dd className={`text-right tabular-nums ${tone(m.short.net_pnl)}`}>{m.short.trades} · {pnlInr(m.short.net_pnl)}</dd>
               </dl>
               <div className="mt-4 flex flex-wrap gap-1.5">
                 {Object.entries(m.exit_reasons).map(([k, v]) => <ToneBadge key={k} tone={REASON_TONE[k] || 'muted'}>{k}: {v}</ToneBadge>)}
@@ -117,7 +117,7 @@ export default function EmaBacktestPage() {
               {r.open_trade && (
                 <p className="mt-4 text-xs text-muted-foreground">
                   Still open: {r.open_trade.side} from {r.open_trade.entry_time.replace('T', ' ')} at {num(r.open_trade.entry_price)} ·
-                  unrealised <span className={tone(r.open_trade.unrealised_pnl)}>{inr(r.open_trade.unrealised_pnl)}</span>
+                  unrealised <span className={tone(r.open_trade.unrealised_pnl)}>{pnlInr(r.open_trade.unrealised_pnl)}</span>
                 </p>
               )}
             </Section>
@@ -139,7 +139,7 @@ export default function EmaBacktestPage() {
               { key: 'exit_price', label: 'Exit price', render: (t) => num(t.exit_price) },
               { key: 'points', label: 'Points', render: (t) => <span className={tone(t.points)}>{num(t.points)}</span> },
               { key: 'charges', label: 'Costs', render: (t) => inr(t.charges) },
-              { key: 'net_pnl', label: 'Net P&L', render: (t) => <span className={tone(t.net_pnl)}>{inr(t.net_pnl)}</span> },
+              { key: 'net_pnl', label: 'Net P&L', render: (t) => <span className={tone(t.net_pnl)}>{pnlInr(t.net_pnl)}</span> },
               { key: 'bars', label: 'Candles' },
               { key: 'exit_reason', label: 'Exit', align: 'left', render: (t) => <ToneBadge tone={REASON_TONE[t.exit_reason] || 'muted'}>{t.exit_reason}</ToneBadge> },
             ]} />

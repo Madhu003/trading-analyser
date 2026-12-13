@@ -16,7 +16,7 @@ import type { CryptoManualPreview, CryptoManualStatus } from '@/types/api'
 import CryptoPosCard from './CryptoPosCard'
 import Section from './Section'
 import { ToneBadge } from './badges'
-import { inr, tone } from '../format'
+import { inr, pnlInr, tone } from '../format'
 
 const KEY = ['crypto', 'manual']
 const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT']
@@ -136,7 +136,7 @@ function ConfirmOrder({ pv, onClose }: { pv: CryptoManualPreview | null; onClose
         {pv && p && <>
           {close ? (
             <p className="text-sm">{p.side} {p.quantity} · entry {p.entry_price?.toLocaleString()} · now {p.ltp?.toLocaleString() ?? '—'} ·
-              P&L <b className={tone(p.pnl ?? 0)}>{p.pnl != null ? inr(p.pnl) : '—'}</b></p>
+              P&L <b className={tone(p.pnl ?? 0)}>{pnlInr(p.pnl)}</b></p>
           ) : (
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted-foreground">Quantity</dt><dd>{p.quantity} {pv.symbol.replace('USDT', '')} at market (~{p.price?.toLocaleString()} USDT)</dd>
@@ -183,7 +183,7 @@ function Positions({ st, ticket }: { st: CryptoManualStatus; ticket: boolean }) 
         <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Closed paper trades ({st.closed.length})</summary>
           <ul className="mt-2 space-y-1">{st.closed.map((c, i) => (
             <li key={i} className="flex flex-wrap gap-x-2"><b>{c.symbol}</b> {c.order_type} · {c.reason} ·
-              <span className={tone(c.pnl ?? 0)}>{inr(c.pnl ?? 0)}</span></li>))}</ul>
+              <span className={tone(c.pnl ?? 0)}>{pnlInr(c.pnl ?? 0)}</span></li>))}</ul>
         </details>
       )}
       <ConfirmOrder pv={pv} onClose={() => setPv(null)} />

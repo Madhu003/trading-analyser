@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { ToneBadge } from './badges'
-import { inr, num, tone } from '../format'
+import { pnlInr, price, tone } from '../format'
 
 export interface PosCardProps {
   side: 'LONG' | 'SHORT'
@@ -22,7 +22,7 @@ export interface PosCardProps {
 /** One crypto position in 3 lines: (1) side · coin · P&L  (2) quantity @ entry → price  (3) stop-loss · leverage · action. */
 export default function CryptoPosCard({ side, symbol, quantity, entry, now, pnl, stop, leverage, note, action }: PosCardProps) {
   const lev = leverage && String(leverage) !== '1' ? `${leverage}x` : ''
-  const third = [note || (stop != null && stop !== '' ? `Stop ${stop}` : ''), lev].filter(Boolean).join(' · ')
+  const third = [note || (stop != null && stop !== '' ? `Stop ${price(stop)}` : ''), lev].filter(Boolean).join(' · ')
   return (
     <div className="space-y-1 rounded-lg border p-3 text-sm">
       <div className="flex items-center justify-between gap-2">
@@ -30,10 +30,10 @@ export default function CryptoPosCard({ side, symbol, quantity, entry, now, pnl,
           <ToneBadge tone={side === 'LONG' ? 'success' : 'danger'}>{side}</ToneBadge>
           <b className="truncate">{symbol}</b>
         </span>
-        <b className={cn('shrink-0 tabular-nums', tone(pnl ?? 0))}>{pnl != null ? inr(pnl) : '—'}</b>
+        <b className={cn('shrink-0 tabular-nums', tone(pnl ?? 0))}>{pnlInr(pnl)}</b>
       </div>
       <div className="truncate tabular-nums text-muted-foreground">
-        {Number(quantity)} @ {num(entry)}{now != null ? <> → {num(now)}</> : null}
+        {Number(quantity)} @ {price(entry)}{now != null ? <> → {price(now)}</> : null}
       </div>
       <div className="flex min-h-7 items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="min-w-0 truncate tabular-nums">{third || ' '}</span>

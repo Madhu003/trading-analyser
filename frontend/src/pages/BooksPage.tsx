@@ -20,7 +20,7 @@ import StrategyBadge from '../components/StrategyBadge'
 import Tabs from '../components/Tabs'
 import { ToneBadge } from '../components/badges'
 import { STRATEGIES, strategyName } from '../strategies'
-import { inr, istDate, num, tone } from '../format'
+import { inr, istDate, num, pnlInr, tone } from '../format'
 
 const iso = (d: Date): string => d.toISOString().slice(0, 10)   // only for dates built with Date.UTC below
 const todayIst = (): string => istDate(new Date())
@@ -98,7 +98,7 @@ function AddEntryDialog({ open, onClose, kinds }: { open: boolean; onClose: () =
               <Field label="Charges (₹)"><Input type="number" inputMode="decimal" min="0" step="any" value={f.charges} onChange={set('charges')} /></Field>
               <Field label={f.side === 'LONG' ? 'Buy price' : 'Sell price (entry)'}><Input type="number" inputMode="decimal" required min="0" step="any" value={f.entry_price} onChange={set('entry_price')} /></Field>
               <Field label={f.side === 'LONG' ? 'Sell price' : 'Buy-back price (exit)'}><Input type="number" inputMode="decimal" required min="0" step="any" value={f.exit_price} onChange={set('exit_price')} /></Field>
-              {preview != null && <p className={cn('col-span-2 text-sm', tone(preview))}>Net P&L: {inr(preview)}</p>}
+              {preview != null && <p className={cn('col-span-2 text-sm', tone(preview))}>Net P&L: {pnlInr(preview)}</p>}
             </>
           ) : (
             <Field label="Amount (₹)" className="col-span-2"><Input type="number" inputMode="decimal" required min="0" step="any" value={f.amount} onChange={set('amount')} /></Field>
@@ -143,7 +143,7 @@ function Bars<R extends BarRow>({ rows, labelKey, label }: { rows: R[]; labelKey
           <div className="h-2 rounded-full bg-muted">
             <div className={cn('h-2 rounded-full', r.pnl >= 0 ? 'bg-success' : 'bg-destructive')} style={{ width: `${(Math.abs(r.pnl) / max) * 100}%` }} />
           </div>
-          <span className={cn('w-24 text-right tabular-nums', tone(r.pnl))}>{inr(r.pnl)}</span>
+          <span className={cn('w-24 text-right tabular-nums', tone(r.pnl))}>{pnlInr(r.pnl)}</span>
         </li>
       ))}
     </ul>
@@ -183,7 +183,7 @@ export default function BooksPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Stat label="Realised P&L" value={m ? inr(m.realised_pnl) : '—'} valueClass={tone(m?.realised_pnl)} note="trades + income − charges" />
+        <Stat label="Realised P&L" value={m ? pnlInr(m.realised_pnl) : '—'} valueClass={tone(m?.realised_pnl)} note="trades + income − charges" />
         <Stat label="Trades" value={m?.trades ?? '—'} note={m?.win_rate_pct != null ? `${m.win_rate_pct}% winners · profit factor ${m.profit_factor ?? '—'}` : 'no closed trades'} />
         <Stat label="Charges & fees" value={m ? inr(m.charges) : '—'} note="brokerage, taxes, AMC …" />
         <Stat label="Money added" value={m ? inr(m.net_added) : '—'} note={m ? `${inr(m.deposits)} in · ${inr(m.withdrawals)} out` : ''} />
@@ -206,7 +206,7 @@ export default function BooksPage() {
             { key: 'entry_price', label: 'Entry', render: (r) => num(r.entry_price) },
             { key: 'exit_price', label: 'Exit', render: (r) => num(r.exit_price) },
             { key: 'charges', label: 'Charges', render: (r) => (r.charges == null ? '—' : inr(r.charges)) },
-            { key: 'amount', label: 'Amount', render: (r) => <span className={cn('font-medium', tone(r.amount))}>{inr(r.amount)}</span> },
+            { key: 'amount', label: 'Amount', render: (r) => <span className={cn('font-medium', tone(r.amount))}>{pnlInr(r.amount)}</span> },
             { key: 'note', label: 'Note', align: 'left', sortable: false, render: (r) => <span className="text-xs text-muted-foreground">{r.source === 'app' ? `app · ${r.note}` : r.note}</span> },
             { key: 'del', label: '', sortable: false, render: (r) => (r.source === 'manual'
               ? <Button size="xs" variant="ghost" className="text-destructive" aria-label="Delete entry" onClick={() => askDelete(r)}><LuTrash2 /></Button> : null) },

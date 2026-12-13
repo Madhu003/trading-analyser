@@ -1,0 +1,18 @@
+# Design system (what every screen follows)
+
+Distilled from how Zerodha Kite, Groww, Upstox, Binance and Robinhood present money. Enforced by `src/__guards__/design.test.ts`.
+
+| Topic | Rule | Use |
+|---|---|---|
+| Money | Indian grouping, ₹, no decimals for balances/amounts | `inr()` |
+| P&L | Always signed, 2 decimals, green up / red down / neutral at 0 | `pnlInr()` + `tone()` |
+| Percent | Signed, up to 2 decimals | `pct()` |
+| Market price | Precision fits the size (0.2725, 188.25, 48,165.27) | `price()` |
+| Colour | Green = gain/long/live/ok, red = loss/short/error/danger, amber = paper/dry-run/warning, grey = neutral. Never colour a number against a benchmark; use its own sign | `tone()`, `ToneBadge` |
+| Live | Green badge with rippling dot; red is reserved for "real money" warnings | `LiveBadge`, `LiveDot` |
+| Time | IST only, never labelled UTC | `istStamp()`, `istShort()`, `dateTime()`, `istToday()` |
+| Numbers | Tabular figures so columns don't jitter | `tabular-nums` |
+| Position | 3 lines: side · coin · P&L / qty @ entry → price / stop · leverage · action | `CryptoPosCard` |
+| Event | 3 lines: kind chip · coin · time / message / detail chips, left stripe by kind | `EventCard` |
+| Long forms | Collapsible accordion, closed by default | `<Section collapsible defaultOpen={false}>` |
+| Real-time | Prices, P&L, positions and balances are never cached or kept offline | polling / WebSocket only |

@@ -8,7 +8,7 @@ import { useTradingActions, useTradingState } from '../api/queries'
 import ConfirmDialog, { type ConfirmRequest } from './ConfirmDialog'
 import Section from './Section'
 import { ToneBadge } from './badges'
-import { dateTime, inr, tone } from '../format'
+import { dateTime, inr, pnlInr, tone } from '../format'
 
 /** Settings card: switch between real orders and paper trading, and manage the paper account. */
 export default function TradingModeCard() {
@@ -62,7 +62,7 @@ export default function TradingModeCard() {
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
                 <dt className="text-muted-foreground">Cash</dt><dd className="tabular-nums sm:col-span-2">{inr(a.cash)} of {inr(a.starting_cash)}</dd>
                 <dt className="text-muted-foreground">In open positions</dt><dd className="tabular-nums sm:col-span-2">{inr(a.invested)} · {a.open_positions} open</dd>
-                <dt className="text-muted-foreground">Realised P&L</dt><dd className={`tabular-nums sm:col-span-2 ${tone(a.realised_pnl)}`}>{inr(a.realised_pnl)} · {a.closed_trades} closed</dd>
+                <dt className="text-muted-foreground">Realised P&L</dt><dd className={`tabular-nums sm:col-span-2 ${tone(a.realised_pnl)}`}>{pnlInr(a.realised_pnl)} · {a.closed_trades} closed</dd>
               </dl>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Input type="number" inputMode="numeric" min={1000} step={10000} value={cash} onChange={(e) => setCash(e.target.value)} className="h-8 w-36" aria-label="Starting cash" />

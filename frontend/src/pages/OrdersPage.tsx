@@ -14,7 +14,7 @@ import { Term } from '../components/Info'
 import Section from '../components/Section'
 import Tabs from '../components/Tabs'
 import { ToneBadge } from '../components/badges'
-import { dateTime, inr, num, tone } from '../format'
+import { dateTime, num, pnlInr, tone } from '../format'
 
 const BUCKET_TONE: Record<string, Tone> = { pending: 'warning', executed: 'success', rejected: 'danger', cancelled: 'muted' }
 const LEG_TONE: Record<string, Tone> = { TRIGGERED: 'success', FAILED: 'danger' }
@@ -92,7 +92,7 @@ function OrderCard({ o }: { o: TrackedOrder }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {pnl != null && <span className={cn('text-sm font-semibold tabular-nums', tone(pnl))}>{inr(pnl)}</span>}
+          {pnl != null && <span className={cn('text-sm font-semibold tabular-nums', tone(pnl))}>{pnlInr(pnl)}</span>}
           <ToneBadge tone={st.tone}>{st.label}</ToneBadge>
         </div>
       </div>

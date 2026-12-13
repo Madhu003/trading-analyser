@@ -13,7 +13,7 @@ export default function Tabs<T extends string>({ items, value, onChange, classNa
       {/* each tab is as wide as its own text (flex-none, not equal shares) with real padding; wraps on narrow screens */}
       <TabsList className="max-w-full flex-wrap justify-start gap-0.5 group-data-horizontal/tabs:h-auto group-data-horizontal/tabs:min-h-8">
         {items.map((t) => (
-          <TabsTrigger key={t.id} value={t.id} className="h-7 flex-none gap-1.5 px-2.5 sm:px-3">
+          <TabsTrigger key={t.id} value={t.id} className="h-7 pointer-coarse:h-9 flex-none gap-1.5 px-2.5 sm:px-3">
             {t.label}
             {t.count != null && <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[10px] tabular-nums">{t.count}</Badge>}
           </TabsTrigger>

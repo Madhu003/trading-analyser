@@ -33,7 +33,7 @@ import CryptoTradePanel from '../components/CryptoTradePanel'
 import Info from '../components/Info'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
-import { dateTime, inr, istShort, istStamp, num, pct, tone } from '../format'
+import { dateTime, inr, istShort, pnlInr, istStamp, num, pct, tone } from '../format'
 
 const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT']
 const local = istStamp
@@ -382,7 +382,7 @@ function EventCard({ e }: { e: CryptoEvent }) {
         {p.trend && <ToneBadge tone={p.trend === 'up' ? 'success' : 'danger'}>trend {p.trend}</ToneBadge>}
         {p.cross && <ToneBadge tone={p.cross === 'bullish' ? 'success' : 'danger'}>{p.cross} crossover</ToneBadge>}
         {p.pos && <ToneBadge tone="muted">position {p.pos}</ToneBadge>}
-        {p.pnl && <ToneBadge tone={p.pnl.startsWith('-') ? 'danger' : 'success'}>P&L ₹{p.pnl}</ToneBadge>}
+        {p.pnl && <ToneBadge tone={p.pnl.startsWith('-') ? 'danger' : 'success'}>P&L {p.pnl.startsWith('-') ? '-' : '+'}₹{p.pnl.replace('-', '')}</ToneBadge>}
       </div>
     </li>
   )
@@ -466,7 +466,7 @@ function RunningPanel({ st }: { st: CryptoStatus }) {
         <span className="text-muted-foreground">Last check <b className="text-foreground">{local(st.bot.last_tick)}</b></span>
         <span className="text-muted-foreground">Next check <b className="text-foreground">{local(st.bot.next_tick)}</b></span>
         <span className="text-muted-foreground">{live ? 'Open P&L' : 'P&L since start'}{' '}
-          <b className={sinceStart == null ? 'text-foreground' : tone(sinceStart)}>{sinceStart == null ? '—' : inr(sinceStart)}</b></span>
+          <b className={sinceStart == null ? 'text-foreground' : tone(sinceStart)}>{pnlInr(sinceStart)}</b></span>
       </div>
       {!st.runner.alive && (
         <Alert className="mt-3"><LuTriangleAlert /><AlertTitle>Runner not seen in the last 2 minutes</AlertTitle>
@@ -496,7 +496,7 @@ export function CryptoTodayPage() {
         <Stat label="Futures balance" value={acct?.balance != null ? inr(acct.balance) : '—'}
           note={acct?.error ? 'couldn’t read it' : acct?.spot?.withdrawable != null ? `Spot wallet ${inr(acct.spot.withdrawable)}` : 'INR futures wallet'} />
         <Stat label="Dry-run balance" value={paper ? inr(paper.balance) : '—'}
-          note={paper ? <span className={tone(paper.balance - paper.start_balance)}>{inr(paper.balance - paper.start_balance)} since start</span> : 'virtual money'} />
+          note={paper ? <span className={tone(paper.balance - paper.start_balance)}>{pnlInr(paper.balance - paper.start_balance)} since start</span> : 'virtual money'} />
       </div>
       {acct?.ok !== false && acct?.balance != null && <SpotHint conn={{ connected: true, source: null, hint: null, saved_at: null, bot: { running: false, mode: null }, ok: true, balance: acct.balance, spot: acct.spot }} />}
       {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
@@ -635,7 +635,7 @@ export function CryptoRulesPage() {
   if (error || !st) return <Alert variant="destructive"><AlertTitle>Couldn’t load</AlertTitle><AlertDescription>{error?.message}</AlertDescription></Alert>
   const c = st.defaults
   const rules: [string, React.ReactNode][] = [
-    ['When', `24/7, 2 seconds after every ${c.timeframe} candle closes (UTC). Only closed candles count — a candle still forming never does.`],
+    ['When', `24/7, 2 seconds after every ${c.timeframe} candle closes. Only closed candles count — a candle still forming never does.`],
     ['Long', <>EMA {c.ema_fast} crosses above EMA {c.ema_slow} on the last closed candle <b>and</b> the close is above EMA {c.ema_trend} <Info term="crypto_ema200" />.</>],
     ['Short', <>EMA {c.ema_fast} crosses below EMA {c.ema_slow} <b>and</b> the close is below EMA {c.ema_trend}.</>],
     ['Stop-loss', <>Sent with the order, held by Mudrex: {c.atr_stop_mult} × ATR({c.atr_period}) from the entry <Info term="crypto_stop" />.</>],

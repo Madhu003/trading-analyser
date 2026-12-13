@@ -17,7 +17,7 @@ import { api } from '../api/client'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
 import { ToneBadge } from '../components/badges'
-import { dateTime, inr, tone } from '../format'
+import { dateTime, inr, pnlInr, tone } from '../format'
 
 const KEY = ['weeklyPlan']
 const FIELDS: { key: keyof WeeklyPlanConfig; label: string; hint: string; step: number }[] = [
@@ -136,7 +136,7 @@ function PlanView({ st }: { st: WeeklyPlanStatus }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="Open stocks" value={`${m?.open ?? 0} / ${plan.config.max_stocks}`} note={m?.open_symbols.join(', ') || 'none yet'} />
           <Stat label="Invested" value={inr(m?.invested ?? 0)} note={`budget ${inr(plan.config.budget)}`} />
-          <Stat label="Realised P&L" value={inr(m?.realised ?? 0)} valueClass={tone(m?.realised ?? 0)} note={`loss limit ${inr(plan.config.max_loss)}`} />
+          <Stat label="Realised P&L" value={pnlInr(m?.realised ?? 0)} valueClass={tone(m?.realised ?? 0)} note={`loss limit ${inr(plan.config.max_loss)}`} />
           <Stat label="Per stock" value={inr(plan.config.per_stock)} />
         </div>
         {active && (

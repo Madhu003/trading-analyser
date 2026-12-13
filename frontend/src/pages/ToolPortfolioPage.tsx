@@ -14,7 +14,7 @@ import Section from '../components/Section'
 import Stat from '../components/Stat'
 import Tabs from '../components/Tabs'
 import { ToneBadge } from '../components/badges'
-import { dateTime, inr, num, pct, tone } from '../format'
+import { dateTime, inr, num, pct, pnlInr, tone } from '../format'
 
 import type { ToolPosition } from '@/types/api'
 import type { Tone } from '../components/badges'
@@ -57,7 +57,7 @@ export default function ToolPortfolioPage() {
     { key: 'target', label: <Term term="target">Target</Term>, render: (r) => <span className="text-success">{num(r.target)}</span> },
     { key: 'invested', label: 'Invested', render: (r) => inr(r.invested) },
     { key: 'pnl', label: 'P&L', sortValue: (r) => r.pnl ?? r.unrealized_pnl,
-      render: (r) => { const v = r.pnl ?? r.unrealized_pnl; return <span className={tone(v)}>{inr(v)}{r.pnl == null && v != null ? ' (open)' : ''}</span> } },
+      render: (r) => { const v = r.pnl ?? r.unrealized_pnl; return <span className={tone(v)}>{pnlInr(v)}{r.pnl == null && v != null ? ' (open)' : ''}</span> } },
     { key: 'ret', label: '%', sortValue: (r) => (r.invested ? (r.pnl ?? r.unrealized_pnl ?? 0) / r.invested : null),
       render: (r) => { const v = r.pnl ?? r.unrealized_pnl; return <span className={tone(v)}>{r.invested && v != null ? pct((v / r.invested) * 100) : '—'}</span> } },
     { key: 'outside_qty', label: <Term term="tool_vs_yours">Yours (same stock)</Term>, render: (r) => r.outside_qty || '—' },
@@ -87,8 +87,8 @@ export default function ToolPortfolioPage() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Open tool positions" term="tool_position" value={holding.length} note={`${active.length - holding.length} waiting for the buy to fill`} />
         <Stat label="Invested by the tool" value={inr(invested)} />
-        <Stat label="Unrealised P&L" value={inr(unreal)} valueClass={tone(unreal)} note="open positions at live price" />
-        <Stat label="Realised P&L" value={inr(realised)} valueClass={tone(realised)} note={`${closed.filter((p) => p.status === 'CLOSED').length} closed trades`} />
+        <Stat label="Unrealised P&L" value={pnlInr(unreal)} valueClass={tone(unreal)} note="open positions at live price" />
+        <Stat label="Realised P&L" value={pnlInr(realised)} valueClass={tone(realised)} note={`${closed.filter((p) => p.status === 'CLOSED').length} closed trades`} />
       </div>
       {rows.some((p) => p.status === 'OPEN' && /NO stop-loss/.test(p.note || '')) && (
         <Alert variant="destructive"><AlertDescription>A tool position has no stop-loss (its sell was rejected after the GTT was cancelled). Place a new GTT in Upstox.</AlertDescription></Alert>

@@ -12,7 +12,7 @@ import { Separator } from '@/components/ui/separator'
 import { usePlaceOrder, usePreviewOrder } from '../api/queries'
 import type { OrderAction } from '@/constants'
 import Info from './Info'
-import { inr, num } from '../format'
+import { inr, num, pnlInr, tone } from '../format'
 
 import type { ReactNode } from 'react'
 import type { StockOrderPlan } from '@/types/api'
@@ -111,7 +111,7 @@ export default function OrderDialog({ order, onClose }: { order: OrderRequest; o
               </>}
               {!buy && p.avg_price != null && <>
                 <Field label="Avg buy price">{num(p.avg_price)}</Field>
-                <Field label="Estimated P&L" className={(p.pnl_estimate ?? 0) >= 0 ? 'text-success' : 'text-destructive'}>{inr(p.pnl_estimate)}</Field>
+                <Field label="Estimated P&L" className={tone(p.pnl_estimate)}>{pnlInr(p.pnl_estimate)}</Field>
               </>}
             </div>
 

@@ -14,7 +14,7 @@ import Stat from '../components/Stat'
 import Tabs from '../components/Tabs'
 import { UpstoxError } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
-import { dateTime, inr, istToday, num, tone } from '../format'
+import { dateTime, inr, istToday, num, pnlInr, tone } from '../format'
 
 export const STATUS_TONE: Record<string, Tone> = { PENDING: 'warning', OPEN: 'success', EXITING: 'warning', CLOSED: 'muted', CANCELLED: 'muted', FAILED: 'danger' }
 export const STATUS_LABEL: Record<string, string> = { PENDING: 'buy pending', OPEN: 'holding', EXITING: 'selling', CLOSED: 'closed', CANCELLED: 'cancelled', FAILED: 'failed' }
@@ -49,7 +49,7 @@ export function PositionCard({ p, onExit }: { p: OptionPosition; onExit?: (id: n
         </div>
         {p.note && <div className="text-xs text-muted-foreground">{p.note}{!open && p.charges ? ` · charges ≈ ${inr(p.charges)}` : ''}</div>}
       </div>
-      {pnl != null && <span className={cn('text-lg font-semibold tabular-nums', tone(pnl))}>{inr(pnl)}</span>}
+      {pnl != null && <span className={cn('text-lg font-semibold tabular-nums', tone(pnl))}>{pnlInr(pnl)}</span>}
       {onExit && p.status === 'OPEN' && <Button variant="outline" onClick={() => onExit(p.id)}><LuLogOut /> Exit</Button>}
     </div>
   )
@@ -77,7 +77,7 @@ export default function EmaPositionsPage() {
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Stat label="Open positions" value={String(open.length)} note={`${open.filter((p) => p.plan_id).length} from the autopilot`} />
-        <Stat label="Open P&L" value={inr(open.reduce((a, p) => a + (p.unrealised_pnl || 0), 0))}
+        <Stat label="Open P&L" value={pnlInr(open.reduce((a, p) => a + (p.unrealised_pnl || 0), 0))}
           valueClass={tone(open.reduce((a, p) => a + (p.unrealised_pnl || 0), 0))} note="at the live price" />
         <Stat label="Closed today" value={inr(closedToday.reduce((a, p) => a + (netPnl(p) || 0), 0))}
           valueClass={tone(closedToday.reduce((a, p) => a + (netPnl(p) || 0), 0))} note={`${closedToday.length} trades, after estimated charges`} />

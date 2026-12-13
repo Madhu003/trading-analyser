@@ -6,6 +6,9 @@ const numFmt = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
 
 /** ₹ amount, no decimals: 123456.7 -> "₹1,23,457" */
 export const inr = (v: Num): string => (v == null ? '—' : `₹${inrFmt.format(v)}`)
+const inr2Fmt = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** Signed ₹ P&L with 2 decimals: 1.5 -> "+₹1.50", -16.2 -> "-₹16.20", 0 -> "₹0.00" */
+export const pnlInr = (v: Num): string => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '-' : ''}₹${inr2Fmt.format(Math.abs(v))}`)
 /** Plain number, up to 2 decimals. */
 export const num = (v: Num): string => (v == null ? '—' : numFmt.format(v))
 /** Signed percent: 3.5 -> "+3.5%" */
@@ -50,4 +53,14 @@ export const istShort = (v: string | null | undefined): string => {
   const s = String(v)
   const d = new Date(HAS_ZONE.test(s) || s.length <= 10 ? s : `${s}+05:30`)
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: IST })
+}
+
+/** A market price with precision that fits its size (like Binance / Mudrex): 48165.27, 1487.79, 188.25, 0.2725, 0.00001234 */
+export const price = (v: Num | string): string => {
+  if (v == null || v === '') return '—'
+  const n = Number(v)
+  if (!Number.isFinite(n)) return '—'
+  const a = Math.abs(n)
+  const d = a >= 100 ? 2 : a >= 1 ? 3 : a >= 0.01 ? 4 : a >= 0.0001 ? 6 : 8
+  return n.toLocaleString('en-IN', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })
 }
