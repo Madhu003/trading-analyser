@@ -12,9 +12,9 @@ import OrderDialog from './OrderDialog'
 import UpstoxOrderPreview from './UpstoxOrderPreview'
 import { ToneBadge } from './badges'
 import StockChart from '../charts/StockChart'
-import { inr, num, pct } from '../format'
+import { inr, istToday, num, pct } from '../format'
 
-const fmtDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const fmtDate = (d: string) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 
 export default function SignalsTable({ result }: { result: RunResult }) {
   const rows = result.signals
@@ -24,7 +24,7 @@ export default function SignalsTable({ result }: { result: RunResult }) {
   const [preview, setPreview] = useState<Signal | null>(null)
   const sel = rows.find((r) => r.symbol === picked)
   const marketDate = result.market_date || rows[0]?.hit_date
-  const today = new Date().toISOString().slice(0, 10)
+  const today = istToday()
   const market = result.backtest?.summary?.market
   const marketBlocks = market && market.filter !== 'off' && market.buys_allowed === false
 

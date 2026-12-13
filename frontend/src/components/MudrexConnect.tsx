@@ -20,11 +20,11 @@ import { cn } from '@/lib/utils'
 import type { MudrexConnection } from '@/types/api'
 import { systemHref } from '../app/nav'
 import ConfirmDialog, { type ConfirmRequest } from './ConfirmDialog'
-import { inr } from '../format'
+import { inr, istStamp } from '../format'
 import BrandIcon, { StatusDot } from './BrandIcon'
 
 const MUDREX_API_KEYS = 'https://mudrex.com'
-const local = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '')
+const local = (iso: string | null | undefined) => (iso ? istStamp(iso) : '')
 
 /** The popup: paste the API secret → checked with Mudrex → saved encrypted. */
 export function MudrexConnectDialog({ open, onClose, replacing }: { open: boolean; onClose: () => void; replacing?: boolean }) {

@@ -14,7 +14,7 @@ import Stat from '../components/Stat'
 import Tabs from '../components/Tabs'
 import { UpstoxError } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
-import { dateTime, inr, num, tone } from '../format'
+import { dateTime, inr, istToday, num, tone } from '../format'
 
 export const STATUS_TONE: Record<string, Tone> = { PENDING: 'warning', OPEN: 'success', EXITING: 'warning', CLOSED: 'muted', CANCELLED: 'muted', FAILED: 'danger' }
 export const STATUS_LABEL: Record<string, string> = { PENDING: 'buy pending', OPEN: 'holding', EXITING: 'selling', CLOSED: 'closed', CANCELLED: 'cancelled', FAILED: 'failed' }
@@ -68,7 +68,7 @@ export default function EmaPositionsPage() {
     return lq ? { ...p, live: true, ltp: lq.ltp, unrealised_pnl: p.entry_price ? Math.round((lq.ltp - p.entry_price) * p.qty * 100) / 100 : p.unrealised_pnl } : p
   })
   const open = rows.filter(isActive)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = istToday()
   const closedToday = rows.filter((p) => p.status === 'CLOSED' && String(p.closed_at || '').startsWith(today))
   const shown = filter === 'open' ? open : filter === 'closed' ? rows.filter((p) => !isActive(p)) : rows
 

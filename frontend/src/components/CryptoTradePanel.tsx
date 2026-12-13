@@ -13,6 +13,7 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { api } from '../api/client'
 import type { CryptoManualPreview, CryptoManualStatus } from '@/types/api'
+import CryptoPosCard from './CryptoPosCard'
 import Section from './Section'
 import { ToneBadge } from './badges'
 import { inr, tone } from '../format'
@@ -32,13 +33,22 @@ function ModeBadge({ mode }: { mode: string }) {
 export default function CryptoTradePanel({ ticket = true }: { ticket?: boolean }) {
   const q = useCryptoManual()
   const st = q.data
+  const err = q.error && <p className="flex gap-1.5 text-sm text-destructive"><LuTriangleAlert className="mt-0.5 shrink-0" />{q.error.message}</p>
   return (
-    <Section title="Trade by hand" description="Your own crypto futures orders. Each one is checked and needs your confirmation."
-      actions={st && <ModeBadge mode={st.mode} />}>
-      {q.error && <p className="flex gap-1.5 text-sm text-destructive"><LuTriangleAlert className="mt-0.5 shrink-0" />{q.error.message}</p>}
-      {ticket && <Ticket balance={st?.balance} mode={st?.mode} />}
-      {st && <Positions st={st} />}
-    </Section>
+    <>
+      {ticket && (
+        <Section title="Trade by hand" collapsible defaultOpen={false} actions={st && <ModeBadge mode={st.mode} />}
+          description="Your own crypto futures orders. Each one is checked and needs your confirmation.">
+          {err}
+          <Ticket balance={st?.balance} mode={st?.mode} />
+        </Section>
+      )}
+      <Section title="Open positions" description="Everything open on your account (placed by hand or by the bot), with live price and P&L."
+        actions={st && !ticket && <ModeBadge mode={st.mode} />}>
+        {!ticket && err}
+        {st && <Positions st={st} ticket={ticket} />}
+      </Section>
+    </>
   )
 }
 
@@ -151,7 +161,7 @@ function ConfirmOrder({ pv, onClose }: { pv: CryptoManualPreview | null; onClose
   )
 }
 
-function Positions({ st }: { st: CryptoManualStatus }) {
+function Positions({ st, ticket }: { st: CryptoManualStatus; ticket: boolean }) {
   const qc = useQueryClient()
   const [pv, setPv] = useState<CryptoManualPreview | null>(null)
   const closePv = useMutation({ mutationFn: api.crypto.manual.closePreview, onSuccess: setPv })
@@ -159,19 +169,15 @@ function Positions({ st }: { st: CryptoManualStatus }) {
   return (
     <div className="mt-4 space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-sm font-medium">Open positions{st.mode === 'paper' ? ' (paper)' : ' on Mudrex'}</h4>
+        <h4 className="text-sm font-medium">{ticket ? (st.mode === 'paper' ? 'Open positions (paper)' : 'Open positions on Mudrex') : (st.mode === 'paper' ? 'Paper account' : 'Mudrex futures wallet')}</h4>
         {st.mode === 'paper' && <Button size="sm" variant="ghost" onClick={() => reset.mutate()} disabled={reset.isPending}><LuRotateCcw /> Reset paper</Button>}
       </div>
       {st.positions.length ? st.positions.map((p) => (
-        <div key={String(p.id)} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border p-3 text-sm">
-          <ToneBadge tone={p.side === 'LONG' ? 'success' : 'danger'}>{p.side}</ToneBadge>
-          <b>{p.symbol}</b>
-          <span className="text-muted-foreground">{p.quantity} @ {p.entry_price.toLocaleString()} → {p.ltp?.toLocaleString() ?? '—'}</span>
-          <span className="text-muted-foreground">SL {p.stop_loss ?? '—'}</span>
-          <b className={cn('ml-auto', tone(p.pnl ?? 0))}>{p.pnl != null ? inr(p.pnl) : '—'}</b>
-          <Button size="sm" variant="outline" onClick={() => closePv.mutate(p.symbol)} disabled={closePv.isPending}><LuX /> {p.side === 'LONG' && String(p.leverage ?? '') === '1' ? 'Sell' : 'Close'}</Button>
-        </div>
-      )) : <p className="text-sm text-muted-foreground">None open.</p>}
+        <CryptoPosCard key={String(p.id)} side={p.side} symbol={p.symbol} quantity={p.quantity} entry={p.entry_price} now={p.ltp}
+          pnl={p.pnl} stop={p.stop_loss} leverage={p.leverage}
+          action={<Button size="sm" variant="outline" onClick={() => closePv.mutate(p.symbol)} disabled={closePv.isPending}>
+            <LuX /> {p.side === 'LONG' && String(p.leverage ?? '') === '1' ? 'Sell' : 'Close'}</Button>} />
+)) : <p className="text-sm text-muted-foreground">None open.</p>}
       {closePv.error && <p className="text-sm text-destructive">{closePv.error.message}</p>}
       {st.mode === 'paper' && st.closed.length > 0 && (
         <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Closed paper trades ({st.closed.length})</summary>

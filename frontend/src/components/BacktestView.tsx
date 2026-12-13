@@ -51,9 +51,9 @@ export default function BacktestView({ result }: { result: RunResult }) {
       </Section>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="CAGR" term="cagr" value={pct(m.cagr_pct)} valueClass={m.cagr_pct >= m.benchmark_cagr_pct ? 'text-success' : 'text-destructive'} note={`Buy & hold ${pct(m.benchmark_cagr_pct)}`} />
+        <Stat label="CAGR" term="cagr" value={pct(m.cagr_pct)} valueClass={tone(m.cagr_pct)} note={`Buy & hold ${pct(m.benchmark_cagr_pct)}`} />
         <Stat label="Max drawdown" term="drawdown" value={pct(m.max_drawdown_pct)} valueClass="text-destructive" note={`Buy & hold ${pct(m.benchmark_max_drawdown_pct)}`} />
-        <Stat label="Win rate" term="win_rate" value={`${num(m.win_rate_pct)}%`} valueClass={m.win_rate_pct > m.breakeven_win_rate_pct ? 'text-success' : 'text-destructive'} note={`Break-even ${m.breakeven_win_rate_pct}%`} />
+        <Stat label="Win rate" term="win_rate" value={`${num(m.win_rate_pct)}%`} valueClass={m.win_rate_pct > m.breakeven_win_rate_pct ? 'text-success' : ''} note={`Break-even ${m.breakeven_win_rate_pct}%`} />
         <Stat label="Profit factor" term="profit_factor" value={num(m.profit_factor)} note={`Sharpe ${num(m.sharpe)}`} />
         <Stat label="Final equity" term="portfolio_value" value={inr(m.final_equity)} note={`From ${inr(m.initial_capital)}`} />
         <Stat label="Avg win / loss" term="payoff" value={`${inr(m.avg_win)} / ${inr(m.avg_loss)}`} />

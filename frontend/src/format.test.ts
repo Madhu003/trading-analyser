@@ -1,4 +1,4 @@
-import { dateTime, inr, num, pct, tone } from './format'
+import { dateTime, inr, istDate, istHour, istStamp, num, pct, tone } from './format'
 
 describe('format', () => {
   it('formats rupees with Indian grouping and no decimals', () => {
@@ -22,5 +22,23 @@ describe('format', () => {
   it('shortens ISO times', () => {
     expect(dateTime('2026-12-05T14:01:26+05:30')).toBe('2026-12-05 14:01')
     expect(dateTime(null)).toBe('')
+  })
+})
+
+describe('IST time', () => {
+  it('converts UTC / offset timestamps to IST and keeps zone-less ones', () => {
+    expect(dateTime('2026-12-13T05:00:00+00:00')).toBe('2026-12-13 10:30')
+    expect(dateTime('2026-12-13T23:45:00Z')).toBe('2026-12-14 05:15')
+    expect(dateTime('2026-12-05T14:01:26+05:30')).toBe('2026-12-05 14:01')
+    expect(dateTime('2026-12-05T14:01:26')).toBe('2026-12-05 14:01')
+    expect(dateTime('2026-12-05')).toBe('2026-12-05')
+    expect(dateTime(null)).toBe('')
+  })
+  it('uses the IST date, not the UTC one', () => {
+    expect(istDate(new Date('2026-12-12T20:00:00Z'))).toBe('2026-12-13')   // 01:30 IST next day
+    expect(istHour(new Date('2026-12-13T04:30:00Z'))).toBe(10)
+  })
+  it('formats a stamp in IST', () => {
+    expect(istStamp('2026-12-13T05:00:00+00:00')).toMatch(/13 Dec 2026, 10:30 am/i)
   })
 })

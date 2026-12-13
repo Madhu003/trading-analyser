@@ -11,13 +11,13 @@ import { useThisDevicePush } from '../components/NotificationsCard'
 import { ConnectButton } from '../components/UpstoxConnect'
 import { HORIZON_LABEL, STRATEGIES } from '../strategies'
 import { useBreakout } from '../strategies/breakout/BreakoutContext'
-import { inr, num, pct, tone } from '../format'
+import { IST, inr, istHour, istToday, num, pct, tone } from '../format'
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => istToday()
 const monthStart = () => `${today().slice(0, 7)}-01`
 
 function greeting() {
-  const h = new Date().getHours()
+  const h = istHour()
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
 }
 
@@ -181,7 +181,7 @@ export default function HomePage() {
       <div>
         <h2 className="text-xl font-semibold sm:text-2xl">{greeting()}</h2>
         <p className="text-sm text-muted-foreground">
-          {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
+          {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: IST })}
           {upstox?.connected ? ' · Upstox connected' : ''}
         </p>
       </div>

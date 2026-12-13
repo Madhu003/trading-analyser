@@ -47,7 +47,7 @@ const pwa = VitePWA({
   devOptions: { enabled: false },
 })
 
-const BUILD = new Date().toISOString().slice(0, 16).replace('T', ' ')
+const BUILD = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')   // IST wall clock
 
 export default defineConfig({
   define: { __APP_BUILD__: JSON.stringify(BUILD) },

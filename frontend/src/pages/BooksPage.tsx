@@ -20,14 +20,15 @@ import StrategyBadge from '../components/StrategyBadge'
 import Tabs from '../components/Tabs'
 import { ToneBadge } from '../components/badges'
 import { STRATEGIES, strategyName } from '../strategies'
-import { inr, num, tone } from '../format'
+import { inr, istDate, num, tone } from '../format'
 
-const iso = (d: Date): string => d.toISOString().slice(0, 10)
+const iso = (d: Date): string => d.toISOString().slice(0, 10)   // only for dates built with Date.UTC below
+const todayIst = (): string => istDate(new Date())
 type Period = 'month' | 'last' | 'fy' | 'all'
 
 /** [start, end] dates of a period (null = open-ended). */
 export function period(id: Period, now: Date = new Date()): [string | null, string | null] {
-  const y = now.getFullYear(), m = now.getMonth()
+  const [y, mm] = istDate(now).split('-').map(Number), m = mm - 1     // the month in IST
   if (id === 'month') return [iso(new Date(Date.UTC(y, m, 1))), null]
   if (id === 'last') return [iso(new Date(Date.UTC(y, m - 1, 1))), iso(new Date(Date.UTC(y, m, 0)))]
   if (id === 'fy') { const fy = m >= 3 ? y : y - 1; return [`${fy}-04-01`, `${fy + 1}-03-31`] }   // Indian financial year
@@ -36,7 +37,7 @@ export function period(id: Period, now: Date = new Date()): [string | null, stri
 const KIND_TONE: Record<BookKind, Tone> = { trade: 'muted', charge: 'danger', income: 'success', deposit: 'success', withdrawal: 'warning' }
 type EntryForm = Required<Pick<NewBookEntry, 'kind' | 'date'>> & { strategy: string; side: 'LONG' | 'SHORT'; symbol: string; qty: string; entry_price: string; exit_price: string; charges: string; amount: string; note: string }
 
-const blank = (): EntryForm => ({ kind: 'trade', date: iso(new Date()), strategy: STRATEGIES[0].id, side: 'LONG', symbol: '', qty: '',
+const blank = (): EntryForm => ({ kind: 'trade', date: todayIst(), strategy: STRATEGIES[0].id, side: 'LONG', symbol: '', qty: '',
   entry_price: '', exit_price: '', charges: '', amount: '', note: '' })
 
 function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
@@ -124,7 +125,7 @@ function exportCsv(rows: BookEntry[]) {
   const csv = toCsv(rows)
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-  a.download = `books-${iso(new Date())}.csv`
+  a.download = `books-${todayIst()}.csv`
   a.click()
   URL.revokeObjectURL(a.href)
 }

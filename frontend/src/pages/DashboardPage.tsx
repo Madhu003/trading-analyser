@@ -4,7 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import EquityChart from '../charts/EquityChart'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
-import { inr, num, pct } from '../format'
+import { inr, num, pct, tone } from '../format'
 
 import type { RunResult } from '@/types/api'
 
@@ -32,7 +32,7 @@ export default function DashboardPage({ result, onRun, running }: { result: RunR
         <Stat href="#/s/52w/backtest?tab=trades" icon={LuWallet} label="Backtest net P&L" term="net_pnl" value={inr(pf.net_pnl)}
           valueClass={pf.net_pnl >= 0 ? 'text-success' : 'text-destructive'} note={`from ${inr(pf.starting_capital)} · ${pf.total_trades} trades`} />
         <Stat href="#/s/52w/backtest?tab=report" icon={LuChartLine} label="Annual return" term="cagr" value={pct(m.cagr_pct)}
-          valueClass={m.cagr_pct >= m.benchmark_cagr_pct ? 'text-success' : 'text-destructive'}
+          valueClass={tone(m.cagr_pct)}
           note={`buy & hold ${pct(m.benchmark_cagr_pct)} · max DD ${pct(m.max_drawdown_pct)}`} />
         <Stat href="#/s/52w/backtest?tab=trust" icon={LuShieldCheck} label="Trust score" term="trust_score" value={`${t.score}/100`} note={t.verdict} />
       </div>

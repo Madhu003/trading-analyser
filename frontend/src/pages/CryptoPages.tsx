@@ -26,14 +26,16 @@ import { ToneBadge } from '../components/badges'
 import DataTable, { type Column } from '../components/DataTable'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
 import { MudrexCard, SpotHint } from '../components/MudrexConnect'
+import LiveBadge from '../components/LiveBadge'
+import CryptoPosCard from '../components/CryptoPosCard'
 import CryptoTradePanel from '../components/CryptoTradePanel'
 import Info from '../components/Info'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
-import { dateTime, inr, num, pct, tone } from '../format'
+import { dateTime, inr, istStamp, num, pct, tone } from '../format'
 
 const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT']
-const local = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—')
+const local = istStamp
 const pickForm = (c: CryptoStatus['config']): CryptoForm => ({
   symbols: c.symbols, timeframe: c.timeframe, leverage: c.leverage, risk_per_trade_pct: c.risk_per_trade_pct,
   dry_run: c.dry_run, max_margin_inr: c.max_margin_inr, style: c.style || 'futures', max_open_positions: c.max_open_positions ?? 5,
@@ -294,7 +296,7 @@ function SignalCards({ st }: { st: CryptoStatus }) {
           <div className="grid grid-cols-2 gap-x-3 text-xs text-muted-foreground tabular-nums">
             <span>Close {num(s.close)}</span><span>Trend <b className={s.trend === 'up' ? 'text-success' : 'text-destructive'}>{s.trend || '—'}</b></span>
             <span>EMA 9 / 21 {num(s.ema_fast)} / {num(s.ema_slow)}</span><span>EMA 200 {num(s.ema_trend)}</span>
-            <span>ATR {num(s.atr)}</span><span>Candle {dateTime(s.candle_time)} UTC</span>
+            <span>ATR {num(s.atr)}</span><span>Candle {dateTime(s.candle_time)} IST</span>
           </div>
         </div>
       ))}
@@ -307,20 +309,14 @@ function SignalCards({ st }: { st: CryptoStatus }) {
 function PositionList({ rows, closed }: { rows: CryptoPosition[]; closed?: boolean }) {
   if (!rows.length) return <p className="text-sm text-muted-foreground">{closed ? 'No closed trades yet.' : 'No open positions.'}</p>
   return (
-    <ul className="divide-y text-sm">
+    <div className="space-y-2">
       {rows.map((p, i) => (
-        <li key={`${p.position_id || p.id || p.symbol}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
-          <span className="flex items-center gap-2">
-            <ToneBadge tone={p.order_type === 'LONG' ? 'success' : 'danger'}>{p.order_type}</ToneBadge>
-            <b>{p.symbol}</b> <span className="text-muted-foreground tabular-nums">{p.quantity} @ {num(Number(p.entry_price))}</span>
-          </span>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {closed ? <>exit {num(Number(p.exit_price))} · {p.reason} · <b className={tone(p.pnl)}>{inr(p.pnl)}</b></>
-              : <>stop {p.stoploss?.price || '—'}{p.leverage ? ` · ${p.leverage}x` : ''}{p.unrealized_pnl ? <> · <b className={tone(Number(p.unrealized_pnl))}>{p.unrealized_pnl}</b></> : null}</>}
-          </span>
-        </li>
+        <CryptoPosCard key={`${p.position_id || p.id || p.symbol}-${i}`} side={p.order_type} symbol={p.symbol} quantity={p.quantity}
+          entry={Number(p.entry_price)} now={closed ? Number(p.exit_price) : undefined}
+          pnl={closed ? p.pnl : p.unrealized_pnl ? Number(p.unrealized_pnl) : null}
+          stop={closed ? undefined : p.stoploss?.price} leverage={p.leverage} note={closed ? p.reason : undefined} />
       ))}
-    </ul>
+    </div>
   )
 }
 
@@ -388,12 +384,17 @@ function RunningPanel({ st }: { st: CryptoStatus }) {
     }),
   })
   const c = st.config
+  // P&L of this run: dry run = virtual balance change since the start + open positions; live = open positions
+  // (Mudrex gives no per-run realised total, so it is the open P&L only)
+  const openPnl = (live ? st.account?.positions || [] : Object.values(st.paper?.positions || {}))
+    .reduce((a, p) => a + (Number(p.unrealized_pnl) || 0), 0)
+  const sinceStart = live ? (st.account?.positions ? openPnl : null) : st.paper ? st.paper.balance - st.paper.start_balance + openPnl : null
   const stopButtons = <>
     <Button size="sm" variant="outline" onClick={() => ask(false)}><LuSquare /> Stop</Button>
     <Button size="sm" variant="destructive" onClick={() => ask(true)}>Stop & close all</Button>
   </>
   return (
-    <Section title={<span className="flex flex-wrap items-center gap-2">Bot running {live ? <ToneBadge tone="danger">LIVE</ToneBadge> : <ToneBadge tone="warning">dry run</ToneBadge>}{st.config.style === 'spot' && <ToneBadge tone="success">coins · long only 1x</ToneBadge>}</span>}
+    <Section title={<span className="flex flex-wrap items-center gap-2">Bot running {live ? <LiveBadge /> : <ToneBadge tone="warning">dry run</ToneBadge>}{st.config.style === 'spot' && <ToneBadge tone="success">coins · long only 1x</ToneBadge>}</span>}
       description={<span className="block min-w-0 space-y-0.5">
         <CoinLine symbols={c.symbols} />
         <span className="block">{c.timeframe} · {c.leverage}x isolated · risk {c.risk_per_trade_pct}% · max {inr(c.max_margin_inr)} margin
@@ -405,6 +406,8 @@ function RunningPanel({ st }: { st: CryptoStatus }) {
         <span className="text-muted-foreground">Started <b className="text-foreground">{local(st.bot.started_at)}</b></span>
         <span className="text-muted-foreground">Last check <b className="text-foreground">{local(st.bot.last_tick)}</b></span>
         <span className="text-muted-foreground">Next check <b className="text-foreground">{local(st.bot.next_tick)}</b></span>
+        <span className="text-muted-foreground">{live ? 'Open P&L' : 'P&L since start'}{' '}
+          <b className={sinceStart == null ? 'text-foreground' : tone(sinceStart)}>{sinceStart == null ? '—' : inr(sinceStart)}</b></span>
       </div>
       {!st.runner.alive && (
         <Alert className="mt-3"><LuTriangleAlert /><AlertTitle>Runner not seen in the last 2 minutes</AlertTitle>
@@ -427,8 +430,8 @@ export function CryptoTodayPage() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Bot" value={running ? (st.bot.mode === 'live' ? 'Live' : 'Dry run') : 'Stopped'}
-          valueClass={running ? (st.bot.mode === 'live' ? 'text-destructive' : 'text-warning') : 'text-muted-foreground'} note={running ? `next check ${local(st.bot.next_tick)}` : 'not trading'} />
+        <Stat label="Bot" value={running ? (st.bot.mode === 'live' ? <LiveBadge className="px-3 py-1 text-base">Live</LiveBadge> : 'Dry run') : 'Stopped'}
+          valueClass={running ? 'text-warning' : 'text-muted-foreground'} note={running ? `next check ${local(st.bot.next_tick)}` : 'not trading'} />
         <Stat label="Mudrex" value={st.connection.connected ? 'Connected' : 'Not connected'} icon={LuKeyRound}
           note={st.connection.hint ? `secret ${st.connection.hint}` : 'connect in Rules & settings'} href={systemHref('crypto', 'rules')} />
         <Stat label="Futures balance" value={acct?.balance != null ? inr(acct.balance) : '—'}
@@ -443,10 +446,12 @@ export function CryptoTodayPage() {
       <Section title="Latest closed candle" description="What the rules say right now, per coin (updated each check).">
         {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
       </Section>
-      <Section title={`Open positions${dry ? ' (dry run)' : ''}`} term="crypto_stop"
-        actions={<Button size="sm" variant="ghost" asChild><a href={systemHref('crypto', 'positions')}>All positions</a></Button>}>
-        <PositionList rows={openRows} />
-      </Section>
+      {dry && (
+        <Section title="Bot dry-run positions" term="crypto_dry_run"
+          actions={<Button size="sm" variant="ghost" asChild><a href={systemHref('crypto', 'positions')}>All positions</a></Button>}>
+          <PositionList rows={openRows} />
+        </Section>
+      )}
       <Section title="Activity" description="Every candle, signal, order payload and error (also in the server’s trading_bot.log).">
         <ActivityLog events={st.events} />
       </Section>
@@ -463,12 +468,7 @@ export function CryptoPositionsPage() {
   return (
     <div className="space-y-4">
       <CryptoTradePanel ticket={false} />
-      <Section title="Mudrex futures positions" term="crypto_stop" description="Live positions in your INR futures wallet, each with its exchange stop-loss.">
-        {st.account?.error ? <p className="text-sm text-destructive break-words">{st.account.error}</p>
-          : st.connection.connected ? <PositionList rows={st.account?.positions || []} />
-            : <p className="text-sm text-muted-foreground">Mudrex not connected. <a className="text-primary underline-offset-4 hover:underline" href={systemHref('crypto', 'rules')}>Connect Mudrex</a></p>}
-      </Section>
-      <Section title="Dry-run positions" term="crypto_dry_run"
+      <Section title="Bot dry-run positions" term="crypto_dry_run"
         description={paper ? `Virtual balance ${inr(paper.balance)} (started at ${inr(paper.start_balance)})` : 'Shown once a dry run has started.'}>
         <PositionList rows={Object.values(paper?.positions || {})} />
         <div className="mt-4"><h4 className="mb-1 text-sm font-medium">Closed</h4><PositionList rows={paper?.closed || []} closed /></div>
@@ -612,7 +612,7 @@ export function CryptoSummary() {
   if (!st) return null
   return (
     <div className="space-y-1 text-sm">
-      <p>{st.bot.running ? <><b className={st.bot.mode === 'live' ? 'text-destructive' : 'text-warning'}>{st.bot.mode === 'live' ? 'Live' : 'Dry run'}</b> on {st.config.symbols.join(', ')}</> : <span className="text-muted-foreground">Bot stopped</span>}</p>
+      <p>{st.bot.running ? <>{st.bot.mode === 'live' ? <LiveBadge>Live</LiveBadge> : <b className="text-warning">Dry run</b>} on {st.config.symbols.join(', ')}</> : <span className="text-muted-foreground">Bot stopped</span>}</p>
       <p className="text-muted-foreground">Mudrex {st.connection.connected ? `connected (${st.connection.hint})` : 'not connected'}</p>
     </div>
   )

@@ -17,7 +17,7 @@ import StaleNotice from '../components/StaleNotice'
 import { changedSettings } from '@/lib/settingsDiff'
 import { cn } from '@/lib/utils'
 import { ToneBadge } from '../components/badges'
-import { inr, num, pct, tone } from '../format'
+import { dateTime, inr, num, pct, tone } from '../format'
 
 const REASON_TONE: Record<string, Tone> = { 'Stop-loss': 'danger', Target: 'success', 'End-of-day square-off': 'warning' }
 
@@ -81,7 +81,7 @@ export default function EmaBacktestPage() {
         <div className={cn('space-y-4 transition-opacity', (changed.length || bt.isPending) && 'opacity-50')}>
           <p className="text-xs text-muted-foreground">
             {rs.symbol} · {rs.fast}/{rs.slow} EMA on {rs.timeframe} candles · {m.first_bar.replace('T', ' ')} → {m.last_bar.replace('T', ' ')} ·
-            {' '}{m.bars.toLocaleString('en-IN')} candles · run {r.run_at.replace('T', ' ').slice(0, 16)}
+            {' '}{m.bars.toLocaleString('en-IN')} candles · run {dateTime(r.run_at)} IST
           </p>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Stat label="Net P&L (after costs)" value={inr(m.net_pnl)} valueClass={tone(m.net_pnl)}

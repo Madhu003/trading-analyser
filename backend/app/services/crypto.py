@@ -328,12 +328,12 @@ class CryptoService:
                  "REAL money — orders go to your Mudrex futures account by themselves, 24/7, without asking again")
         steps = [
             f"{money}",
-            (f"COIN-STYLE (spot-like): every {cfg.timeframe} candle close (UTC, +2 s), for {', '.join(cfg.symbols)}: BUY when EMA "
+            (f"COIN-STYLE (spot-like): every {cfg.timeframe} candle close (+2 s), for {', '.join(cfg.symbols)}: BUY when EMA "
              f"{cfg.ema_fast} crosses above EMA {cfg.ema_slow} and the close is above EMA {cfg.ema_trend}; SELL back to cash on the "
              f"bearish crossover. Never short, 1x only (no borrowed money). Runs on Mudrex futures (its API has no spot orders), "
              f"so small funding fees apply")
             if cfg.spot else
-            (f"Every {cfg.timeframe} candle close (UTC, +2 s), for {', '.join(cfg.symbols)}: LONG when EMA {cfg.ema_fast} crosses above "
+            (f"Every {cfg.timeframe} candle close (+2 s), for {', '.join(cfg.symbols)}: LONG when EMA {cfg.ema_fast} crosses above "
              f"EMA {cfg.ema_slow} and the close is above EMA {cfg.ema_trend}; SHORT on the opposite"),
             f"Each order carries an exchange stop-loss {cfg.atr_stop_mult:g} × ATR({cfg.atr_period}) away"
             + (f", kept between {cfg.stop_min_pct:g}% and {cfg.stop_max_pct:g}% of the price" if cfg.stop_min_pct else "")

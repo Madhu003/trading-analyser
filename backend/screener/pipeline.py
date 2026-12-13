@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 
 from .backtest import Backtester
-from .constants import LOGGER_NAME, DataSource, Limits
+from .constants import IST, LOGGER_NAME, DataSource, Limits
 from .data import MarketData
 from .repositories import Repositories
 from .report import ConsoleReport, ResultSerializer
@@ -54,7 +54,7 @@ class ScreenerPipeline:
         regime, market = self.strategy.market_regime(prices, self.market.market_index())
 
         result = {
-            "run_at": datetime.now().isoformat(timespec="seconds"),
+            "run_at": datetime.now(IST).isoformat(timespec="seconds"),   # IST, with its offset (the server clock is UTC)
             "data_source": source,
             "live_prices": bool(live),
             "settings": s.public_dict(),

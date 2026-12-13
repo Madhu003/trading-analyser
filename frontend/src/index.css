@@ -177,3 +177,7 @@
   [data-sonner-toaster] { left: 8px !important; right: 8px !important; width: auto !important; max-width: calc(100vw - 16px) !important; transform: none !important; }
   [data-sonner-toaster] [data-sonner-toast] { width: 100% !important; }
 }
+
+/* page containers (mx-auto max-w-* inside <main>) are exactly the screen wide: an auto-margin item in a flex column
+   otherwise sizes to its widest unbreakable content and pushes every card past the right edge of the phone */
+main > :where(div) { width: 100%; min-width: 0; }

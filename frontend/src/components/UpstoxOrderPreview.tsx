@@ -107,7 +107,7 @@ export default function UpstoxOrderPreview({ row, settings, onClose }: { row: Si
   const ltp = liveQ?.ltp ?? quote.data?.[row.symbol] ?? null
   const p = upstoxPlan(row, ltp, settings)
   const [tab, setTab] = useState<string>('gtt')
-  const validTill = new Date(Date.now() + 365 * 864e5).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+  const validTill = new Date(Date.now() + 365 * 864e5).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 
   const summary = [
     `${row.symbol} (NSE) — Upstox → Place Order → GTT`,

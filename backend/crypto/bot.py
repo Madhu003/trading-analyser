@@ -34,6 +34,8 @@ from typing import Any, Callable
 
 import pandas as pd
 
+from screener.constants import IST
+
 from .backtester import add_indicators, closed_only, fetch_klines, http_status, latest_signal, with_backoff
 from .config import (
     CANDLE_CLOSE_DELAY_S, DRY_RUN_BALANCE_INR, MAX_LEVERAGE, CryptoConfig, api_secret, setup_logging,
@@ -461,7 +463,7 @@ class CryptoBot:
         what = ("bullish 9/21 crossover" if sig["cross_up"] else "bearish 9/21 crossover" if sig["cross_down"] else "no crossover")
         quiet = not (sig["entry"] or sig["cross_up"] or sig["cross_down"] or pos)
         if not (quiet and len(cfg.symbols) > 10):   # many coins: log only crossovers / open positions
-            self.event(st, f"Candle {candle[11:16]} UTC closed {sig['close']:,} · {what} · trend {sig['trend']} "
+            self.event(st, f"Candle {pd.Timestamp(candle).tz_convert(IST):%H:%M} IST closed {sig['close']:,} · {what} · trend {sig['trend']} "
                        f"(EMA200 {sig['ema_trend']:,.2f}) · position {side or 'none'}"
                        + (f" → {sig['entry']} signal" if sig["entry"] else ""), "signal" if sig["entry"] or sig["cross_up"] or sig["cross_down"] else "info", sym,
                    {k: sig[k] for k in ("ema_fast", "ema_slow", "ema_trend", "atr")})
