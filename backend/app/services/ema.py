@@ -5,18 +5,21 @@ import json
 import logging
 import math
 import threading
-from datetime import date, timedelta
+import uuid
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from screener.constants import LOGGER_NAME
+from screener.constants import IST, LOGGER_NAME
 from screener.ema import INDICES, TIMEFRAMES, CandleSource, EmaBacktester, EmaSettings, EmaSignal
 from screener.repositories import Repositories
 from screener.settings import Settings
 from screener.universe import Universe
 
-from ..errors import AppError, Conflict, NotFound, Unauthorized, Unprocessable
+from ..errors import AppError, BadRequest, Conflict, NotFound, Unauthorized, Unprocessable
 
 log = logging.getLogger(LOGGER_NAME)
+CONFIGS_KEY = "ema_saved_configs"          # kv: configurations saved from backtests (JSON list)
+MAX_CONFIGS = 50
 LAST_BACKTEST_KEY = "ema_last_backtest"   # kv: the latest backtest result (JSON)
 SESSION_MINUTES = 375                     # 9:15 – 15:30
 
@@ -35,6 +38,8 @@ def _calendar_days(bars: int, timeframe: str) -> int:
 
 class EmaService:
     _lock = threading.Lock()   # one backtest at a time (Upstox rate limits)
+    _lock_cfg = threading.Lock()
+    _cancel = threading.Event()   # set by cancel_backtest(); the running backtest stops at the next stock / step
 
     def __init__(self, settings: Settings, repos: Repositories):
         self.settings, self.repos = settings, repos
@@ -80,10 +85,13 @@ class EmaService:
             raise Unprocessable("backtest_start is after backtest_end")
         if not self._lock.acquire(blocking=False):
             raise Conflict("An EMA backtest is already running")
+        self._cancel.clear()
         try:
             warmup = _calendar_days(s.slow * 3, s.timeframe)
             fetch_from = (date.fromisoformat(s.start) - timedelta(days=warmup)).isoformat()
             df = self._candles(s, fetch_from, s.end)
+            if self._cancel.is_set():
+                raise BadRequest("Backtest cancelled")
             try:
                 result = EmaBacktester(s).run(df)
             except ValueError as exc:
@@ -96,6 +104,47 @@ class EmaService:
             log.warning("[EMA] couldn't save the backtest: %s", exc)
             result["storage_error"] = str(exc)
         return result
+
+    def cancel_backtest(self) -> dict:
+        """Stop the EMA backtest that is running (it ends at the next stock / step). Nothing else is affected."""
+        running = self._lock.locked()
+        if running:
+            self._cancel.set()
+        return {"cancelled": running}
+
+    # ---------------------------------------------------------------- saved configurations (backtest -> autopilot)
+    def configs(self) -> list[dict]:
+        value, _ = self.repos.kv.get(CONFIGS_KEY)
+        try:
+            data = json.loads(value) if value else []
+        except ValueError:
+            data = []
+        return data if isinstance(data, list) else []
+
+    def save_config(self, body: dict[str, Any]) -> list[dict]:
+        """Keep a backtest's settings, its stocks and its headline results under a name (same name = replaced)."""
+        name = str(body.get("name") or "").strip()[:60]
+        if not name:
+            raise Unprocessable("give the configuration a name")
+        s = self._parse(body.get("settings"))
+        stocks = [{"key": str(x["key"]), "symbol": str(x.get("symbol") or x["key"])}
+                  for x in (body.get("stocks") or []) if isinstance(x, dict) and x.get("key")][:500]
+        if not stocks:
+            stocks = [{"key": s.instrument_key, "symbol": s.symbol}]
+        item = {"id": uuid.uuid4().hex[:10], "name": name, "settings": s.to_dict(), "stocks": stocks,
+                "results": body.get("results") if isinstance(body.get("results"), dict) else {},
+                "saved_at": datetime.now(IST).isoformat(timespec="seconds")}
+        with self._lock_cfg:
+            items = [c for c in self.configs() if c.get("name") != name]
+            items.insert(0, item)
+            self.repos.kv.set(CONFIGS_KEY, json.dumps(items[:MAX_CONFIGS]))
+        return items[:MAX_CONFIGS]
+
+    def delete_config(self, config_id: str) -> list[dict]:
+        with self._lock_cfg:
+            items = [c for c in self.configs() if c.get("id") != config_id]
+            self.repos.kv.set(CONFIGS_KEY, json.dumps(items))
+        return items
 
     # ---------------------------------------------------------------- a whole list at once
     MAX_SCAN = 150
@@ -115,10 +164,15 @@ class EmaService:
         base = dict(body.get("settings") or {})
         if kind == "backtest" and not self._lock.acquire(blocking=False):
             raise Conflict("An EMA backtest is already running")
+        if kind == "backtest":
+            self._cancel.clear()
 
         def one(x: dict[str, Any]) -> dict[str, Any]:
             raw = {**base, "instrument_key": x["key"], "symbol": x.get("symbol") or x["key"]}
             row: dict[str, Any] = {"key": x["key"], "symbol": raw["symbol"]}
+            if kind == "backtest" and self._cancel.is_set():
+                row["error"] = "cancelled"
+                return row
             try:
                 if kind == "signal":
                     r = self.signal(raw)
@@ -143,6 +197,8 @@ class EmaService:
         finally:
             if kind == "backtest":
                 self._lock.release()
+        if kind == "backtest" and self._cancel.is_set():
+            raise BadRequest("Backtest cancelled")
         ok = [r for r in rows if "error" not in r]
         out: dict[str, Any] = {"kind": kind, "settings": self._parse({**base, "instrument_key": stocks[0]["key"]}).to_dict(),
                                "rows": rows, "failed": len(rows) - len(ok)}

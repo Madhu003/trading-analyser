@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { LuLoaderCircle, LuSearch, LuX } from 'react-icons/lu'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { LuChevronDown, LuLoaderCircle, LuSearch, LuX } from 'react-icons/lu'
 import type { Instrument, PlanInstrument } from '@/types/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -161,6 +161,77 @@ export function StockMultiPicker({ value, onChange, max }: { value: PlanInstrume
         </ul>
       </div>
       <p className="text-xs text-muted-foreground">{limited ? `${value.length} of ${max} picked` : `${value.length} picked`} · stocks are bought as intraday shares (long only), indices with options (call on bullish, put on bearish).</p>
+    </div>
+  )
+}
+
+/** Stock dropdown with tick boxes: pick one, several or the whole list (backtest). */
+export function InstrumentMultiSelect({ picked, onChange }: { picked: PlanInstrument[]; onChange: (v: PlanInstrument[]) => void }) {
+  const [list, setList] = useListChoice()
+  const cat = useIndexCatalogue().data
+  const { items, loading, error } = useListInstruments(list)
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', away)
+    return () => document.removeEventListener('mousedown', away)
+  }, [open])
+  const chosen = useMemo(() => new Set(picked.map((x) => x.key)), [picked])
+  const shown = items.filter((x) => !q || `${x.symbol} ${x.name}`.toLowerCase().includes(q.toLowerCase()))
+  const listName = (cat?.lists || []).find((x) => x.id === list)?.name || 'list'
+  const toggle = (x: Instrument) => onChange(chosen.has(x.key) ? picked.filter((v) => v.key !== x.key) : [...picked, { key: x.key, symbol: x.symbol }])
+  const allShown = shown.length > 0 && shown.every((x) => chosen.has(x.key))
+  const label = picked.length === 0 ? 'Pick stocks' : picked.length === 1 ? picked[0].symbol
+    : list !== INDICES_LIST && picked.length === items.length ? `All ${listName} (${picked.length})` : `${picked.length} stocks`
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-1.5">
+        <Label className="text-xs text-muted-foreground">List</Label>
+        <ListSelect list={list} onChange={(id) => { setList(id); onChange([]) }} />
+      </div>
+      <div className="grid gap-1.5" ref={box}>
+        <Label className="text-xs text-muted-foreground">{list === INDICES_LIST ? 'Indices' : 'Stocks'} (pick one or more)</Label>
+        <div className="relative">
+          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+            className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 text-sm pointer-coarse:h-10">
+            <span className="truncate">{loading ? 'Loading…' : label}</span>
+            <LuChevronDown className="size-4 shrink-0 opacity-50" />
+          </button>
+          {open && (
+            <div className="absolute z-50 mt-1 w-full min-w-64 rounded-md border bg-popover p-2 shadow-md">
+              <div className="relative mb-2">
+                <LuSearch className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="pl-8" autoFocus />
+              </div>
+              <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                <Button type="button" variant="outline" size="sm" disabled={!shown.length}
+                  onClick={() => onChange(allShown ? picked.filter((v) => !shown.some((x) => x.key === v.key))
+                    : [...picked, ...shown.filter((x) => !chosen.has(x.key)).map((x) => ({ key: x.key, symbol: x.symbol }))])}>
+                  {allShown ? 'Unselect' : 'Select all'} {shown.length}{q ? ' shown' : ''}
+                </Button>
+                <span className="text-muted-foreground">{picked.length} picked</span>
+                {picked.length > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>Clear</Button>}
+              </div>
+              <ul className="max-h-64 divide-y overflow-y-auto rounded border">
+                {shown.map((x) => (
+                  <li key={x.key}>
+                    <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted/50">
+                      <Checkbox checked={chosen.has(x.key)} onCheckedChange={() => toggle(x)} />
+                      <span className="font-medium">{x.symbol}</span>
+                      <span className="truncate text-muted-foreground">{x.name}</span>
+                    </label>
+                  </li>
+                ))}
+                {!shown.length && <li className="p-3 text-sm text-muted-foreground">No match</li>}
+              </ul>
+            </div>
+          )}
+        </div>
+        {error && <p className="text-xs text-destructive">{error.message}</p>}
+      </div>
     </div>
   )
 }

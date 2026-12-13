@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import type { EmaSettings, EmaSummary } from '@/types/api'
 import type { Tone } from '../components/badges'
-import { LuChevronDown, LuChevronUp, LuLoaderCircle, LuPlay, LuRotateCcw } from 'react-icons/lu'
+import { LuBan, LuChevronDown, LuChevronUp, LuLoaderCircle, LuPlay, LuRotateCcw } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
+import { useMutation } from '@tanstack/react-query'
+import { api } from '../api/client'
 import { useEmaBacktest, useEmaLatest, useEmaScanBacktest } from '../api/queries'
 import EmaChart from '../charts/EmaChart'
 import EquityChart from '../charts/EquityChart'
 import DataTable from '../components/DataTable'
+import { SaveConfig } from '../components/SavedConfigs'
 import { BacktestScanResult, useAllStocks } from '../components/EmaScan'
 import { isAllKey } from '../components/StockPicker'
 import EmaSettingsForm, { useEmaSettings } from '../components/EmaSettingsForm'
@@ -28,8 +31,15 @@ export default function EmaBacktestPage() {
   const latest = useEmaLatest()
   const bt = useEmaBacktest()
   const scan = useEmaScanBacktest()
-  const { stocks } = useAllStocks()
-  const all = !!settings && isAllKey(String(settings.instrument_key))
+  const cancel = useMutation({
+    mutationFn: api.ema.cancelBacktest,
+    onSuccess: (res) => toast.success(res.cancelled ? 'Cancelling the backtest…' : 'No backtest is running'),
+    onError: (e) => toast.error('Couldn’t cancel', { description: e.message }),
+  })
+  const listStocks = useAllStocks().stocks
+  const picked = settings?.stocks || []
+  const stocks = settings && isAllKey(String(settings.instrument_key)) && !picked.length ? listStocks : picked
+  const all = stocks.length > 1
   const [open, setOpen] = useState(!latest.data)
   const r = bt.data || latest.data
 
@@ -37,7 +47,7 @@ export default function EmaBacktestPage() {
     if (!settings) return
     if (all) {
       const sid = toast.loading(`Backtesting ${stocks.length} stocks…`, { description: 'Downloading candles from Upstox the first time can take a few minutes.' })
-      scan.mutate({ kind: 'backtest', settings, stocks }, {
+      scan.mutate({ kind: 'backtest', settings: { ...settings, stocks: undefined }, stocks }, {
         onSuccess: (res) => toast.success('Backtest done', { id: sid, description: `${res.totals?.stocks} stocks · net ${pnlInr(res.totals?.net_pnl)}` }),
         onError: (e) => toast.error('Backtest failed', { id: sid, description: e.message }),
       })
@@ -60,9 +70,10 @@ export default function EmaBacktestPage() {
   return (
     <div className="space-y-4">
       <Section title="Backtest settings"
-        description={`${all ? `All ${stocks.length} stocks` : settings.symbol} · ${settings.fast}/${settings.slow} EMA · ${settings.timeframe} · ${settings.mode === 'long_only' ? 'long only' : 'long + short'} · ${settings.sizing === 'fixed' ? `qty ${settings.quantity}` : `${settings.position_pct}% of ₹${Number(settings.capital).toLocaleString('en-IN')}`}`}
+        description={`${all ? `${stocks.length} stocks` : settings.symbol} · ${settings.fast}/${settings.slow} EMA · ${settings.timeframe} · ${settings.mode === 'long_only' ? 'long only' : 'long + short'} · ${settings.sizing === 'fixed' ? `qty ${settings.quantity}` : `${settings.position_pct}% of ₹${Number(settings.capital).toLocaleString('en-IN')}`}`}
         actions={<>
           <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>{open ? <LuChevronUp /> : <LuChevronDown />}<span className="hidden sm:inline">{open ? 'Hide' : 'Edit'}</span></Button>
+          {(bt.isPending || scan.isPending) && <Button size="sm" variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}><LuBan /> Cancel</Button>}
           <Button size="sm" onClick={run} disabled={bt.isPending || scan.isPending}>{bt.isPending || scan.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} Run</Button>
         </>}>
         {open && (
@@ -73,9 +84,32 @@ export default function EmaBacktestPage() {
         )}
       </Section>
 
-      {all && scan.error && <UpstoxError error={scan.error} />}
+      {[bt.error, scan.error].some((e) => e?.message.includes('already running')) && (
+        <Alert>
+          <AlertTitle>A backtest is still running</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            An earlier run (maybe from a page you left) is still going on the server.
+            <Button size="sm" variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}><LuBan /> Cancel it</Button>
+            then press Run again in a few seconds.
+          </AlertDescription>
+        </Alert>
+      )}
+      {all && scan.error && !scan.error.message.includes('already running') && <UpstoxError error={scan.error} />}
       {all && scan.isPending && <div className="flex items-center justify-center gap-2 p-8 text-muted-foreground"><LuLoaderCircle className="size-5 animate-spin" /> Backtesting {stocks.length} stocks… this can take a few minutes the first time.</div>}
-      {all && scan.data && <BacktestScanResult r={scan.data} />}
+      {all && scan.data && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Happy with it? Save these settings and stocks to use them when you set up the Autopilot.</p>
+            <SaveConfig build={() => {
+              const d = scan.data, t = d?.totals
+              if (!d || !t) return null
+              return { settings: d.settings, stocks: d.rows.map((x) => ({ key: x.key, symbol: x.symbol })),
+                results: { net_pnl: t.net_pnl, trades: t.trades, stocks: t.stocks, profitable: t.profitable, from: d.settings.backtest_start, to: d.settings.backtest_end } }
+            }} />
+          </div>
+          <BacktestScanResult r={scan.data} />
+        </>
+      )}
       {all && !scan.data && !scan.isPending && (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-8">
           <p className="text-muted-foreground">Backtest every stock of the list with these settings. Each stock trades on its own capital.</p>
@@ -83,7 +117,7 @@ export default function EmaBacktestPage() {
         </div>
       )}
 
-      {!all && bt.error && <UpstoxError error={bt.error} />}
+      {!all && bt.error && !bt.error.message.includes('already running') && <UpstoxError error={bt.error} />}
 
       {!all && !r && !bt.isPending && (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-8">
@@ -102,6 +136,12 @@ export default function EmaBacktestPage() {
 
       {!all && r && (
         <div className={cn('space-y-4 transition-opacity', (changed.length || bt.isPending) && 'opacity-50')}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Happy with it? Save these settings to use them when you set up the Autopilot.</p>
+            <SaveConfig build={() => ({ settings: rs, stocks: [{ key: rs.instrument_key, symbol: rs.symbol }],
+              results: { net_pnl: m.net_pnl, return_pct: m.return_pct, win_rate_pct: m.win_rate_pct, trades: m.trades, profit_factor: m.profit_factor,
+                max_drawdown_pct: m.max_drawdown_pct, benchmark_return_pct: m.benchmark_return_pct, from: m.first_bar, to: m.last_bar, run_at: r.run_at } })} />
+          </div>
           <p className="text-xs text-muted-foreground">
             {rs.symbol} · {rs.fast}/{rs.slow} EMA on {rs.timeframe} candles · {m.first_bar.replace('T', ' ')} → {m.last_bar.replace('T', ' ')} ·
             {' '}{m.bars.toLocaleString('en-IN')} candles · run {dateTime(r.run_at)} IST

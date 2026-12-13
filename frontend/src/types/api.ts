@@ -525,7 +525,7 @@ export interface EmaSettings {
   backtest_end: string
 }
 /** What the settings form holds: any field may be blank while typing. */
-export type EmaSettingsForm = { [K in keyof EmaSettings]: EmaSettings[K] | '' }
+export type EmaSettingsForm = { [K in keyof EmaSettings]: EmaSettings[K] | '' } & { stocks?: { key: string; symbol: string }[] }
 
 export interface Instrument { key: string; symbol: string; name: string }
 export interface TimeframeOption { value: EmaTimeframe; label: string; intraday: boolean }
@@ -1020,3 +1020,13 @@ export interface EmaScanResult {
   totals?: { stocks: number; trades: number; net_pnl: number; profitable: number }
 }
 export interface EmaScanRequest { kind: 'signal' | 'backtest'; settings: EmaSettingsForm | EmaSignalRequest; stocks: { key: string; symbol: string }[] }
+
+/** A backtest's settings + stocks + headline results, saved to use later in the Autopilot. */
+export interface SavedEmaConfig {
+  id: string; name: string; saved_at: string
+  settings: EmaSettings
+  stocks: { key: string; symbol: string }[]
+  results: { net_pnl?: number; return_pct?: number; win_rate_pct?: number | null; trades?: number; profit_factor?: number | null
+    max_drawdown_pct?: number; benchmark_return_pct?: number; stocks?: number; profitable?: number; from?: string; to?: string; run_at?: string }
+}
+export interface SaveEmaConfigRequest { name: string; settings: EmaSettings | EmaSettingsForm; stocks: { key: string; symbol: string }[]; results: SavedEmaConfig['results'] }

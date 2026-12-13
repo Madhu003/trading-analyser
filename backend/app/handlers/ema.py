@@ -31,6 +31,26 @@ def scan(body: dict[str, Any] = Body(...), svc: EmaService = Depends(get_ema_ser
     return svc.scan(body)
 
 
+@router.post("/backtest/cancel", summary="Cancel the EMA backtest that is running")
+def cancel(svc: EmaService = Depends(get_ema_service)) -> dict[str, Any]:
+    return svc.cancel_backtest()
+
+
+@router.get("/configs", summary="Configurations saved from backtests")
+def configs(svc: EmaService = Depends(get_ema_service)) -> list[dict[str, Any]]:
+    return svc.configs()
+
+
+@router.post("/configs", summary="Save a backtest's settings + stocks + results under a name (body: {name, settings, stocks, results})")
+def save_config(body: dict[str, Any] = Body(...), svc: EmaService = Depends(get_ema_service)) -> list[dict[str, Any]]:
+    return svc.save_config(body)
+
+
+@router.delete("/configs/{config_id}", summary="Delete a saved configuration")
+def delete_config(config_id: str, svc: EmaService = Depends(get_ema_service)) -> list[dict[str, Any]]:
+    return svc.delete_config(config_id)
+
+
 @router.get("/backtest/latest", summary="The latest saved EMA backtest")
 def latest(svc: EmaService = Depends(get_ema_service)) -> dict[str, Any]:
     return svc.last_backtest()

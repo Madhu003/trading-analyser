@@ -4,7 +4,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { InstrumentSelect } from './StockPicker'
+import { InstrumentMultiSelect, InstrumentSelect, isAllKey, useListChoice, useListInstruments } from './StockPicker'
 import { useEmaOptions } from '../api/queries'
 
 const STORE = 'ema-settings'
@@ -68,13 +68,38 @@ export function InstrumentPicker({ settings, update, options, allowAll }: FormPr
   )
 }
 
+/** Backtest/settings: pick one stock, several, or the whole list. */
+function StockPick({ settings, update, options }: FormProps) {
+  const [list] = useListChoice()
+  const { items } = useListInstruments(list)
+  const all = isAllKey(String(settings.instrument_key))
+  // an older "All stocks" choice becomes a real, editable pick
+  const picked = settings.stocks?.length ? settings.stocks
+    : all ? items.map((x) => ({ key: x.key, symbol: x.symbol }))
+    : [{ key: String(settings.instrument_key), symbol: String(settings.symbol) }]
+  return (
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <InstrumentMultiSelect picked={picked}
+        onChange={(v) => update(v.length ? { stocks: v, instrument_key: v[0].key, symbol: v[0].symbol } : { stocks: [] })} />
+      <Field label="Candle timeframe">
+        <Select value={String(settings.timeframe)} onValueChange={(t) => update({ timeframe: t as EmaSettings['timeframe'] })}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {(options?.timeframes || []).map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+    </div>
+  )
+}
+
 /** Every backtest knob. */
 export default function EmaSettingsForm({ settings, update, options }: FormProps) {
   const intraday = (options?.timeframes || []).find((t) => t.value === settings.timeframe)?.intraday
   const set = <K extends keyof EmaSettings>(key: K) => (v: EmaForm[K]) => update({ [key]: v } as Patch)
   return (
     <div className="space-y-4">
-      <InstrumentPicker settings={settings} update={update} options={options} allowAll />
+      <StockPick settings={settings} update={update} options={options} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Field label="Fast EMA"><NumberInput value={settings.fast} onChange={set('fast')} min={1} /></Field>
         <Field label="Slow EMA"><NumberInput value={settings.slow} onChange={set('slow')} min={2} /></Field>

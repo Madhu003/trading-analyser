@@ -15,7 +15,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient, type QueryKey } fro
 import { toast } from '@/lib/toast'
 import { disablePush, enablePush } from '@/lib/push'
 import type { StorageGroup, TradingMode } from '@/constants'
-import type { ApiError, EmaScanRequest, EmaSettings, EmaSettingsForm, EmaSignalRequest, EquityBuyRequest, OptionBuyRequest, PlanConfig, PlanForm, RunResult } from '@/types/api'
+import type { ApiError, SaveEmaConfigRequest, EmaScanRequest, EmaSettings, EmaSettingsForm, EmaSignalRequest, EquityBuyRequest, OptionBuyRequest, PlanConfig, PlanForm, RunResult } from '@/types/api'
 import { api } from './client'
 
 const noRetryOnClientError = (count: number, err: ApiError) =>
@@ -187,6 +187,15 @@ export const useEmaScanSignals = (req: EmaScanRequest | null) => useQuery({
   queryKey: ['ema', 'scan', req], queryFn: () => api.ema.scan(req as EmaScanRequest), enabled: !!req, ...LIVE(5 * 60_000),
 })
 export const useEmaScanBacktest = () => useMutation({ mutationFn: (req: EmaScanRequest) => api.ema.scan(req) })
+export const useEmaConfigs = () => useQuery({ queryKey: ['ema', 'configs'], queryFn: api.ema.configs })
+export function useEmaConfigActions() {
+  const qc = useQueryClient()
+  const put = (items: unknown) => qc.setQueryData(['ema', 'configs'], items)
+  return {
+    save: useMutation({ mutationFn: (b: SaveEmaConfigRequest) => api.ema.saveConfig(b), onSuccess: put }),
+    remove: useMutation({ mutationFn: (id: string) => api.ema.deleteConfig(id), onSuccess: put }),
+  }
+}
 export const useEmaLatest = () => useQuery({ queryKey: keys.emaLatest, queryFn: api.ema.latest })
 export function useEmaBacktest() {
   const qc = useQueryClient()

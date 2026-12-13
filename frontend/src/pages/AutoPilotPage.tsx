@@ -22,6 +22,7 @@ import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
 import OptionOrderDialog from '../components/OptionOrderDialog'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
+import { SavedConfigsPicker } from '../components/SavedConfigs'
 import { StockMultiPicker } from '../components/StockPicker'
 import { UpstoxError } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
@@ -128,6 +129,7 @@ function PlanBuilder({ st }: { st: AutoPilotStatus }) {
 
   return (
     <div className="space-y-4">
+      <SavedConfigsPicker max={st.limits.max_stocks} onUse={update} />
       <Section title="1 · What to trade" description={`Pick ${st.limits.max_stocks > 0 ? `up to ${st.limits.max_stocks}` : 'any number of'} stocks from any NSE index list — or select a whole list — (bought as intraday shares) and/or indices (traded with options). The budget, positions-at-once and loss limits still cap the money used.`}>
         <StockMultiPicker value={form.instruments || []} onChange={(v) => update({ instruments: v })} max={st.limits.max_stocks} />
       </Section>
@@ -183,6 +185,8 @@ export function MobilePlanWizard({ st, form, update, reset, review, pending }: F
           </li>
         ))}
       </ol>
+
+      {step === 0 && <SavedConfigsPicker max={st.limits.max_stocks} onUse={update} />}
 
       {step === 0 && (
         <Section title="Which stocks?" description="Pick a list, then tap Select all or tick stocks. Indices trade with options.">
