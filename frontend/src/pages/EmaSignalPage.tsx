@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { useEmaSignal } from '../api/queries'
 import EmaChart from '../charts/EmaChart'
 import EmaTradePanel from '../components/EmaTradePanel'
+import { SignalScan } from '../components/EmaScan'
 import { InstrumentPicker, useEmaSettings } from '../components/EmaSettingsForm'
+import { isAllKey } from '../components/StockPicker'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
 import { UpstoxError } from '../components/UpstoxConnect'
@@ -22,7 +24,8 @@ const SIGNAL_KEYS = ['instrument_key', 'symbol', 'timeframe', 'fast', 'slow', 'm
 export default function EmaSignalPage() {
   const { settings, update, options, optionsError } = useEmaSettings()
   const req = settings ? (Object.fromEntries(SIGNAL_KEYS.map((k) => [k, settings[k]])) as EmaSignalRequest) : null
-  const q = useEmaSignal(req)
+  const all = !!settings && isAllKey(String(settings.instrument_key))
+  const q = useEmaSignal(req, !all)
   const qc = useQueryClient()
   const s = q.data
 
@@ -37,13 +40,14 @@ export default function EmaSignalPage() {
         actions={<Button size="sm" variant="outline" onClick={() => qc.invalidateQueries({ queryKey: ['ema', 'signal'] })} disabled={q.isFetching}>
           {q.isFetching ? <LuLoaderCircle className="animate-spin" /> : <LuRefreshCw />}<span className="hidden sm:inline">Refresh</span>
         </Button>}>
-        <InstrumentPicker settings={settings} update={update} options={options} />
+        <InstrumentPicker settings={settings} update={update} options={options} allowAll />
       </Section>
 
-      {q.error && <UpstoxError error={q.error} />}
-      {q.isLoading && <div className="flex justify-center p-8 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>}
+      {all && <SignalScan settings={settings} />}
+      {!all && q.error && <UpstoxError error={q.error} />}
+      {!all && q.isLoading && <div className="flex justify-center p-8 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>}
 
-      {s && (
+      {!all && s && (
         <>
           <div className={cn('flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between',
             bull ? 'border-success/40 bg-success/5' : 'border-destructive/40 bg-destructive/5')}>

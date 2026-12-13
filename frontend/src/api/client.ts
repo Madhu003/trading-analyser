@@ -5,7 +5,7 @@
 import { idToken } from '@/lib/firebase'
 import type { StorageGroup, TradingMode } from '@/constants'
 import type { CoinCheck, CryptoManualPreview, CryptoManualStatus, WeeklyPlanConfig, WeeklyPlanPreview, WeeklyPlanStatus,
-  ApiError, Books, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions,
+  ApiError, Books, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions, EmaScanRequest, EmaScanResult,
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
   Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
@@ -88,6 +88,7 @@ export const api = {
     options: () => get<EmaOptions>('/ema/options'),
     signal: (settings: EmaSignalRequest) => post<EmaSignal>('/ema/signal', settings),
     backtest: (settings: EmaSettings | EmaSettingsForm) => post<EmaBacktestResult>('/ema/backtest', settings),
+    scan: (body: EmaScanRequest) => post<EmaScanResult>('/ema/scan', body),
     latest: () => get<EmaBacktestResult>('/ema/backtest/latest'),
     optionPositions: () => get<OptionPositions>('/ema/options/positions'),
     optionPreview: (body: OptionBuyRequest) => post<OptionOrderPreview>('/ema/options/preview', body),

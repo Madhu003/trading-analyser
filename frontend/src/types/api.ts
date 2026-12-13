@@ -1007,3 +1007,16 @@ export interface CoinCheck {
   renamed: { coin: string; as: string }[]
   skipped: { coin: string; reason: string }[]
 }
+
+/** POST /api/ema/scan: one row per stock of a list (nothing is ordered or saved). */
+export interface EmaScanRow {
+  key: string; symbol: string; error?: string
+  action?: string; trend?: 'bullish' | 'bearish'; fresh_cross?: boolean; gap_pct?: number; last_price?: number; bar_time?: string
+  trades?: number; wins?: number; losses?: number; win_rate_pct?: number | null; net_pnl?: number; return_pct?: number
+  max_drawdown_pct?: number; profit_factor?: number | null; benchmark_return_pct?: number
+}
+export interface EmaScanResult {
+  kind: 'signal' | 'backtest'; settings: EmaSettings; rows: EmaScanRow[]; failed: number
+  totals?: { stocks: number; trades: number; net_pnl: number; profitable: number }
+}
+export interface EmaScanRequest { kind: 'signal' | 'backtest'; settings: EmaSettingsForm | EmaSignalRequest; stocks: { key: string; symbol: string }[] }

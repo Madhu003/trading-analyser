@@ -13,6 +13,9 @@ import { useIndexCatalogue, useIndexMembers } from '../api/queries'
 /** "indices" = NIFTY 50 / Bank / Fin indices themselves (traded with options); anything else = an NSE index's stocks. */
 export const INDICES_LIST = 'indices'
 const STORE = 'stock-list'
+/** Pseudo-instrument: every stock of the chosen list. */
+export const ALL_KEY = 'ALL'
+export const isAllKey = (key: string): boolean => key === ALL_KEY
 
 export const isIndexKey = (key: string): boolean => key.startsWith('NSE_INDEX')
 
@@ -54,8 +57,11 @@ function ListSelect({ list, onChange }: { list: string; onChange: (id: string) =
 }
 
 /** One instrument: pick an index list, then a stock (or an index) from it. */
-export function InstrumentSelect({ value, symbol, onChange }: { value: string; symbol: string; onChange: (key: string, symbol: string) => void }) {
+export function InstrumentSelect({ value, symbol, onChange, allowAll }: { value: string; symbol: string; onChange: (key: string, symbol: string) => void; allowAll?: boolean }) {
   const [list, setList] = useListChoice(isIndexKey(value) ? INDICES_LIST : undefined)
+  const cat = useIndexCatalogue().data
+  const listName = (cat?.lists || []).find((x) => x.id === list)?.name || 'this list'
+  const canAll = !!allowAll && list !== INDICES_LIST
   const { items, loading, error } = useListInstruments(list)
   const known = items.some((x) => x.key === value)
   return (
@@ -66,13 +72,14 @@ export function InstrumentSelect({ value, symbol, onChange }: { value: string; s
       </div>
       <div className="grid gap-1.5">
         <Label className="text-xs text-muted-foreground">{list === INDICES_LIST ? 'Index' : 'Stock'}</Label>
-        <Select value={value} onValueChange={(k) => onChange(k, items.find((x) => x.key === k)?.symbol || k)}>
+        <Select value={value} onValueChange={(k) => onChange(k, k === ALL_KEY ? 'All stocks' : items.find((x) => x.key === k)?.symbol || k)}>
           <SelectTrigger className="w-full">
             {loading ? <span className="flex items-center gap-2 text-muted-foreground"><LuLoaderCircle className="animate-spin" /> Loading…</span>
-              : <SelectValue>{symbol}</SelectValue>}
+              : <SelectValue>{isAllKey(value) ? `All ${list === INDICES_LIST ? '' : listName} stocks` : symbol}</SelectValue>}
           </SelectTrigger>
           <SelectContent className="max-h-80">
-            {!known && value && <SelectItem value={value}>{symbol}</SelectItem>}
+            {canAll && <SelectItem value={ALL_KEY}>★ All {listName} stocks ({items.length})</SelectItem>}
+            {!known && value && !isAllKey(value) && <SelectItem value={value}>{symbol}</SelectItem>}
             {items.map((x) => <SelectItem key={x.key} value={x.key}>{x.symbol} <span className="text-muted-foreground">· {x.name}</span></SelectItem>)}
           </SelectContent>
         </Select>

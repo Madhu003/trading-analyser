@@ -95,7 +95,7 @@ function BreakoutSummary() {
 function EmaSummary() {
   const upstox = useUpstoxStatus().data
   const { settings } = useEmaSettings()
-  const req: EmaSignalRequest | null = settings && settings.timeframe && settings.mode
+  const req: EmaSignalRequest | null = settings && settings.timeframe && settings.mode && settings.instrument_key !== 'ALL'
     ? { instrument_key: String(settings.instrument_key), symbol: String(settings.symbol), timeframe: settings.timeframe,
         fast: Number(settings.fast), slow: Number(settings.slow), mode: settings.mode }
     : null

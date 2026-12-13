@@ -15,7 +15,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient, type QueryKey } fro
 import { toast } from '@/lib/toast'
 import { disablePush, enablePush } from '@/lib/push'
 import type { StorageGroup, TradingMode } from '@/constants'
-import type { ApiError, EmaSettings, EmaSettingsForm, EmaSignalRequest, EquityBuyRequest, OptionBuyRequest, PlanConfig, PlanForm, RunResult } from '@/types/api'
+import type { ApiError, EmaScanRequest, EmaSettings, EmaSettingsForm, EmaSignalRequest, EquityBuyRequest, OptionBuyRequest, PlanConfig, PlanForm, RunResult } from '@/types/api'
 import { api } from './client'
 
 const noRetryOnClientError = (count: number, err: ApiError) =>
@@ -182,6 +182,11 @@ export const useEmaOptions = () => useQuery({ queryKey: keys.emaOptions, queryFn
 export const useEmaSignal = (settings: EmaSignalRequest | null, enabled = true) => useQuery({
   queryKey: keys.emaSignal(settings), queryFn: () => api.ema.signal(settings as EmaSignalRequest), enabled: enabled && !!settings, ...LIVE(60_000),
 })
+/** Signal of every stock in a list; refreshed every 5 minutes while shown (a candle closes at most every 5 minutes). */
+export const useEmaScanSignals = (req: EmaScanRequest | null) => useQuery({
+  queryKey: ['ema', 'scan', req], queryFn: () => api.ema.scan(req as EmaScanRequest), enabled: !!req, ...LIVE(5 * 60_000),
+})
+export const useEmaScanBacktest = () => useMutation({ mutationFn: (req: EmaScanRequest) => api.ema.scan(req) })
 export const useEmaLatest = () => useQuery({ queryKey: keys.emaLatest, queryFn: api.ema.latest })
 export function useEmaBacktest() {
   const qc = useQueryClient()

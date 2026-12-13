@@ -51,11 +51,11 @@ function NumberInput({ value, onChange, step = 1, min }: { value: number | ''; o
 /** Instrument + timeframe pickers (both pages). */
 interface FormProps { settings: EmaForm; update: (patch: Patch) => void; options: EmaOptions | undefined }
 
-export function InstrumentPicker({ settings, update, options }: FormProps) {
+export function InstrumentPicker({ settings, update, options, allowAll }: FormProps & { allowAll?: boolean }) {
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <InstrumentSelect value={String(settings.instrument_key)} symbol={String(settings.symbol)}
-        onChange={(key, symbol) => update({ instrument_key: key, symbol })} />
+        allowAll={allowAll} onChange={(key, symbol) => update({ instrument_key: key, symbol })} />
       <Field label="Candle timeframe">
         <Select value={String(settings.timeframe)} onValueChange={(v) => update({ timeframe: v as EmaSettings['timeframe'] })}>
           <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -74,7 +74,7 @@ export default function EmaSettingsForm({ settings, update, options }: FormProps
   const set = <K extends keyof EmaSettings>(key: K) => (v: EmaForm[K]) => update({ [key]: v } as Patch)
   return (
     <div className="space-y-4">
-      <InstrumentPicker settings={settings} update={update} options={options} />
+      <InstrumentPicker settings={settings} update={update} options={options} allowAll />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Field label="Fast EMA"><NumberInput value={settings.fast} onChange={set('fast')} min={1} /></Field>
         <Field label="Slow EMA"><NumberInput value={settings.slow} onChange={set('slow')} min={2} /></Field>

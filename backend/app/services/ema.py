@@ -97,6 +97,60 @@ class EmaService:
             result["storage_error"] = str(exc)
         return result
 
+    # ---------------------------------------------------------------- a whole list at once
+    MAX_SCAN = 150
+
+    def scan(self, body: dict[str, Any]) -> dict:
+        """The signal ("signal") or a backtest ("backtest") of every stock in a list, one row each. Nothing is ordered or saved."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        kind = str(body.get("kind") or "signal")
+        if kind not in ("signal", "backtest"):
+            raise Unprocessable("kind must be signal or backtest")
+        stocks = [x for x in (body.get("stocks") or []) if isinstance(x, dict) and x.get("key")]
+        if not stocks:
+            raise Unprocessable("no stocks to scan")
+        if len(stocks) > self.MAX_SCAN:
+            raise Unprocessable(f"scan at most {self.MAX_SCAN} stocks at a time")
+        base = dict(body.get("settings") or {})
+        if kind == "backtest" and not self._lock.acquire(blocking=False):
+            raise Conflict("An EMA backtest is already running")
+
+        def one(x: dict[str, Any]) -> dict[str, Any]:
+            raw = {**base, "instrument_key": x["key"], "symbol": x.get("symbol") or x["key"]}
+            row: dict[str, Any] = {"key": x["key"], "symbol": raw["symbol"]}
+            try:
+                if kind == "signal":
+                    r = self.signal(raw)
+                    row.update({k: r.get(k) for k in ("action", "trend", "fresh_cross", "gap_pct", "last_price", "bar_time")})
+                else:
+                    s = self._parse(raw)
+                    if s.start > s.end:
+                        raise Unprocessable("backtest_start is after backtest_end")
+                    fetch_from = (date.fromisoformat(s.start) - timedelta(days=_calendar_days(s.slow * 3, s.timeframe))).isoformat()
+                    m = EmaBacktester(s).run(self._candles(s, fetch_from, s.end))["summary"]
+                    row.update({k: m.get(k) for k in ("trades", "wins", "losses", "win_rate_pct", "net_pnl", "return_pct", "max_drawdown_pct",
+                                                       "profit_factor", "benchmark_return_pct")})
+            except Unauthorized:
+                raise
+            except (AppError, ValueError) as exc:
+                row["error"] = getattr(exc, "detail", None) or str(exc)
+            return row
+
+        try:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                rows = list(pool.map(one, stocks))
+        finally:
+            if kind == "backtest":
+                self._lock.release()
+        ok = [r for r in rows if "error" not in r]
+        out: dict[str, Any] = {"kind": kind, "settings": self._parse({**base, "instrument_key": stocks[0]["key"]}).to_dict(),
+                               "rows": rows, "failed": len(rows) - len(ok)}
+        if kind == "backtest":
+            out["totals"] = {"stocks": len(ok), "trades": sum(r["trades"] for r in ok), "net_pnl": round(sum(r["net_pnl"] for r in ok), 2),
+                             "profitable": sum(1 for r in ok if r["net_pnl"] > 0)}
+        return out
+
     # ---------------------------------------------------------------- options (real orders, always confirmed)
     def _options(self):
         from screener.options import OptionOrderService

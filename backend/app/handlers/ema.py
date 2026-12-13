@@ -26,6 +26,11 @@ def backtest(settings: dict[str, Any] = Body(default_factory=dict), svc: EmaServ
     return svc.backtest(settings)
 
 
+@router.post("/scan", summary="Signal or backtest of every stock in a list (body: {kind, settings, stocks}); nothing is ordered")
+def scan(body: dict[str, Any] = Body(...), svc: EmaService = Depends(get_ema_service)) -> dict[str, Any]:
+    return svc.scan(body)
+
+
 @router.get("/backtest/latest", summary="The latest saved EMA backtest")
 def latest(svc: EmaService = Depends(get_ema_service)) -> dict[str, Any]:
     return svc.last_backtest()
