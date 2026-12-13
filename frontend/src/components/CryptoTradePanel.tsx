@@ -187,6 +187,15 @@ function Positions({ st, ticket }: { st: CryptoManualStatus; ticket: boolean }) 
       </div>
       {bar}
       {st.positions.length > 0 && !shown.length && <NoMatch />}
+      {shown.length > 0 && (() => {
+        const total = shown.reduce((a, p) => a + (p.pnl ?? 0), 0)
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
+            <span className="text-muted-foreground">Open P&L · {shown.length} positions</span>
+            <b className={cn('tabular-nums', tone(total))}>{pnlInr(total)}</b>
+          </div>
+        )
+      })()}
       {st.positions.length ? shown.map((p) => (
         <CryptoPosCard key={String(p.id)} side={p.side} symbol={p.symbol} quantity={p.quantity} entry={p.entry_price} now={p.ltp}
           pnl={p.pnl} stop={p.stop_loss} leverage={p.leverage}
