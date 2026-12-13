@@ -483,3 +483,41 @@ def test_bot_caps_open_positions():
     assert len(cfg.symbols) == 60 and cfg.max_open_positions == 3
     with pytest.raises(ValueError):
         CryptoConfig.from_dict({"symbols": [f"C{i}USDT" for i in range(101)]})
+
+
+def test_built_timeframes_from_minute_candles(monkeypatch):
+    import numpy as np
+    import pandas as pd
+
+    from crypto import backtester as bt
+
+    calls = []
+
+    def fake_native(symbol, aggregation, bar_seconds, start, end, session=None):
+        calls.append((aggregation, start, end))
+        ts = np.arange(start // 60 * 60, end + 1, 60)
+        px = 100 + (ts - ts[0]) / 60.0
+        return pd.DataFrame({"time": pd.to_datetime(ts, unit="s", utc=True), "open": px, "high": px + 0.5, "low": px - 0.5,
+                             "close": px + 0.25, "volume": 1.0, "ts": ts})
+
+    monkeypatch.setattr(bt, "_fetch_native", fake_native)
+    bt._M1.clear()
+    t0 = 1_797_000_000 // 900 * 900
+    df = bt.fetch_klines("BTCUSDT", "15m", 900, t0, t0 + 3600 - 60)
+    assert list(df["ts"]) == [t0, t0 + 900, t0 + 1800, t0 + 2700]
+    first = df.iloc[0]
+    assert first["open"] == 100 and first["close"] == 114.25 and first["high"] == 114.5 and first["low"] == 99.5
+    assert first["volume"] == 15
+    # second call: the closed minutes come from memory, only newer ones are downloaded
+    calls.clear()
+    bt.fetch_klines("BTCUSDT", "15m", 900, t0, t0 + 7200 - 60)
+    assert calls and calls[0][1] == t0 + 3600
+    # every app timeframe validates; 15m backtests are capped
+    from crypto.config import TIMEFRAMES, CryptoConfig
+    for tf in ("5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h"):
+        assert tf in TIMEFRAMES and CryptoConfig.from_dict({"timeframe": tf}).timeframe == tf
+
+
+def test_minute_backtest_limits(client):
+    r = client.post("/api/crypto/backtest", json={"timeframe": "5m", "symbols": [f"C{i}USDT" for i in range(6)]})
+    assert r.status_code == 422 and "at most 5 coins" in r.json()["detail"]

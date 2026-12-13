@@ -19,7 +19,8 @@ import pandas as pd
 from crypto.backtester import KlineError, closed_only, fetch_klines, http_status
 from crypto.backtester import run as run_backtest
 from crypto.bot import CryptoBot, LiveExchange, StateStore, _iso, heartbeat, utc_now
-from crypto.config import MAX_LEVERAGE, MAX_MARGIN_INR, MAX_SYMBOLS, CryptoConfig, SecretStore, api_secret, mask
+from crypto.config import (MAX_LEVERAGE, MAX_MARGIN_INR, MAX_SYMBOLS, SUB_HOUR_BACKTEST_COINS,
+                           SUB_HOUR_BACKTEST_DAYS, CryptoConfig, SecretStore, api_secret, mask)
 from screener.constants import LOGGER_NAME, ORDER_MODE_PAPER
 from screener.orders import ConfirmationTokens, OrderError
 from screener.paper import TradingMode
@@ -227,7 +228,16 @@ class CryptoService:
             days = int(raw.get("days") or 365)
         except (ValueError, TypeError) as exc:
             raise Unprocessable(str(exc))
-        if not 30 <= days <= 1095:
+        notes = []
+        if cfg.bar_seconds < 3600:
+            # built from 1-minute candles (1,440 a day per coin): keep minute backtests short and few
+            if len(cfg.symbols) > SUB_HOUR_BACKTEST_COINS:
+                raise Unprocessable(f"On {cfg.timeframe} candles, backtest at most {SUB_HOUR_BACKTEST_COINS} coins at a time "
+                                    f"(they're built from 1-minute candles) — or pick 1h or longer for many coins")
+            if days > SUB_HOUR_BACKTEST_DAYS:
+                notes.append(f"{cfg.timeframe} backtests cover the last {SUB_HOUR_BACKTEST_DAYS} days (built from 1-minute candles)")
+                days = SUB_HOUR_BACKTEST_DAYS
+        elif not 30 <= days <= 1095:
             raise Unprocessable("days must be 30 to 1095")
         end = int(time.time()) // cfg.bar_seconds * cfg.bar_seconds   # whole candles → cacheable
         key = (tuple(cfg.symbols), cfg.timeframe, cfg.leverage, cfg.risk_per_trade_pct, cfg.style, days, end)
@@ -240,7 +250,7 @@ class CryptoService:
             raise Unprocessable(str(exc))
         except Exception as exc:
             raise Unprocessable(f"Mudrex candles unavailable: {exc.__class__.__name__}: {exc}")
-        out = {"config": cfg.public(), "days": days, "symbols": {}}
+        out = {"config": cfg.public(), "days": days, "symbols": {}, "notes": notes}
         for sym, r in res.items():
             curve = pd.Series(r["curve"], index=pd.DatetimeIndex(r["times"]))
             daily = curve.resample("1D").last().dropna()

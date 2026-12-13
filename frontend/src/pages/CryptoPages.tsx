@@ -465,6 +465,7 @@ const TRADE_COLS: Column<CryptoTrade>[] = [
 function BacktestResult({ res }: { res: CryptoBacktest }) {
   return (
     <div className="space-y-4">
+      {res.notes?.map((n) => <p key={n} className="text-sm text-muted-foreground">{n}</p>)}
       {Object.entries(res.symbols).map(([sym, r]) => {
         const m = r.metrics
         return (

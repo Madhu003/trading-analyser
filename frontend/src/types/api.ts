@@ -965,7 +965,7 @@ export interface CryptoTrade {
   exit_time: string | null; exit: number | null; reason: string; pnl: number; fees: number; pnl_pct: number
 }
 export interface CryptoBacktest {
-  config: CryptoConfig; days: number
+  config: CryptoConfig; days: number; notes?: string[]
   symbols: Record<string, { metrics: CryptoMetrics; from: string; to: string; bars: number; trades: CryptoTrade[]; curve: { time: string; value: number }[] }>
 }
 

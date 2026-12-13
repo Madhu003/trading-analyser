@@ -384,7 +384,9 @@ class CryptoBot:
 
     # ---------------------------------------------------------------- one pass
     def _window(self, cfg: CryptoConfig, now: float) -> tuple[int, int]:
-        return int(now) - cfg.bar_seconds * (cfg.ema_trend * 3 + 5), int(now)
+        from .backtester import warmup_bars
+
+        return int(now) - cfg.bar_seconds * (warmup_bars(cfg) + 5), int(now)
 
     def _prefetch(self, now: float) -> None:
         """Fetch every due coin's candles in parallel, outside the state lock (100 coins stay quick)."""

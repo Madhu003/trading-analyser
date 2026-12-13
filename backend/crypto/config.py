@@ -46,8 +46,13 @@ BASE_URL = "https://trade.mudrex.com"
 KLINE_URL = f"{BASE_URL}/fapi/v1/price/kline"     # public, no authentication
 KLINE_MAX_PER_CALL = 1440                         # candles per asset per request (Mudrex limit)
 
-# app timeframe -> (Mudrex kline aggregation, seconds per candle)
-TIMEFRAMES: dict[str, tuple[str, int]] = {"1h": ("1h", 3600), "4h": ("4h", 14400)}
+# app timeframe -> (aggregation, seconds per candle). Mudrex's kline API serves only 1m / 1h / 4h itself
+# (NATIVE); the others are built from 1-minute candles (under 1 h) or hourly candles (2 h, 3 h).
+NATIVE_TIMEFRAMES: dict[str, int] = {"1m": 60, "1h": 3600, "4h": 14400}
+TIMEFRAMES: dict[str, tuple[str, int]] = {tf: (tf, sec) for tf, sec in (
+    ("5m", 300), ("10m", 600), ("15m", 900), ("20m", 1200), ("30m", 1800), ("45m", 2700),
+    ("1h", 3600), ("2h", 7200), ("3h", 10800), ("4h", 14400))}
+SUB_HOUR_BACKTEST_DAYS, SUB_HOUR_BACKTEST_COINS = 30, 5   # 1-minute history is heavy: keep these backtests small
 
 EMA_FAST, EMA_SLOW, EMA_TREND = 9, 21, 200
 ATR_PERIOD, ATR_STOP_MULT = 14, 2.0
@@ -132,7 +137,7 @@ class CryptoConfig:
         c.style = str(c.style or "futures").lower()
         if c.style == "spot":
             # crypto coin-style defaults: 1x (no borrowed money), ATR stop kept within 1.5–3 %, 1h candles unless
-            # 4h was picked (Mudrex candles are 1m / 1h / 4h only; 1h–4h filters out the noise and fee drag)
+            # another candle size was picked (1h–4h filters out the noise and fee drag)
             c.leverage = 1
             c.stop_min_pct, c.stop_max_pct = SPOT_STOP_MIN_PCT, SPOT_STOP_MAX_PCT
         c.validate()

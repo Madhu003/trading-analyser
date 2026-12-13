@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import logging
 import random
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,7 +30,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from .config import KLINE_MAX_PER_CALL, KLINE_URL, LOGGER, CryptoConfig
+from .config import KLINE_MAX_PER_CALL, KLINE_URL, LOGGER, NATIVE_TIMEFRAMES, CryptoConfig
 
 log = logging.getLogger(LOGGER)
 
@@ -93,8 +94,70 @@ def asset_name(symbol: str) -> str:
     return f"{s[:-4]}/USDT"
 
 
+_M1: dict[str, pd.DataFrame] = {}      # closed 1-minute candles per symbol (history only — never the forming one)
+_M1_LOCK = threading.Lock()
+M1_KEEP = 20_000                         # ~14 days of 1-minute candles per symbol: covers the bot's 45m window
+                                         # (405 × 45 min); compact float32 → ~0.6 MB a coin, ~56 MB for 100 coins
+
+
 def fetch_klines(symbol: str, aggregation: str, bar_seconds: int, start: int, end: int,
                  session: requests.Session | None = None) -> pd.DataFrame:
+    """Candles of any app timeframe: Mudrex's own (1m / 1h / 4h) or built from 1m / 1h candles."""
+    if aggregation in NATIVE_TIMEFRAMES:
+        return _fetch_native(symbol, aggregation, bar_seconds, start, end, session)
+    src = "1m" if bar_seconds < 3600 else "1h"
+    src_sec = NATIVE_TIMEFRAMES[src]
+    from_ = start // bar_seconds * bar_seconds                  # whole buckets
+    raw = _minutes(symbol, from_, end, session) if src == "1m" else _fetch_native(symbol, src, src_sec, from_, end, session)
+    return resample(raw, bar_seconds, from_)
+
+
+def resample(raw: pd.DataFrame, bar_seconds: int, from_: int | None = None) -> pd.DataFrame:
+    """Group candles into bar_seconds buckets aligned to UTC (open first, high max, low min, close last, volume sum)."""
+    if raw.empty:
+        return raw
+    d = raw.copy()
+    d["bucket"] = d["ts"] // bar_seconds * bar_seconds
+    if from_ is not None:
+        d = d[d["bucket"] >= from_]
+    g = d.groupby("bucket", sort=True)
+    out = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
+                        "close": g["close"].last(), "volume": g["volume"].sum()}).reset_index()
+    out = out.rename(columns={"bucket": "ts"})
+    out["time"] = pd.to_datetime(out["ts"], unit="s", utc=True)
+    return out[["time", "open", "high", "low", "close", "volume", "ts"]].reset_index(drop=True)
+
+
+def _minutes(symbol: str, start: int, end: int, session=None) -> pd.DataFrame:
+    """1-minute candles [start, end]: closed ones come from memory, only the newer ones are downloaded."""
+    with _M1_LOCK:
+        have = _M1.get(symbol)
+    if have is not None:
+        have = have.astype({c: "float64" for c in COLS[1:]})
+        have["time"] = pd.to_datetime(have["ts"], unit="s", utc=True)
+    fetch_from = start
+    if have is not None and len(have) and int(have["ts"].iloc[0]) <= start:
+        fetch_from = int(have["ts"].iloc[-1]) + 60
+    new = None
+    if fetch_from <= end:
+        try:
+            new = _fetch_native(symbol, "1m", 60, fetch_from, end, session)
+        except KlineError:
+            if fetch_from == start:      # nothing in memory either: really no candles
+                raise                    # (else: no minute has closed since the last call — memory is enough)
+    parts = [x for x in (have if fetch_from != start else None, new) if x is not None and len(x)]
+    if not parts:
+        raise KlineError(f"No candles for {symbol} — check the symbol")
+    allm = pd.concat(parts).drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
+    closed = allm[allm["ts"] + 60 <= time.time()].iloc[-M1_KEEP:]
+    compact = closed[["ts", *COLS[1:]]].astype({c: "float32" for c in COLS[1:]}).reset_index(drop=True)
+    with _M1_LOCK:
+        _M1[symbol] = compact
+    return allm[(allm["ts"] >= start) & (allm["ts"] <= end)].reset_index(drop=True)
+
+
+def _fetch_native(symbol: str, aggregation: str, bar_seconds: int, start: int, end: int,
+                  session: requests.Session | None = None) -> pd.DataFrame:
     """
     OHLCV candles [start, end] (epoch seconds, UTC) from GET /fapi/v1/price/kline — public, no authentication.
     Pages through the 1,440-candles-per-call limit. Columns: time (UTC datetime), open, high, low, close, volume.
@@ -305,20 +368,27 @@ def metrics(trades: list[Trade], curve: np.ndarray, capital: float) -> dict:
     }
 
 
+def warmup_bars(cfg: CryptoConfig) -> int:
+    """Candles before the first signal so the 200 EMA has settled (2× its length on built minute candles)."""
+    return cfg.ema_trend * (2 if cfg.bar_seconds < 3600 else 3)
+
+
 def run(cfg: CryptoConfig, days: int = 365, end: int | None = None, capital: float = 10_000.0) -> dict:
-    """Fetch closed candles for every symbol and backtest each one on its own capital."""
+    """Fetch closed candles for every symbol and backtest each one on its own capital (coins in parallel)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     end = int(end or time.time())
-    warmup = cfg.ema_trend * 3                         # so the 200 EMA has settled before the test starts
-    start = end - (days * 86400) - warmup * cfg.bar_seconds
-    out = {}
-    with requests.Session() as s:
-        for sym in cfg.symbols:
+    start = end - (days * 86400) - warmup_bars(cfg) * cfg.bar_seconds
+    test_from = pd.Timestamp(end - days * 86400, unit="s", tz="UTC")
+
+    def one(sym: str):
+        with requests.Session() as s:
             df = closed_only(fetch_klines(sym, cfg.aggregation, cfg.bar_seconds, start, end, s), cfg.bar_seconds, end)
-            test_from = pd.Timestamp(end - days * 86400, unit="s", tz="UTC")
-            res = backtest(df, cfg, capital, trade_from=test_from)
-            res["from"], res["to"] = max(test_from, df["time"].iloc[0]).isoformat(), df["time"].iloc[-1].isoformat()
-            out[sym] = res
-    return out
+        res = backtest(df, cfg, capital, trade_from=test_from)
+        res["from"], res["to"] = max(test_from, df["time"].iloc[0]).isoformat(), df["time"].iloc[-1].isoformat()
+        return sym, res
+    with ThreadPoolExecutor(max_workers=min(5, len(cfg.symbols)) or 1) as pool:
+        return dict(pool.map(one, cfg.symbols))
 
 
 def _print(results: dict, cfg: CryptoConfig) -> None:
