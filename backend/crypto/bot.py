@@ -36,6 +36,8 @@ import pandas as pd
 
 from screener.constants import IST
 
+from . import risk
+
 from .backtester import add_indicators, closed_only, fetch_klines, http_status, latest_signal, with_backoff
 from .config import (
     CANDLE_CLOSE_DELAY_S, DRY_RUN_BALANCE_INR, MAX_LEVERAGE, CryptoConfig, api_secret, setup_logging,
@@ -146,6 +148,24 @@ class LiveExchange:
         self._pos = (time.time(), rows)
         return rows
 
+    def history(self, limit: int = 30) -> list[dict]:
+        """Closed / liquidated positions, newest first, in the same shape as the dry-run `closed` rows."""
+        raw = self._call("position history", lambda: self.c.get_position_history(limit=limit)) or []
+        out = []
+        for r in raw:
+            r = dict(r)
+            pick = lambda *k: next((r[x] for x in k if r.get(x) not in (None, "")), None)   # noqa: E731
+            out.append({
+                "id": pick("position_id", "id"), "symbol": str(pick("symbol") or ""), "order_type": str(pick("order_type", "side") or "LONG").upper(),
+                "quantity": pick("quantity", "qty") or "0", "entry_price": pick("entry_price", "avg_entry_price") or "0",
+                "exit_price": pick("exit_price", "close_price", "avg_exit_price", "closed_price"),
+                "pnl": float(pick("realized_pnl", "realised_pnl", "pnl", "net_pnl") or 0),
+                "closed_at": pick("closed_at", "updated_at", "created_at"),
+                "reason": "Liquidated" if str(pick("status") or "").upper().startswith("LIQ") else (pick("close_reason", "reason") or "Closed"),
+                "leverage": pick("leverage"),
+            })
+        return out
+
     def position(self, symbol: str) -> dict | None:
         """The open position in this symbol. GET /futures/positions lists OPEN positions only, so any row counts."""
         return next((p for p in self.positions() if str(p.get("symbol", "")).upper() == symbol), None)
@@ -208,6 +228,29 @@ class LiveExchange:
             if self.position(str(pos.get("symbol", ""))) is None:
                 return {"position_id": pid, "status": "ALREADY_CLOSED"}
             raise
+
+    def set_stop(self, pos: dict, price: float, pstep: float) -> dict:
+        """Put a stop-loss back on an open position (POST /futures/positions/{id}/riskorder)."""
+        pid = pos.get("position_id") or pos.get("id")
+        coid = f"sl-{str(pid)[-12:]}-{int(time.time()) // 60}"[:64]
+        self._pos = None
+        return dict(with_backoff(lambda: self.c.place_risk_order(pid, is_stoploss=True, stoploss_price=_fmt(price, pstep),
+                                                                 stoploss_client_order_id=coid),
+                                 what=f"stop {pos.get('symbol')}", retry_if=lambda e: http_status(e) in (429, 423)))
+
+    def move_stop(self, pos: dict, price: float, pstep: float) -> dict:
+        """Amend the existing stop-loss (needs its order id from the position row)."""
+        pid = pos.get("position_id") or pos.get("id")
+        oid = (pos.get("stoploss") or {}).get("order_id") if isinstance(pos.get("stoploss"), dict) else None
+        if not oid:
+            raise RuntimeError("the position row has no stop-loss order id — can't move the stop")
+        self._pos = None
+        return dict(with_backoff(lambda: self.c.amend_risk_order(pid, is_stoploss=True, stoploss_order_id=oid,
+                                                                 stoploss_price=_fmt(price, pstep)),
+                                 what=f"move stop {pos.get('symbol')}", retry_if=lambda e: http_status(e) in (429, 423)))
+
+    def closed_rows(self) -> list[dict]:
+        return self.history(30)
 
     def wait_closed(self, symbol: str, tries: int = 6) -> bool:
         for _ in range(tries):
@@ -306,6 +349,17 @@ class DryRunExchange:
                                  "reason": reason, "pnl": round(pnl, 2)}] + self.paper["closed"])[:100]
         return {"position_id": p["id"], "status": "DRY_RUN", "pnl": round(pnl, 2)}
 
+    def set_stop(self, pos: dict, price: float, pstep: float) -> dict:
+        p = self.paper["positions"].get(pos["symbol"])
+        if p:
+            p["stoploss"] = {"price": _fmt(price, pstep)}
+        return {"status": "DRY_RUN"}
+
+    move_stop = set_stop
+
+    def closed_rows(self) -> list[dict]:
+        return list(self.paper.get("closed") or [])
+
     def wait_closed(self, symbol: str, tries: int = 1) -> bool:
         return self.position(symbol) is None
 
@@ -343,6 +397,128 @@ class CryptoBot:
         st.setdefault("events", []).insert(0, {"time": utc_now().isoformat(timespec="seconds"), "level": level,
                                                "symbol": symbol, "message": message, **({"data": data} if data else {})})
         del st["events"][MAX_EVENTS:]
+
+    def decide(self, sym: str, decision: str, reason: str, **kv) -> None:
+        """One structured line per candle evaluation in the server log: why a trade was taken or skipped."""
+        log.info("DECISION %s", json.dumps({"symbol": sym, "decision": decision, "reason": reason, **kv}, default=str))
+
+    # ---------------------------------------------------------------- guards (run every few seconds while the bot runs)
+    def guard(self, now: float | None = None) -> None:
+        """Between candles: put back any missing stop-loss, move stops to break-even, and watch the day's loss."""
+        now = time.time() if now is None else now
+        if not self.store.load().get("running"):
+            return
+
+        def run(st: dict) -> None:
+            if not st.get("running"):
+                return
+            cfg = CryptoConfig.from_dict(st.get("config"))
+            if now - float(st.get("guard_at", 0)) < 30:      # the scheduler loops every 10 s; the account is read every 30 s
+                return
+            st["guard_at"] = now
+            day = time.strftime("%Y-%m-%d", time.gmtime(now))
+            if (st.get("day") or {}).get("date") != day:
+                st["day"] = {"date": day}
+                st.pop("locked", None)                 # a new UTC day lifts yesterday's lock
+            try:
+                ex = self.exchange(st, cfg)
+                held = [p for p in ex.positions() if str(p.get("symbol", "")).upper() in cfg.symbols]
+            except Exception as exc:
+                if now - float(st["day"].get("err_at", 0)) > 600:      # say it once per 10 minutes, not every 10 s
+                    st["day"]["err_at"] = now
+                    self.event(st, f"Guard can't read the account: {exc}", "warn")
+                return
+            if not cfg.dry_run:
+                self._protect(st, cfg, ex, held)
+            if cfg.break_even_r > 0:
+                self._break_even(st, cfg, ex, held, now)
+            self._breaker(st, cfg, ex, held, now)
+
+        self.store.update(run)
+
+    def _protect(self, st: dict, cfg: CryptoConfig, ex, held: list[dict]) -> None:
+        """Every open position needs an exchange-side stop. A missing one is put back at the stop the bot recorded
+        when it opened the position; anything the bot did not open only gets an alert."""
+        alerted = st.setdefault("orphan_alerted", {})
+        for pos in held:
+            sym = str(pos["symbol"]).upper()
+            if not risk.missing_stop(pos):
+                alerted.pop(sym, None)
+                continue
+            price = risk.stop_to_restore(pos, (st.get("stops") or {}).get(sym))
+            if price is None:
+                if not alerted.get(sym):
+                    alerted[sym] = True
+                    self.event(st, f"{pos.get('order_type')} position has NO stop-loss and the bot has no record of one — "
+                                   f"set a stop in Mudrex or close it", "error", sym)
+                    self.notify(f"Crypto: {sym} has no stop-loss", "Open position without a stop. Set one in Mudrex or close it.")
+                continue
+            try:
+                pstep = float(ex.asset(sym).get("price_step") or 0.01)
+                ex.set_stop(pos, price, pstep)
+                self.event(st, f"Stop-loss was missing — placed it again at {_fmt(price, pstep)}", "warn", sym)
+                self.notify(f"Crypto: stop-loss restored {sym}", f"{pos.get('order_type')} had no stop; placed at {_fmt(price, pstep)}")
+            except Exception as exc:
+                self.event(st, f"Stop-loss missing and re-placing it failed: {exc}", "error", sym)
+                if not alerted.get(sym):
+                    alerted[sym] = True
+                    self.notify(f"Crypto: {sym} has NO stop-loss", f"Re-placing it failed: {exc}")
+
+    def _break_even(self, st: dict, cfg: CryptoConfig, ex, held: list[dict], now: float) -> None:
+        for pos in held:
+            sym = str(pos["symbol"]).upper()
+            rec = (st.get("stops") or {}).get(sym)
+            if not rec or rec.get("be") or str(rec.get("side")) != str(pos.get("order_type")):
+                continue
+            try:
+                px = float(self.fetch(sym, "1m", 60, int(now) - 300, int(now))["close"].iloc[-1])
+                pstep = float(ex.asset(sym).get("price_step") or 0.01)
+                new = risk.break_even_stop(pos, px, float(rec["initial"]), cfg.break_even_r, cfg.fee_round_trip_pct, pstep)
+                if new is None:
+                    continue
+                ex.move_stop(pos, new, pstep)
+                rec["be"] = True
+                self.event(st, f"{cfg.break_even_r:g}R reached — stop moved to break-even {_fmt(new, pstep)}", "trade", sym)
+            except Exception as exc:
+                rec["be"] = True        # try once; never loop on an error
+                self.event(st, f"Couldn't move the stop to break-even: {exc}", "warn", sym)
+
+    def _breaker(self, st: dict, cfg: CryptoConfig, ex, held: list[dict], now: float) -> None:
+        """Daily circuit breaker: realised + unrealised loss ≥ max_daily_loss_pct of the day's starting equity →
+        close every position the bot trades and lock new entries until the next UTC day."""
+        d = st["day"]
+        if cfg.max_daily_loss_pct <= 0 or st.get("locked") or now - float(d.get("checked", 0)) < 60:
+            return
+        d["checked"] = now
+        fx = cfg.usdt_inr if cfg.trade_currency == "INR" else 1.0
+        try:
+            if "start_equity" not in d:      # balance + the margin already locked in positions
+                locked = sum(float(p.get("entry_price") or 0) * float(p.get("quantity") or 0) / max(1, float(p.get("leverage") or 1)) * fx
+                             for p in held)
+                d["start_equity"] = float(ex.balance()) + locked
+            prices = {}
+            for p in held:
+                sym = str(p["symbol"]).upper()
+                prices[sym] = float(self.fetch(sym, "1m", 60, int(now) - 300, int(now))["close"].iloc[-1])
+            unreal = risk.open_pnl_inr(held, prices, fx)
+            real = risk.realised_today(ex.closed_rows(), d["date"])
+        except Exception as exc:
+            log.warning("[CRYPTO] breaker could not evaluate: %s", exc)
+            return
+        d["pnl"] = round(real + unreal, 2)
+        if not risk.day_loss_breached(d["start_equity"], real, unreal, cfg.max_daily_loss_pct):
+            return
+        reason = (f"Daily loss limit reached: ₹{real + unreal:,.0f} today (limit {cfg.max_daily_loss_pct:g}% of "
+                  f"₹{d['start_equity']:,.0f})")
+        st["locked"] = {"reason": reason, "at": _iso(now), "day": d["date"]}
+        self.event(st, f"KILL-SWITCH: {reason} — closing every position and locking new entries until tomorrow (UTC)", "error")
+        for pos in held:
+            try:
+                res = ex.close_position(pos, prices.get(str(pos["symbol"]).upper()), "Daily loss limit")
+                self.event(st, f"Closed {pos.get('order_type')} (daily loss limit)", "trade", pos["symbol"], res)
+            except Exception as exc:
+                self.event(st, f"Couldn't close: {exc}", "error", pos.get("symbol"))
+        self.notify("Crypto: kill-switch", reason)
 
     # ---------------------------------------------------------------- timing
     @staticmethod
@@ -460,6 +636,8 @@ class CryptoBot:
 
         pos = ex.position(sym)                          # existing position first: never a duplicate order
         side = pos.get("order_type") if pos else None
+        if not pos:
+            (st.get("stops") or {}).pop(sym, None)      # no position → no stop record to restore
         what = ("bullish 9/21 crossover" if sig["cross_up"] else "bearish 9/21 crossover" if sig["cross_down"] else "no crossover")
         quiet = not (sig["entry"] or sig["cross_up"] or sig["cross_down"] or pos)
         if not (quiet and len(cfg.symbols) > 10):   # many coins: log only crossovers / open positions
@@ -479,16 +657,37 @@ class CryptoBot:
             pos, side = None, None
 
         if sig["entry"] and pos is None:
+            reject = self.entry_blocked(st, cfg, ex, sym, df, now)
             held = [p for p in ex.positions() if str(p.get("symbol", "")).upper() in cfg.symbols]
-            if len(held) >= cfg.max_open_positions:
-                self.event(st, f"{sig['entry']} signal skipped: already {len(held)} open position(s) — the max is "
-                               f"{cfg.max_open_positions}", "info", sym)
-                st["last_candle"][sym] = candle
-                return
-            self.open(st, cfg, ex, sym, sig)
+            if reject:
+                self.event(st, f"{sig['entry']} signal rejected: {reject}", "warn", sym)
+                self.decide(sym, "REJECTED", reject, signal=sig["entry"])
+            elif len(held) >= cfg.max_open_positions:
+                why = f"already {len(held)} open position(s) — the max is {cfg.max_open_positions}"
+                self.event(st, f"{sig['entry']} signal skipped: {why}", "info", sym)
+                self.decide(sym, "SKIPPED", why, signal=sig["entry"])
+            else:
+                self.open(st, cfg, ex, sym, sig)
         elif sig["entry"] and side:
             self.event(st, f"{sig['entry']} signal but already {side} — no duplicate order", "info", sym)
+            self.decide(sym, "SKIPPED", f"already {side}", signal=sig["entry"])
+        else:
+            self.decide(sym, "SKIPPED", f"{what}, trend {sig['trend']}, position {side or 'none'}")
         st["last_candle"][sym] = candle
+
+    def entry_blocked(self, st: dict, cfg: CryptoConfig, ex, sym: str, df: pd.DataFrame, now: float) -> str:
+        """Why a new entry must not happen right now ('' = fine): kill-switch lock, loss cooldown, thin volume."""
+        if st.get("locked"):
+            return st["locked"].get("reason") or "kill-switch is on"
+        try:
+            cool = risk.cooldown_active(ex.closed_rows(), sym, now, cfg.bar_seconds, cfg.cooldown_losses, cfg.cooldown_candles)
+        except Exception as exc:                       # history is best-effort: never block on it
+            log.warning("[CRYPTO] cooldown check skipped for %s: %s", sym, exc)
+            cool = ""
+        if cool:
+            return cool
+        ok, why = risk.liquidity_ok([float(v) for v in df["volume"].tolist()], cfg.min_volume_ratio)
+        return "" if ok else f"thin volume — {why}"
 
     def open(self, st: dict, cfg: CryptoConfig, ex, sym: str, sig: dict) -> None:
         side, price, atr = sig["entry"], float(sig["close"]), float(sig["atr"])
@@ -532,6 +731,9 @@ class CryptoBot:
                    {**payload, "trade_currency": cfg.trade_currency, "symbol": sym})
         res = ex.place_order(sym, {**payload, "_price": price, "_candle_time": sig["candle_time"]} if cfg.dry_run else payload)
         self.event(st, f"{'DRY RUN ' if cfg.dry_run else ''}{side} opened", "trade", sym, res)
+        st.setdefault("stops", {})[sym] = {"side": side, "price": float(payload["stoploss_price"]), "initial": float(payload["stoploss_price"]),
+                                           "qty": payload["quantity"], "opened": _iso(time.time())}
+        self.decide(sym, "EXECUTED", f"{side} {payload['quantity']} @ {price}", stop=payload["stoploss_price"], client_order_id=payload["client_order_id"])
         self.notify(f"Crypto: {side} {sym}{' (dry run)' if cfg.dry_run else ''}",
                     f"{payload['quantity']} at ~{price:,} · stop {payload['stoploss_price']}")
 

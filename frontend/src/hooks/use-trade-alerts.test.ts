@@ -23,11 +23,11 @@ describe('order alerts', () => {
 
 describe('crypto alerts', () => {
   const ev = (message: string, level: CryptoEvent['level'] = 'trade'): CryptoEvent => ({ time: 't', level, symbol: 'BTCUSDT', message })
-  it('stop-loss, open / close and errors toast; plain signals do not', () => {
+  it('stop-loss, open / close toast; errors (already in Activity) and plain signals do not', () => {
     expect(cryptoAlert(ev('DRY RUN stop-loss hit — P&L ₹-120'))?.kind).toBe('warning')
     expect(cryptoAlert(ev('LONG opened'))?.kind).toBe('success')
     expect(cryptoAlert(ev('Closed LONG on the opposite crossover'))?.kind).toBe('info')
-    expect(cryptoAlert(ev('Mudrex refused', 'error'))?.kind).toBe('error')
+    expect(cryptoAlert(ev('Mudrex refused', 'error'))).toBeNull()
     expect(cryptoAlert(ev('Placing LONG 0.01 @ market'))).toBeNull()
   })
 })

@@ -2,7 +2,7 @@
  * Crypto by hand (Mudrex futures): order ticket + open positions with Close — paper or real money (the app's mode).
  * Every order and close goes through a preview with checks and a confirm popup. Prices are live (no cache).
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LuArrowDownRight, LuArrowUpRight, LuCircleCheck, LuLoaderCircle, LuRotateCcw, LuTriangleAlert, LuX } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,9 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { api } from '../api/client'
 import type { CryptoManualPreview, CryptoManualStatus } from '@/types/api'
+import { NoMatch, distinctFacet, useCardFilter, type Facet } from './CardFilter'
 import CryptoPosCard from './CryptoPosCard'
+import PositionList from './CryptoPositionList'
 import Section from './Section'
 import { ToneBadge } from './badges'
 import { inr, pnlInr, tone } from '../format'
@@ -48,6 +50,11 @@ export default function CryptoTradePanel({ ticket = true }: { ticket?: boolean }
         {!ticket && err}
         {st && <Positions st={st} ticket={ticket} />}
       </Section>
+      {st && (
+        <Section title="Closed positions" description={st.mode === 'paper' ? 'Your closed paper trades, newest first.' : 'Closed and liquidated positions on Mudrex, newest first.'}>
+          <PositionList rows={st.closed} closed />
+        </Section>
+      )}
     </>
   )
 }
@@ -165,6 +172,12 @@ function Positions({ st, ticket }: { st: CryptoManualStatus; ticket: boolean }) 
   const qc = useQueryClient()
   const [pv, setPv] = useState<CryptoManualPreview | null>(null)
   const closePv = useMutation({ mutationFn: api.crypto.manual.closePreview, onSuccess: setPv })
+  const facets = useMemo<Facet<CryptoManualStatus['positions'][number]>[]>(() => [
+    { key: 'side', label: 'Side', get: (p) => p.side, options: [{ value: 'LONG', label: 'LONG' }, { value: 'SHORT', label: 'SHORT' }] },
+    { key: 'pnl', label: 'P&L', get: (p) => (p.pnl == null ? null : p.pnl > 0 ? 'profit' : p.pnl < 0 ? 'loss' : 'flat'), options: [{ value: 'profit', label: 'In profit' }, { value: 'loss', label: 'In loss' }] },
+    distinctFacet('coin', 'Coin', st.positions, (p) => p.symbol, 12, (v) => v.replace(/USDT$/, '')),
+  ], [st.positions])
+  const { shown, bar } = useCardFilter(st.positions, facets, (p) => `${p.symbol} ${p.side}`, 'Search coin or side')
   const reset = useMutation({ mutationFn: api.crypto.manual.resetPaper, onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success('Paper crypto account reset') } })
   return (
     <div className="mt-4 space-y-2">
@@ -172,20 +185,15 @@ function Positions({ st, ticket }: { st: CryptoManualStatus; ticket: boolean }) 
         <h4 className="text-sm font-medium">{ticket ? (st.mode === 'paper' ? 'Open positions (paper)' : 'Open positions on Mudrex') : (st.mode === 'paper' ? 'Paper account' : 'Mudrex futures wallet')}</h4>
         {st.mode === 'paper' && <Button size="sm" variant="ghost" onClick={() => reset.mutate()} disabled={reset.isPending}><LuRotateCcw /> Reset paper</Button>}
       </div>
-      {st.positions.length ? st.positions.map((p) => (
+      {bar}
+      {st.positions.length > 0 && !shown.length && <NoMatch />}
+      {st.positions.length ? shown.map((p) => (
         <CryptoPosCard key={String(p.id)} side={p.side} symbol={p.symbol} quantity={p.quantity} entry={p.entry_price} now={p.ltp}
           pnl={p.pnl} stop={p.stop_loss} leverage={p.leverage}
           action={<Button size="sm" variant="outline" onClick={() => closePv.mutate(p.symbol)} disabled={closePv.isPending}>
             <LuX /> {p.side === 'LONG' && String(p.leverage ?? '') === '1' ? 'Sell' : 'Close'}</Button>} />
 )) : <p className="text-sm text-muted-foreground">None open.</p>}
       {closePv.error && <p className="text-sm text-destructive">{closePv.error.message}</p>}
-      {st.mode === 'paper' && st.closed.length > 0 && (
-        <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Closed paper trades ({st.closed.length})</summary>
-          <ul className="mt-2 space-y-1">{st.closed.map((c, i) => (
-            <li key={i} className="flex flex-wrap gap-x-2"><b>{c.symbol}</b> {c.order_type} · {c.reason} ·
-              <span className={tone(c.pnl ?? 0)}>{pnlInr(c.pnl ?? 0)}</span></li>))}</ul>
-        </details>
-      )}
       <ConfirmOrder pv={pv} onClose={() => setPv(null)} />
     </div>
   )

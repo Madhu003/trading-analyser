@@ -80,7 +80,12 @@ class ManualCrypto:
                     "closed": (book.get("closed") or [])[:30]}
         ex = self._live()
         rows = [self._view(p, px(str(p.get("symbol")))) for p in ex.positions()]
-        return {"mode": self.mode, "balance": ex.balance(), "positions": rows, "closed": []}
+        try:
+            closed = ex.history(30)
+        except Exception as exc:           # history is a nice-to-have: never break the open list
+            log.warning("[CRYPTO] closed-position history unavailable: %s", exc)
+            closed = []
+        return {"mode": self.mode, "balance": ex.balance(), "positions": rows, "closed": closed}
 
     @staticmethod
     def _view(p: dict, ltp: float | None, fx: float = 1.0) -> dict:

@@ -4,7 +4,7 @@
  *   Backtest   the rules on Mudrex's past candles, after fees and slippage
  *   Rules      how it trades + Connect Mudrex (API secret, stored encrypted)
  */
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useMemo, useState, type ComponentType } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
 import {
@@ -21,14 +21,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useCrypto, useCryptoActions } from '@/api/queries'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import type { CoinCheck, CryptoBacktest, CryptoTrade, CryptoEvent, CryptoForm, CryptoPosition, CryptoPreview, CryptoStatus } from '@/types/api'
+import type { CoinCheck, CryptoBacktest, CryptoTrade, CryptoEvent, CryptoForm, CryptoPreview, CryptoStatus } from '@/types/api'
 import { systemHref } from '../app/nav'
 import { ToneBadge, type Tone } from '../components/badges'
 import DataTable, { type Column } from '../components/DataTable'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
 import { MudrexCard, SpotHint } from '../components/MudrexConnect'
 import LiveBadge from '../components/LiveBadge'
-import CryptoPosCard from '../components/CryptoPosCard'
+import { NoMatch, distinctFacet, useCardFilter, type Facet } from '../components/CardFilter'
+import PositionList from '../components/CryptoPositionList'
 import CryptoTradePanel from '../components/CryptoTradePanel'
 import Info from '../components/Info'
 import Section from '../components/Section'
@@ -275,16 +276,27 @@ function StartPanel({ st }: { st: CryptoStatus }) {
   )
 }
 
+type SigEntry = [string, CryptoStatus['signals'][string]]
+const sigKind = (s: SigEntry[1]) => (s.entry ? (s.entry === 'LONG' ? 'long' : 'short') : s.cross_up ? 'up' : s.cross_down ? 'down' : 'none')
+const SIG_FACETS: Facet<SigEntry>[] = [
+  { key: 'signal', label: 'Signal', get: ([, s]) => sigKind(s), options: [
+    { value: 'long', label: 'LONG signal' }, { value: 'short', label: 'SHORT signal' }, { value: 'up', label: 'Crossed up' }, { value: 'down', label: 'Crossed down' }, { value: 'none', label: 'No crossover' }] },
+  { key: 'trend', label: 'Trend', get: ([, s]) => s.trend, options: [{ value: 'up', label: 'Trend up' }, { value: 'down', label: 'Trend down' }] },
+]
+
 function SignalCards({ st }: { st: CryptoStatus }) {
   // signals and crossovers first, then the rest A–Z; a fixed-height box that scrolls (many coins)
   const rank = (s: CryptoStatus['signals'][string]) => (s.entry ? 0 : s.cross_up || s.cross_down ? 1 : 2)
-  const entries = Object.entries(st.signals).sort(([a, x], [b, y]) => rank(x) - rank(y) || a.localeCompare(b))
-  if (!entries.length) return null
-  const sig = entries.filter(([, s]) => s.entry).length
-  const crossed = entries.filter(([, s]) => !s.entry && (s.cross_up || s.cross_down)).length
+  const all = useMemo(() => Object.entries(st.signals).sort(([a, x], [b, y]) => rank(x) - rank(y) || a.localeCompare(b)), [st.signals])
+  const { shown: entries, bar } = useCardFilter(all, SIG_FACETS, ([sym, s]) => `${sym} ${sigKind(s)} ${s.entry || ''} ${s.trend || ''}`, 'Search coin, e.g. BTC')
+  if (!all.length) return null
+  const sig = all.filter(([, s]) => s.entry).length
+  const crossed = all.filter(([, s]) => !s.entry && (s.cross_up || s.cross_down)).length
   return (
-    <div className="space-y-1">
-    <p className="text-xs text-muted-foreground">{entries.length} coins · {sig} signal{sig === 1 ? '' : 's'} · {crossed} other crossover{crossed === 1 ? '' : 's'} — listed first; scroll for the rest</p>
+    <div className="space-y-2">
+    <p className="text-xs text-muted-foreground">{all.length} coins · {sig} signal{sig === 1 ? '' : 's'} · {crossed} other crossover{crossed === 1 ? '' : 's'} — listed first; scroll for the rest</p>
+    {bar}
+    {!entries.length && <NoMatch />}
     <div className="max-h-96 overflow-y-auto overscroll-contain rounded-lg pr-1 [scrollbar-gutter:stable]">
     <div className="grid gap-3 sm:grid-cols-2">
       {entries.map(([sym, s]) => (
@@ -303,20 +315,6 @@ function SignalCards({ st }: { st: CryptoStatus }) {
       ))}
     </div>
     </div>
-    </div>
-  )
-}
-
-function PositionList({ rows, closed }: { rows: CryptoPosition[]; closed?: boolean }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">{closed ? 'No closed trades yet.' : 'No open positions.'}</p>
-  return (
-    <div className="space-y-2">
-      {rows.map((p, i) => (
-        <CryptoPosCard key={`${p.position_id || p.id || p.symbol}-${i}`} side={p.order_type} symbol={p.symbol} quantity={p.quantity}
-          entry={Number(p.entry_price)} now={closed ? Number(p.exit_price) : undefined}
-          pnl={closed ? p.pnl : p.unrealized_pnl ? Number(p.unrealized_pnl) : null}
-          stop={closed ? undefined : p.stoploss?.price} leverage={p.leverage} note={closed ? p.reason : undefined} />
-      ))}
     </div>
   )
 }
@@ -389,12 +387,22 @@ function EventCard({ e }: { e: CryptoEvent }) {
 }
 
 function ActivityLog({ events }: { events: CryptoEvent[] }) {
+  const rows = useMemo(() => events.map((e) => ({ e, p: parseEvent(e) })), [events])
+  const facets = useMemo<Facet<(typeof rows)[number]>[]>(() => [
+    { key: 'kind', label: 'Type', get: ({ p }) => p.kind, options: (Object.keys(EV) as EvKind[]).map((k) => ({ value: k, label: EV[k].label })) },
+    { key: 'side', label: 'Side', get: ({ p }) => p.side, options: [{ value: 'LONG', label: 'LONG' }, { value: 'SHORT', label: 'SHORT' }] },
+    { key: 'mode', label: 'Mode', get: ({ p }) => (p.dry ? 'dry' : /opened|closed|order/.test(p.kind) ? 'real' : null), options: [{ value: 'dry', label: 'Dry run' }, { value: 'real', label: 'Real money' }] },
+    distinctFacet('coin', 'Coin', rows, ({ e }) => e.symbol, 12, (v) => v.replace(/USDT$/, '')),
+  ], [rows])
+  const { shown, bar } = useCardFilter(rows, facets, ({ e }) => `${e.symbol || ''} ${e.message} ${istShort(e.time)}`, 'Search the log, e.g. BTC or skipped')
   if (!events.length) return <p className="text-sm text-muted-foreground">Nothing yet — the bot logs every candle it checks.</p>
   return (
-    <div className="space-y-1">
-      <p className="text-xs text-muted-foreground">{events.length} entries, newest first — scroll for more</p>
+    <div className="space-y-2">
+      {bar}
+      <p className="text-xs text-muted-foreground">{shown.length} entries, newest first — scroll for more</p>
+      {!shown.length && <NoMatch />}
       <ul className="max-h-[32rem] space-y-2 overflow-y-auto overscroll-contain rounded-lg border p-2 [scrollbar-gutter:stable]">
-        {events.map((e, i) => <EventCard key={`${e.time}-${i}`} e={e} />)}
+        {shown.map(({ e }, i) => <EventCard key={`${e.time}-${i}`} e={e} />)}
       </ul>
     </div>
   )
@@ -502,16 +510,18 @@ export function CryptoTodayPage() {
       {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
       {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
       <CryptoTradePanel />
-      <Section title="Latest closed candle" description="What the rules say right now, per coin (updated each check).">
+      <Section title="Latest closed candle" defaultOpen={false} description="What the rules say right now, per coin (updated each check).">
         {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
       </Section>
       {dry && (
         <Section title="Bot dry-run positions" term="crypto_dry_run"
           actions={<Button size="sm" variant="ghost" asChild><a href={systemHref('crypto', 'positions')}>All positions</a></Button>}>
           <PositionList rows={openRows} />
+          <h4 className="mb-2 mt-4 text-sm font-medium">Closed</h4>
+          <PositionList rows={paper?.closed || []} closed />
         </Section>
       )}
-      <Section title="Activity" description="Every candle, signal, order payload and error (also in the server’s trading_bot.log).">
+      <Section title="Activity" defaultOpen={false} description="Every candle, signal, order payload and error (also in the server’s trading_bot.log).">
         <ActivityLog events={st.events} />
       </Section>
     </div>

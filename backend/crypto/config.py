@@ -103,6 +103,12 @@ class CryptoConfig:
     stop_min_pct: float | None = None
     stop_max_pct: float | None = None
     funding_rate_8h_pct: float = FUNDING_RATE_8H_PCT   # perpetual funding, charged while a position is held
+    # risk guardrails (crypto/risk.py) — 0 turns a rule off
+    max_daily_loss_pct: float = 3.0   # circuit breaker: realised + unrealised day loss, % of the day's starting equity
+    cooldown_losses: int = 3          # this many losing closes in a row on a coin ...
+    cooldown_candles: int = 6         # ... pause that coin for this many candles
+    min_volume_ratio: float = 0.2     # no entry when the candle's volume is below this × the usual (median of 50)
+    break_even_r: float = 0.0         # move the stop to entry + fees once the trade is this many R in profit (0 = off)
 
     def stop_distance(self, price: float, atr: float) -> float:
         dist = self.atr_stop_mult * atr
@@ -113,7 +119,7 @@ class CryptoConfig:
         return dist
 
     EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr", "style",
-                "max_open_positions")
+                "max_open_positions", "max_daily_loss_pct", "cooldown_losses", "cooldown_candles", "min_volume_ratio", "break_even_r")
 
     @property
     def spot(self) -> bool:
@@ -133,6 +139,11 @@ class CryptoConfig:
         c.risk_per_trade_pct = float(c.risk_per_trade_pct)
         c.max_margin_inr = float(c.max_margin_inr)
         c.max_open_positions = int(float(c.max_open_positions))
+        c.max_daily_loss_pct = max(0.0, float(c.max_daily_loss_pct))
+        c.cooldown_losses = max(0, int(float(c.cooldown_losses)))
+        c.cooldown_candles = max(0, int(float(c.cooldown_candles)))
+        c.min_volume_ratio = max(0.0, float(c.min_volume_ratio))
+        c.break_even_r = max(0.0, float(c.break_even_r))
         c.dry_run = c.dry_run if isinstance(c.dry_run, bool) else str(c.dry_run).lower() in ("1", "true", "yes", "on")
         c.style = str(c.style or "futures").lower()
         if c.style == "spot":

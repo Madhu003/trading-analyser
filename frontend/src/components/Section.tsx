@@ -23,15 +23,16 @@ interface SectionProps {
   defaultOpen?: boolean
 }
 
-export default function Section({ title, term, info, description, actions, children, className, contentClassName, collapsible, defaultOpen = true }: SectionProps) {
+export default function Section({ title, term, info, description, actions, children, className, contentClassName, collapsible = true, defaultOpen = true }: SectionProps) {
   const [open, setOpen] = useState(defaultOpen)
-  const shown = !collapsible || open
+  const canFold = collapsible && !!title
+  const shown = !canFold || open
   return (
     <Card className={className}>
       {(title || actions) && (
         <CardHeader>
           {title && <CardTitle className="flex items-center">
-            {collapsible
+            {canFold
               ? <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-w-0 items-center gap-1.5 text-left">
                   <LuChevronDown className={cn('size-4 shrink-0 transition-transform', !open && '-rotate-90')} aria-hidden />{title}</button>
               : title}

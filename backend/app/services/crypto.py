@@ -476,6 +476,7 @@ class CryptoScheduler:
                             notify(f"Crypto (paper): stop-loss {sym}", "closed at the live price")
                     if st.get("running") and heartbeat(store, who):
                         bot = CryptoBot(store, notify=notify)
+                        bot.guard()                    # missing stops, break-even, the daily loss limit
                         if bot.due(st):
                             bot.tick()
                 except Exception:

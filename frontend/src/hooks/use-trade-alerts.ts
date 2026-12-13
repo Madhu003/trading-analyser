@@ -48,7 +48,7 @@ export function orderAlert(prev: TrackedOrder | undefined, now: TrackedOrder): O
 /** A crypto bot event worth a toast. */
 export function cryptoAlert(e: CryptoEvent): OrderAlert | null {
   const sym = e.symbol ? `${e.symbol}: ` : ''
-  if (e.level === 'error') return { kind: 'error', title: `Crypto bot error`, description: `${sym}${e.message}` }
+  if (e.level === 'error') return null   // errors are in the Activity log; no toast for them
   if (/stop-loss hit/i.test(e.message)) return { kind: 'warning', title: `Stop-loss hit — ${e.symbol}`, description: e.message }
   if (/opened|closed/i.test(e.message)) return { kind: /closed/i.test(e.message) ? 'info' : 'success', title: `Crypto: ${sym}${e.message}` }
   return null

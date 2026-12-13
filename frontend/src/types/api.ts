@@ -994,7 +994,7 @@ export interface CryptoManualPosition {
 }
 export interface CryptoManualStatus {
   mode: 'live' | 'paper'; balance: number; positions: CryptoManualPosition[]
-  closed: { symbol: string; order_type: string; reason: string; pnl: number; closed_at?: string }[]
+  closed: CryptoPosition[]
 }
 export interface CryptoManualPreview {
   kind: 'crypto_manual_open' | 'crypto_manual_close'; mode: 'live' | 'paper'; action: string; symbol: string
