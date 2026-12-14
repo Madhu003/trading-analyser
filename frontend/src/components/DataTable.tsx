@@ -76,7 +76,7 @@ export default function DataTable<R extends object>({ columns, rows, empty = 'No
 
   return (
     <div className="space-y-2">
-      <Table>
+      <div className="max-h-[32rem] overflow-y-auto overscroll-contain rounded-md [scrollbar-gutter:stable]"><Table>
         <TableHeader>
           {table.getHeaderGroups().map((hg) => (
             <TableRow key={hg.id} className="hover:bg-transparent">
@@ -113,7 +113,7 @@ export default function DataTable<R extends object>({ columns, rows, empty = 'No
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </Table></div>
       {pages > 1 && (
         <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
           <span>{rows.length} rows · page {pageIndex + 1} of {pages}</span>

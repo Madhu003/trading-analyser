@@ -24,3 +24,7 @@ Every system's pages are built from the same generic components, so a feature ad
 - `TradeCard` / `TradeList` / `TradeSections` — a position in 3 lines, search + chip filters, a signed total-P&L row, and "Open positions" / "Closed positions" sections. Map your rows to `TradeRow`; don't draw your own position table.
 - `ActivityFeed` / `feedFromText` — the log as cards with type, side and mode chips and filters. Crypto parses its own lines; stock systems use `feedFromText`.
 - `LiveBadge` for anything running or streaming real prices; `Section` (collapsible) for every block; `CardFilter` for filters.
+
+## Pages: the same three for every system
+
+Dashboard (automation · positions · signals · activity), Backtest, Rules & settings. Old `today`, `autopilot` and `positions` links open the Dashboard. Every list inside a card has a max height and scrolls on its own (`TradeList`, `ActivityFeed`, `DataTable`, signal cards); every titled `Section` is an accordion.

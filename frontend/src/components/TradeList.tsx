@@ -71,7 +71,9 @@ export function TradeList({ rows, closed, empty, symbolLabel = (v) => v }: {
           <b className={cn('tabular-nums', tone(total))}>{pnlInr(total)}</b>
         </div>
       )}
-      {shown.map((p) => <TradeRowCard key={p.id} p={p} />)}
+      <div className="max-h-[28rem] space-y-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]">
+        {shown.map((p) => <TradeRowCard key={p.id} p={p} />)}
+      </div>
     </div>
   )
 }

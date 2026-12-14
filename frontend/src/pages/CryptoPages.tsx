@@ -461,8 +461,7 @@ export function CryptoTodayPage() {
         {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
       </Section>
       {dry && (
-        <Section title="Bot dry-run positions" term="crypto_dry_run"
-          actions={<Button size="sm" variant="ghost" asChild><a href={systemHref('crypto', 'positions')}>All positions</a></Button>}>
+        <Section title="Bot dry-run positions" term="crypto_dry_run">
           <PositionList rows={openRows} />
           <h4 className="mb-2 mt-4 text-sm font-medium">Closed</h4>
           <PositionList rows={paper?.closed || []} closed />
@@ -476,23 +475,6 @@ export function CryptoTodayPage() {
 }
 
 // ─────────────────────────────────────────────────────────────── Positions
-export function CryptoPositionsPage() {
-  const { st, error, loading } = useStatus()
-  if (loading) return <Loading />
-  if (error || !st) return <Alert variant="destructive"><AlertTitle>Couldn’t load</AlertTitle><AlertDescription>{error?.message}</AlertDescription></Alert>
-  const paper = st.paper
-  return (
-    <div className="space-y-4">
-      <CryptoTradePanel ticket={false} />
-      <Section title="Bot dry-run positions" term="crypto_dry_run"
-        description={paper ? `Virtual balance ${inr(paper.balance)} (started at ${inr(paper.start_balance)})` : 'Shown once a dry run has started.'}>
-        <PositionList rows={Object.values(paper?.positions || {})} />
-        <div className="mt-4"><h4 className="mb-1 text-sm font-medium">Closed</h4><PositionList rows={paper?.closed || []} closed /></div>
-      </Section>
-    </div>
-  )
-}
-
 // ─────────────────────────────────────────────────────────────── Backtest
 function Sparkline({ points }: { points: { time: string; value: number }[] }) {
   if (points.length < 2) return null

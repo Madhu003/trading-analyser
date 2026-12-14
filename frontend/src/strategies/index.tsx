@@ -2,9 +2,8 @@
  * The trading systems. Every system has the SAME menu (page slots), so switching system keeps you on the
  * same kind of page:
  *
- *   Today       what the system says now + placing orders by hand (always confirmed)
- *   Autopilot   intraday systems only: a day plan that trades by itself inside your budget and limits
- *   Positions   what this system holds now and what it closed
+ *   Dashboard   everything live in one place: the automation (Autopilot / weekly plan / bot), open and closed
+ *               positions, today's signals, orders by hand (always confirmed) and the activity log
  *   Backtest    how the rules did on past data
  *   Rules       how it works + its settings
  *
@@ -13,28 +12,23 @@
 import type { ComponentType } from 'react'
 import type { IconType } from 'react-icons'
 import { Horizon, StrategyId } from '@/constants'
-import { LuActivity, LuBitcoin, LuBot, LuChartSpline, LuPackage, LuRadar, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
-import AutoPilotPage from '../pages/AutoPilotPage'
-import WeeklyPlanPage from '../pages/WeeklyPlanPage'
-import { CryptoBacktestPage, CryptoPositionsPage, CryptoRulesPage, CryptoTodayPage } from '../pages/CryptoPages'
+import { LuActivity, LuBitcoin, LuChartSpline, LuLayoutDashboard, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
+import { CryptoBacktestPage, CryptoRulesPage, CryptoTodayPage } from '../pages/CryptoPages'
 import EmaBacktestPage from '../pages/EmaBacktestPage'
-import EmaPositionsPage from '../pages/EmaPositionsPage'
 import EmaRulesPage from '../pages/EmaRulesPage'
-import EmaSignalPage from '../pages/EmaSignalPage'
-import { Backtest, Positions, RunButton, StrategySettings, Today } from './breakout/pages'
+import { Backtest, Dashboard as BreakoutDashboard, RunButton, StrategySettings } from './breakout/pages'
+import EmaDashboard from './ema/Dashboard'
 
-export type PageSlot = 'today' | 'autopilot' | 'positions' | 'backtest' | 'rules'
+export type PageSlot = 'dashboard' | 'backtest' | 'rules'
 type PageComponent = ComponentType<{ params?: Record<string, string> }>
 
 /** The page slots, in menu order. Labels and icons are the same for every system. */
 export const PAGE_SLOTS: Record<PageSlot, { label: string; icon: IconType; hint: string }> = {
-  today: { label: 'Today', icon: LuRadar, hint: 'signals now, and orders by hand' },
-  autopilot: { label: 'Autopilot', icon: LuBot, hint: 'a plan that trades by itself (paper or real money)' },
-  positions: { label: 'Positions', icon: LuPackage, hint: 'open and closed trades' },
+  dashboard: { label: 'Dashboard', icon: LuLayoutDashboard, hint: 'automation, positions, signals and activity' },
   backtest: { label: 'Backtest', icon: LuChartSpline, hint: 'the rules on past data' },
   rules: { label: 'Rules & settings', icon: LuSlidersHorizontal, hint: 'how it works and its settings' },
 }
-export const SLOT_ORDER: PageSlot[] = ['today', 'autopilot', 'positions', 'backtest', 'rules']
+export const SLOT_ORDER: PageSlot[] = ['dashboard', 'backtest', 'rules']
 
 export interface StrategyPage {
   id: PageSlot
@@ -80,8 +74,8 @@ export const STRATEGIES: Strategy[] = [
     blurb: 'NIFTY 100 stocks at a new 52-week high, bought with a GTT stop-loss and target and held for weeks.',
     trades: 'NIFTY 100 shares · delivery',
     headerAction: RunButton,
-    pages: pages({ today: Today, autopilot: WeeklyPlanPage, positions: Positions, backtest: Backtest, rules: StrategySettings }),
-    aliases: { overview: 'today', signals: 'today?tab=candidates', settings: 'rules' },
+    pages: pages({ dashboard: BreakoutDashboard, backtest: Backtest, rules: StrategySettings }),
+    aliases: { overview: 'dashboard', signals: 'dashboard?tab=candidates', settings: 'rules' },
   },
   {
     id: StrategyId.Ema,
@@ -92,8 +86,8 @@ export const STRATEGIES: Strategy[] = [
     badge: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400',
     blurb: 'Intraday trend signal: fast EMA crossing the slow EMA. Shares of any index stock, or index options.',
     trades: 'shares of any NSE index · NIFTY / Bank options',
-    pages: pages({ today: EmaSignalPage, autopilot: AutoPilotPage, positions: EmaPositionsPage, backtest: EmaBacktestPage, rules: EmaRulesPage }),
-    aliases: { signal: 'today' },
+    pages: pages({ dashboard: EmaDashboard, backtest: EmaBacktestPage, rules: EmaRulesPage }),
+    aliases: { signal: 'dashboard' },
   },
   {
     id: StrategyId.Crypto,
@@ -104,7 +98,7 @@ export const STRATEGIES: Strategy[] = [
     badge: 'border-violet-500/40 bg-violet-500/10 text-violet-600 dark:text-violet-400',
     blurb: '24/7 bot on Mudrex futures: 9/21 EMA crossover with a 200 EMA trend filter and an exchange stop-loss. Dry run by default.',
     trades: 'BTC / ETH USDT futures · long & short',
-    pages: pages({ today: CryptoTodayPage, positions: CryptoPositionsPage, backtest: CryptoBacktestPage, rules: CryptoRulesPage }),
+    pages: pages({ dashboard: CryptoTodayPage, backtest: CryptoBacktestPage, rules: CryptoRulesPage }),
   },
 ]
 

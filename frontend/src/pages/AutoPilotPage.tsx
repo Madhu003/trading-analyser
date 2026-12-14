@@ -4,7 +4,6 @@ import {
   LuRefreshCw, LuSquare, LuTriangleAlert,
 } from 'react-icons/lu'
 import type { AutoPilotStatus, DayPlan, PlanConfig, PlanEvent, PlanForm } from '@/types/api'
-import type { OptionOrderRequest } from '../api/queries'
 import type { Tone } from '../components/badges'
 import { ACTIVE_PLAN, PlanStatus } from '@/constants'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -20,9 +19,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useAutoPilot, useAutoPilotActions } from '../api/queries'
 import { ActivityFeed, feedFromText } from '../components/ActivityFeed'
 import LiveBadge from '../components/LiveBadge'
-import { TradeSections } from '../components/TradeList'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
-import OptionOrderDialog from '../components/OptionOrderDialog'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
 import { SavedConfigsPicker } from '../components/SavedConfigs'
@@ -30,7 +27,6 @@ import { StockMultiPicker } from '../components/StockPicker'
 import { UpstoxError } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
 import { dateTime, inr, pnlInr, tone } from '../format'
-import { isActive, positionRow } from './EmaPositionsPage'
 
 const STORE = 'autopilot-plan'
 const PLAN_TONE: Record<string, Tone> = { armed: 'warning', running: 'success', paused: 'warning', stopped: 'danger', done: 'muted' }
@@ -321,12 +317,10 @@ function ActivityLog({ events, mode }: { events: PlanEvent[]; mode: 'paper' | 'l
 function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
   const { pause, stop } = useAutoPilotActions()
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
-  const [order, setOrder] = useState<OptionOrderRequest | null>(null)
   const c = plan.config
   const pnl = st.pnl
   const active = ACTIVE_PLAN.includes(plan.status)
-  const open = st.positions.filter(isActive)
-  const closed = st.positions.filter((p) => !isActive(p))
+  const open = st.positions.filter((p) => ['PENDING', 'OPEN', 'EXITING'].includes(p.status))
   const busy = pause.isPending || stop.isPending
 
   const askStop = () => setConfirm({
@@ -341,6 +335,9 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
 
   return (
     <div className="space-y-4">
+      <Section title={<span className="flex flex-wrap items-center gap-2">Autopilot plan #{plan.id} <ToneBadge tone={PLAN_TONE[plan.status]}>{PLAN_LABEL[plan.status]}</ToneBadge></span>}
+        description="Today’s day plan: its money, limits and live P&L.">
+        <div className="space-y-4">
       <div className={cn('flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center',
         plan.status === 'running' ? 'border-success/40 bg-success/5' : active ? 'border-warning/40 bg-warning/5' : '')}>
         <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><LuBot className="size-6" /></span>
@@ -375,15 +372,14 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
         </div>
       )}
 
-      <TradeSections open={open.map((p) => positionRow(p, active ? (id) => setOrder({ exitId: id }) : undefined))} closed={closed.map((p) => positionRow(p))}
-        openText="Exit one by hand any time (asks for confirmation)." closedText="Trades this plan has finished today, after estimated charges."
-        empty="No trades yet — waiting for a fresh crossover." actions={plan.status === 'running' && plan.mode === 'live' ? <LiveBadge /> : undefined} />
+        </div>
+      </Section>
+
       <Section title="Activity" defaultOpen={false} description="Everything the autopilot saw and did, newest first.">
         <ActivityLog events={st.events} mode={plan.mode} />
       </Section>
 
       <ConfirmDialog open={confirm} onClose={() => setConfirm(null)} busy={stop.isPending} />
-      {order && <OptionOrderDialog request={order} onClose={() => setOrder(null)} />}
     </div>
   )
 }
@@ -393,7 +389,7 @@ function History({ st }: { st: AutoPilotStatus }) {
   if (!rows.length) return null
   return (
     <Section title="Past day plans">
-      <ul className="divide-y text-sm">
+      <ul className="max-h-96 divide-y overflow-y-auto overscroll-contain text-sm">
         {rows.map((h) => (
           <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <span className="min-w-0">

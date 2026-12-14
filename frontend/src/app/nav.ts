@@ -19,8 +19,8 @@ export const APP_PAGES: Record<AppPageId, { label: string; icon: IconType }> = {
 }
 
 const LEGACY: Record<string, string> = {
-  dashboard: 's/52w/today', scanner: 's/52w/today?tab=candidates', tool: 's/52w/positions', portfolio: 's/52w/backtest?tab=trades',
-  report: 's/52w/backtest?tab=report', trust: 's/52w/backtest?tab=trust', 'ema-signal': 's/ema/today',
+  dashboard: 's/52w/dashboard', scanner: 's/52w/dashboard?tab=candidates', tool: 's/52w/dashboard', portfolio: 's/52w/backtest?tab=trades',
+  report: 's/52w/backtest?tab=report', trust: 's/52w/backtest?tab=trust', 'ema-signal': 's/ema/dashboard',
   'ema-backtest': 's/ema/backtest', tally: 'holdings?tab=check',
 }
 
@@ -34,7 +34,7 @@ export function lastSystem(): Strategy {
 export function rememberSystem(id: string): void {
   try { localStorage.setItem(LAST_SYSTEM, id) } catch { /* private mode */ }
 }
-/** Same page in another system (Today if it doesn't have that page, e.g. Autopilot on a positional system). */
+/** Same page in another system (its Dashboard if it doesn't have that page). */
 export function switchHref(to: Strategy, page?: string): string {
   return systemHref(to.id, to.pages.find((p) => p.id === page)?.id || to.pages[0].id)
 }
@@ -60,7 +60,11 @@ export function parseHash(hash: string = window.location.hash): Route {
   if (LEGACY[raw.split('?')[0]]) raw = LEGACY[raw.split('?')[0]]
   let [path, query = ''] = raw.split('?')
   let parts = path.split('/').filter(Boolean)
-  if (parts[0] === 's') {                 // old page ids of a system (#/s/52w/signals -> today?tab=candidates)
+  if (parts[0] === 's' && ['today', 'autopilot', 'positions'].includes(parts[2])) {   // merged into the Dashboard
+    parts[2] = 'dashboard'
+    path = parts.join('/')
+  }
+  if (parts[0] === 's') {                 // old page ids of a system (#/s/52w/signals -> dashboard?tab=candidates)
     const alias = STRATEGIES.find((s) => s.id === parts[1])?.aliases?.[parts[2]]
     if (alias) {
       const [aliasPage, aliasQuery = ''] = alias.split('?')

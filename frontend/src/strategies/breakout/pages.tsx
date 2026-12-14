@@ -11,6 +11,7 @@ import SignalsTable from '../../components/SignalsTable'
 import Tabs from '../../components/Tabs'
 import DashboardPage from '../../pages/DashboardPage'
 import ToolPortfolioPage from '../../pages/ToolPortfolioPage'
+import WeeklyPlanPage from '../../pages/WeeklyPlanPage'
 import { RUN_KEYS, useBreakout } from './BreakoutContext'
 import StaleNotice from '../../components/StaleNotice'
 import { changedSettings } from '@/lib/settingsDiff'
@@ -87,8 +88,15 @@ export function Today({ params }: { params?: Record<string, string> }) {
   )
 }
 
-export function Positions() {
-  return <ToolPortfolioPage />
+/** 52-week dashboard: the weekly plan, the tool's positions, and today's scan with the stocks to buy. */
+export function Dashboard({ params }: { params?: Record<string, string> }) {
+  return (
+    <div className="space-y-4">
+      <WeeklyPlanPage />
+      <ToolPortfolioPage />
+      <Today params={params} />
+    </div>
+  )
 }
 
 type BacktestTab = 'report' | 'trades' | 'trust' | 'history'

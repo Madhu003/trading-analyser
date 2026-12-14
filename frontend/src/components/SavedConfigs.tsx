@@ -84,7 +84,7 @@ export function SavedConfigsPicker({ max, onUse }: { max: number; onUse: (p: Par
   return (
     <Section title="Use a saved backtest configuration" defaultOpen={false}
       description="Fills the stocks, EMAs, timeframe, stop-loss, target and square-off below. Budget and loss limits stay as you set them; you still confirm the plan.">
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid max-h-[28rem] gap-3 overflow-y-auto overscroll-contain pr-1 lg:grid-cols-2">
         {items.map((c) => (
           <ConfigCard key={c.id} c={c} max={max}
             onUse={(p) => { onUse(p); toast.success(`Filled from “${c.name}”`, { description: 'Check the numbers below, then review the plan.' }) }}

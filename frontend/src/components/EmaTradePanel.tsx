@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { OptionOrderRequest } from '../api/queries'
 import type { EmaSettingsForm, EmaSignal } from '@/types/api'
 import type { OptionType, Product } from '@/constants'
-import { LuArrowDownRight, LuArrowUpRight, LuBot, LuShoppingCart } from 'react-icons/lu'
+import { LuArrowDownRight, LuArrowUpRight, LuShoppingCart } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -12,7 +12,6 @@ import { useOptionPositions } from '../api/queries'
 import OptionOrderDialog from './OptionOrderDialog'
 import Section from './Section'
 import { Input } from '@/components/ui/input'
-import { systemHref } from '../app/nav'
 import { inr } from '../format'
 import { PositionCard, isActive } from '../pages/EmaPositionsPage'
 
@@ -64,10 +63,10 @@ export default function EmaTradePanel({ signal, settings }: { signal: EmaSignal;
       description={isIndex
         ? 'Index: buy a call (CE) on a bullish crossover, a put (PE) on a bearish one, and sell it when the signal turns.'
         : 'Stock: buy intraday shares on a bullish crossover and sell them when it turns bearish (or let the Autopilot do it).'}
-      actions={<Button size="sm" variant="ghost" asChild><a href={systemHref('ema', 'autopilot')}><LuBot /> Autopilot</a></Button>}>
+      >
       <div className="space-y-4">
         {open.map((p) => <PositionCard key={p.id} p={p} onExit={(id) => setOrder({ exitId: id })} />)}
-        {elsewhere > 0 && <p className="text-xs text-muted-foreground">{elsewhere} more open EMA position(s) — see <a className="underline" href={systemHref('ema', 'positions')}>Positions</a>.</p>}
+        {elsewhere > 0 && <p className="text-xs text-muted-foreground">{elsewhere} more open EMA position(s) — see Open positions above.</p>}
 
         {isIndex && open.length === 0 && (
           <>

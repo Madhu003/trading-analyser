@@ -133,7 +133,7 @@ export default function MudrexConnect() {
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild><a href={systemHref('crypto', 'today')}><LuBitcoin /> Open the crypto bot</a></DropdownMenuItem>
+          <DropdownMenuItem asChild><a href={systemHref('crypto', 'dashboard')}><LuBitcoin /> Open the crypto bot</a></DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setMove(true)}><LuArrowRightLeft /> Move money Spot ⇄ Futures</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => checked.refetch()}><LuRefreshCw /> Check connection</DropdownMenuItem>
           {conn.source === 'app' && <>
