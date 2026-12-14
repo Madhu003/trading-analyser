@@ -5,8 +5,8 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends
 
-from ..dependencies import get_books_service, get_storage_service, get_tracker_service
-from ..services import BooksService, StorageService, TrackerService
+from ..dependencies import get_books_service, get_reports_service, get_storage_service, get_tracker_service
+from ..services import BooksService, ReportsService, StorageService, TrackerService
 
 router = APIRouter(prefix="/api", tags=["books"])
 
@@ -25,6 +25,12 @@ def add_entry(entry: dict[str, Any] = Body(...), svc: BooksService = Depends(get
 @router.delete("/books/{entry_id}", summary="Delete an entry you added")
 def delete_entry(entry_id: int, svc: BooksService = Depends(get_books_service)) -> dict[str, Any]:
     return svc.delete(entry_id)
+
+
+@router.get("/reports", summary="Ledger, positions, P&L and trades from this app's own transactions (?start=&end=&mode=)")
+def reports(start: str | None = None, end: str | None = None, mode: str = "live",
+            svc: ReportsService = Depends(get_reports_service)) -> dict[str, Any]:
+    return svc.reports(start, end, mode)
 
 
 @router.get("/tracker", summary="Every order placed from the app and where it is now")

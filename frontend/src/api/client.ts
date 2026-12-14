@@ -5,7 +5,7 @@
 import { idToken } from '@/lib/firebase'
 import type { StorageGroup, TradingMode } from '@/constants'
 import type { CoinCheck, CryptoManualPreview, CryptoManualStatus, WeeklyPlanConfig, WeeklyPlanPreview, WeeklyPlanStatus,
-  ApiError, Books, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions, EmaScanRequest, EmaScanResult, SavedEmaConfig, SaveEmaConfigRequest,
+  ApiError, Books, Reports, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions, EmaScanRequest, EmaScanResult, SavedEmaConfig, SaveEmaConfigRequest,
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
   Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
@@ -151,6 +151,7 @@ export const api = {
 
   // order tracker, books, storage
   tracker: () => get<Tracker>('/tracker'),
+  reports: (start?: string | null, end?: string | null, mode: TradingMode = 'live') => get<Reports>(`/reports?${qs({ start, end, mode })}`),
   books: {
     list: (start?: string | null, end?: string | null, mode: TradingMode = 'live') => get<Books>(`/books?${qs({ start, end, mode })}`),
     add: (entry: NewBookEntry) => post<Books>('/books', entry),

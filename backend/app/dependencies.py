@@ -12,7 +12,7 @@ from screener.repositories import Repositories
 from screener.settings import Settings
 
 from .config import AppConfig
-from .services import (AutoPilotService, BooksService, BrokerService, ChartService, EmaService, OrdersAppService, PushService, RunService,
+from .services import (AutoPilotService, BooksService, ReportsService, BrokerService, ChartService, EmaService, OrdersAppService, PushService, RunService,
                        IndexService, StorageService, SystemService, TrackerService, TradingService,
                        UpstoxService, WealthService, CryptoService)
 
@@ -67,6 +67,10 @@ def get_push_service(repos: Repositories = Depends(get_repositories)) -> PushSer
 
 def get_books_service(repos: Repositories = Depends(get_repositories)) -> BooksService:
     return BooksService(repos)
+
+
+def get_reports_service(repos: Repositories = Depends(get_repositories)) -> ReportsService:
+    return ReportsService(repos)
 
 
 def get_tracker_service(repos: Repositories = Depends(get_repositories)) -> TrackerService:

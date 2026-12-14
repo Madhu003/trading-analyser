@@ -1,5 +1,6 @@
 """Business logic. Services use screener's domain classes and repositories, and raise app.errors."""
 from .books import BooksService  # noqa: F401
+from .reports import ReportsService  # noqa: F401
 from .broker import BrokerService  # noqa: F401
 from .charts import ChartService  # noqa: F401
 from .ema import EmaService  # noqa: F401

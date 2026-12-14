@@ -107,6 +107,7 @@ export default function AppSidebar({ route, activeOrders }: { route: Route; acti
             <SidebarMenu>
               <Link to={href('orders')} page="orders" active={is('orders')} badge={activeOrders} onNavigate={close} />
               <Link to={href('holdings')} page="holdings" active={is('holdings')} onNavigate={close} />
+              <Link to={href('reports')} page="reports" active={is('reports')} onNavigate={close} />
               <Link to={href('books')} page="books" active={is('books')} onNavigate={close} />
             </SidebarMenu>
           </SidebarGroupContent>

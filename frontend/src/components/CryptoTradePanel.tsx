@@ -173,7 +173,7 @@ function Positions({ st, ticket }: { st: CryptoManualStatus; ticket: boolean }) 
   const closePv = useMutation({ mutationFn: api.crypto.manual.closePreview, onSuccess: setPv })
   const rows: TradeRow[] = st.positions.map((p) => ({
     id: String(p.id), symbol: p.symbol, side: p.side, quantity: p.quantity, entry: p.entry_price, now: p.ltp, pnl: p.pnl,
-    stop: p.stop_loss, leverage: p.leverage,
+    stop: p.stop_loss, leverage: p.leverage, opened: p.opened_at, details: [['Position id', String(p.id)]],
     action: <Button size="sm" variant="outline" onClick={() => closePv.mutate(p.symbol)} disabled={closePv.isPending}>
       <LuX /> {p.side === 'LONG' && String(p.leverage ?? '') === '1' ? 'Sell' : 'Close'}</Button>,
   }))

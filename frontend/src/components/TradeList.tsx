@@ -1,9 +1,10 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { NoMatch, distinctFacet, useCardFilter, type Facet } from './CardFilter'
 import Section from './Section'
 import TradeCard from './TradeCard'
-import { pnlInr, tone } from '../format'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/responsive-dialog'
+import { inr, istStamp, pnlInr, price, tone } from '../format'
 
 /** One position of any system, normalised for TradeList. */
 export interface TradeRow {
@@ -25,6 +26,11 @@ export interface TradeRow {
   /** what it is, for the "Type" filter: Shares, Option CE, Futures … */
   kind?: string
   action?: ReactNode
+  /** when it was opened / closed (ISO; a zone-less stamp is IST) */
+  opened?: string | null
+  closedAt?: string | null
+  /** everything the card has no room for, shown when it is tapped: [label, value] */
+  details?: [string, ReactNode][]
   /** extra words the search box should find */
   search?: string
 }
@@ -36,12 +42,55 @@ const TAG_CLASS: Record<string, string> = {
   failed: 'border-destructive/50 text-destructive',
 }
 
-/** One TradeRow as a card (used by the lists, and anywhere a single position is shown). */
+const has = (v: unknown) => v != null && v !== '' && v !== 0
+
+/** Every field of one position, for the details dialog: what the card shows plus whatever it had no room for. */
+function detailRows(p: TradeRow): [string, ReactNode][] {
+  const invested = p.entry != null ? Number(p.quantity) * p.entry : null
+  const out: [string, ReactNode][] = [
+    ['Side', p.side], ['Type', p.kind], ['Quantity', Number(p.quantity)],
+    ['Entry price', p.entry != null ? price(p.entry) : null],
+    [p.closedAt ? 'Exit price' : 'Latest price', p.now != null ? price(p.now) : null],
+    ['Invested', invested != null && !Number.isNaN(invested) ? inr(invested) : null],
+    ['Stop-loss', has(p.stop) ? price(p.stop) : null], ['Target', has(p.target) ? price(p.target) : null],
+    ['Leverage', p.leverage && String(p.leverage) !== '1' ? `${p.leverage}x` : null],
+    ['Opened', p.opened ? istStamp(p.opened) : null], ['Closed', p.closedAt ? istStamp(p.closedAt) : null],
+    ...(p.details || []), ['Note', p.note],
+  ]
+  return out.filter(([, v]) => v != null && v !== '' && v !== false)
+}
+
+/** One TradeRow as a card (used by the lists, and anywhere a single position is shown). Tap it for every detail. */
 export function TradeRowCard({ p }: { p: TradeRow }) {
+  const [open, setOpen] = useState(false)
+  const tags = p.tags?.map((t) => <span key={t} className={cn('rounded-full border px-1.5 py-0 text-[11px] font-medium', TAG_CLASS[t] || 'text-muted-foreground')}>{t}</span>)
   return (
-    <TradeCard side={p.side} symbol={p.symbol} name={p.name} quantity={p.quantity} entry={p.entry} now={p.now} live={p.live}
-      pnl={p.pnl} stop={p.stop} target={p.target} leverage={p.leverage} note={p.note} action={p.action}
-      tags={p.tags?.map((t) => <span key={t} className={cn('rounded-full border px-1.5 py-0 text-[11px] font-medium', TAG_CLASS[t] || 'text-muted-foreground')}>{t}</span>)} />
+    <>
+      <TradeCard side={p.side} symbol={p.symbol} name={p.name} quantity={p.quantity} entry={p.entry} now={p.now} live={p.live}
+        pnl={p.pnl} stop={p.stop} target={p.target} leverage={p.leverage} note={p.note} action={p.action} opened={p.opened}
+        tags={tags} onOpen={() => setOpen(true)} />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">{p.symbol} {tags}</DialogTitle>
+            <DialogDescription>{p.name || p.kind || 'Position details'}</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2">
+            <span className="text-sm text-muted-foreground">P&amp;L</span>
+            <b className={cn('text-lg tabular-nums', tone(p.pnl ?? 0))}>{pnlInr(p.pnl)}</b>
+          </div>
+          <dl className="max-h-[50svh] divide-y overflow-y-auto text-sm">
+            {detailRows(p).map(([k, v]) => (
+              <div key={k} className="flex items-start justify-between gap-4 py-1.5">
+                <dt className="shrink-0 text-muted-foreground">{k}</dt>
+                <dd className="min-w-0 break-words text-right tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {p.action && <div className="flex justify-end" onClick={() => setOpen(false)}>{p.action}</div>}
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 

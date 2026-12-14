@@ -23,6 +23,22 @@ describe('TradeList', () => {
   })
 })
 
+describe('TradeList details', () => {
+  it('shows the opened date in IST and opens every detail on tap, without the action firing', async () => {
+    let exited = 0
+    const row: TradeRow = { id: 1, symbol: 'TCS', side: 'LONG', quantity: 10, entry: 100, now: 110, pnl: 100, opened: '2026-12-13T05:00:00+00:00',
+      details: [['GTT id', 'GTT-77']], action: <button onClick={() => { exited++ }}>Exit</button> }
+    render(<TradeList rows={[row]} />)
+    expect(screen.getByText('13 Dec, 10:30 am')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Exit' }))
+    expect(exited).toBe(1)
+    expect(screen.queryByText('GTT-77')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'TCS details' }))
+    expect(screen.getByText('GTT-77')).toBeInTheDocument()
+    expect(screen.getByText('13 Dec 2026, 10:30 am')).toBeInTheDocument()
+  })
+})
+
 describe('feedFromText', () => {
   it('reads stock-system log lines into kinds', () => {
     expect(feedFromText({ id: 1, time: 't', message: 'Bought 10 TCS' }).kind).toBe('opened')

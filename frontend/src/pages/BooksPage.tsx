@@ -121,7 +121,7 @@ export function toCsv(rows: BookEntry[]): string {
   return [cols.join(','), ...rows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n')
 }
 
-function exportCsv(rows: BookEntry[]) {
+export function exportCsv(rows: BookEntry[]) {
   const csv = toCsv(rows)
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
@@ -132,7 +132,7 @@ function exportCsv(rows: BookEntry[]) {
 
 type BarRow = BooksSummary['by_month'][number] | BooksSummary['by_strategy'][number]
 
-function Bars<R extends BarRow>({ rows, labelKey, label }: { rows: R[]; labelKey: keyof R & string; label: (r: R) => ReactNode }) {
+export function Bars<R extends BarRow>({ rows, labelKey, label }: { rows: R[]; labelKey: keyof R & string; label: (r: R) => ReactNode }) {
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.pnl)))
   if (!rows.length) return <p className="text-sm text-muted-foreground">Nothing in this period.</p>
   return (

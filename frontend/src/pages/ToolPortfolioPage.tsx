@@ -10,7 +10,7 @@ import { useToolPositions } from '../api/queries'
 import OrderDialog from '../components/OrderDialog'
 import { UpstoxError } from '../components/UpstoxConnect'
 import Stat from '../components/Stat'
-import { dateTime, inr, pnlInr, tone } from '../format'
+import { dateTime, inr, pnlInr, price, tone } from '../format'
 
 import type { ToolPosition } from '@/types/api'
 import type { OrderRequest } from '../components/OrderDialog'
@@ -43,6 +43,14 @@ export default function ToolPortfolioPage() {
       stop: isOpen ? r.stop_loss : undefined, target: isOpen ? r.target : undefined, kind: 'Shares',
       tags: [r.status.toLowerCase().replace('open', 'holding').replace('pending', 'buy pending').replace('exiting', 'selling'), ...(paper ? ['paper'] : [])],
       note: isOpen ? undefined : [r.exit_reason, r.closed_at ? dateTime(r.closed_at) : '', r.note].filter(Boolean).join(' · '),
+      opened: r.opened_at || r.created_at, closedAt: r.closed_at,
+      details: [
+        ['Status', r.status.toLowerCase()], ['Mode', paper ? 'Paper (virtual money)' : 'Real money'],
+        ['Planned price', r.plan_price != null ? price(r.plan_price) : null], ['Bought at', r.fill_price != null ? price(r.fill_price) : null],
+        ['Money in', r.invested ? inr(r.invested) : null], ['GTT id', r.gtt_id], ['Exit reason', r.exit_reason],
+        ['Your own shares (same stock)', r.outside_qty ? `${r.outside_qty} — never sold by the tool` : null],
+        ['Placed', r.created_at ? dateTime(r.created_at) : null],
+      ],
       search: `${r.exit_reason || ''} ${r.gtt_id || ''}`,
       action: r.status === 'OPEN' ? <Button size="sm" variant="outline" className="border-destructive/50 text-destructive hover:bg-destructive/10"
         onClick={() => setOrder({ action: 'SELL', symbol: r.symbol, qty: r.qty })}>Sell &amp; clear GTT</Button> : undefined,

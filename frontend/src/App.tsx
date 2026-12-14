@@ -18,6 +18,7 @@ import UpstoxConnect, { useUpstoxRedirectResult } from './components/UpstoxConne
 import MudrexConnect from './components/MudrexConnect'
 import { useLiveUpdates, useTradeAlerts } from './hooks/use-trade-alerts'
 import BooksPage from './pages/BooksPage'
+import ReportsPage from './pages/ReportsPage'
 import HelpPage from './pages/HelpPage'
 import HoldingsPage from './pages/HoldingsPage'
 import HomePage from './pages/HomePage'
@@ -26,7 +27,7 @@ import SettingsPage from './pages/SettingsPage'
 import WealthPage from './pages/WealthPage'
 import { BreakoutProvider } from './strategies/breakout/BreakoutContext'
 
-const APP_COMPONENTS: Record<AppPageId, ComponentType<{ params?: Record<string, string> }>> = { home: HomePage, wealth: WealthPage, orders: OrdersPage, holdings: HoldingsPage, books: BooksPage, settings: SettingsPage, help: HelpPage }
+const APP_COMPONENTS: Record<AppPageId, ComponentType<{ params?: Record<string, string> }>> = { home: HomePage, wealth: WealthPage, orders: OrdersPage, holdings: HoldingsPage, books: BooksPage, reports: ReportsPage, settings: SettingsPage, help: HelpPage }
 
 function useRoute() {
   const [route, setRoute] = useState(() => parseHash())

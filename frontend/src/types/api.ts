@@ -762,6 +762,27 @@ export interface BooksSummary {
   by_strategy: Array<{ strategy: string; pnl: number; trades: number; wins: number }>
   by_month: Array<{ month: string; pnl: number; trades: number }>
 }
+// ─────────────────────────────────────────────────────────────── reports  (/api/reports): this app's own transactions
+export interface ReportRow {
+  id: string; system: string; system_name: string; asset: string; asset_name: string; source: 'Manual' | 'Auto'; mode: TradingMode
+  symbol: string; side: 'LONG' | 'SHORT'; qty: number; entry_price: number | null; exit_price: number | null; invested: number
+  opened_at: string | null; closed_at: string | null; opened_day: string; closed_day: string; status: 'open' | 'closed'
+  pnl: number | null; charges: number | null; reason: string | null; note: string | null; leverage: string | null
+  detail: Record<string, string | number | null | undefined> | null
+}
+export interface ReportLedgerEntry {
+  id: string; kind: string; kind_name: string; time: string | null; day: string; system: string; system_name: string; asset: string; asset_name: string
+  source: string; mode: TradingMode; symbol: string | null; side: string | null; qty: number | null; price: number | null; amount: number | null; note: string
+}
+export interface ReportGroup { key: string; label: string; pnl: number; trades: number; wins: number }
+export interface ReportSummary {
+  realised_pnl: number; trades: number; wins: number; win_rate_pct: number | null; profit_factor: number | null; charges: number
+  open: number; open_invested: number; by_system: ReportGroup[]; by_asset: ReportGroup[]; by_source: ReportGroup[]; by_month: ReportGroup[]
+}
+export interface Reports {
+  mode: TradingMode; rows: ReportRow[]; ledger: ReportLedgerEntry[]; summary: ReportSummary
+  systems: Record<string, string>; assets: Record<string, string>; note: string
+}
 export interface Books { entries: BookEntry[]; summary: BooksSummary; kinds: Record<BookKind, string>; mode: TradingMode }
 export interface NewBookEntry {
   kind: BookKind

@@ -70,10 +70,10 @@ export const keys = {
 
 /** What each kind of change makes out of date. */
 const AFFECTS: Record<string, QueryKey[]> = {
-  order: [keys.tracker, keys.orders, ['broker'], keys.wealth, ['tool'], keys.optionPositions, ['books'], keys.trading, keys.autopilot],
+  order: [keys.tracker, keys.orders, ['broker'], keys.wealth, ['tool'], keys.optionPositions, ['books'], ['reports'], keys.trading, keys.autopilot],
   run: [keys.runs, keys.storage, keys.usage],
   storage: [keys.runs, ['run'], keys.emaLatest, keys.storage, keys.usage],
-  books: [['books']],
+  books: [['books'], ['reports']],
   push: [keys.push],
   upstox: [keys.upstox, ['broker'], keys.wealth, ['tool'], ['quote'], keys.optionPositions, ['ema', 'signal'], keys.tracker, keys.autopilot],
 }
@@ -280,6 +280,8 @@ export const useTracker = () => useQuery({
 })
 export const useBooks = (start?: string | null, end?: string | null, mode: TradingMode = 'live') =>
   useQuery({ queryKey: keys.books(start, end, mode), queryFn: () => api.books.list(start, end, mode) })
+export const useReports = (start?: string | null, end?: string | null, mode: TradingMode = 'live') =>
+  useQuery({ queryKey: ['reports', mode, start || '', end || ''], queryFn: () => api.reports(start, end, mode) })
 export function useBookEntry() {
   const invalidate = useInvalidate()
   return {

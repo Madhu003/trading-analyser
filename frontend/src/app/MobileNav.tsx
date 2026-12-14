@@ -1,4 +1,4 @@
-import { LuBookOpenCheck, LuHouse, LuLayers, LuListChecks, LuSettings, LuWallet } from 'react-icons/lu'
+import { LuFileChartColumn, LuHouse, LuLayers, LuListChecks, LuSettings, LuWallet } from 'react-icons/lu'
 import { useSidebar } from '@/components/ui/sidebar'
 import { cn } from '@/lib/utils'
 import { href, type Route } from './nav'
@@ -11,7 +11,7 @@ export default function MobileNav({ route, activeOrders }: { route: Route; activ
     { id: 'systems', label: 'System', icon: LuLayers, onClick: () => setOpenMobile(true), active: !!route.strategy },
     { id: 'wealth', label: 'Wealth', icon: LuWallet, to: href('wealth'), active: route.key === 'wealth' },
     { id: 'orders', label: 'Orders', icon: LuListChecks, to: href('orders'), active: route.key === 'orders', badge: activeOrders },
-    { id: 'books', label: 'Books', icon: LuBookOpenCheck, to: href('books'), active: route.key === 'books' },
+    { id: 'reports', label: 'Reports', icon: LuFileChartColumn, to: href('reports'), active: route.key === 'reports' || route.key === 'books' },
     { id: 'settings', label: 'Settings', icon: LuSettings, to: href('settings'), active: route.key === 'settings' },
   ]
   return (

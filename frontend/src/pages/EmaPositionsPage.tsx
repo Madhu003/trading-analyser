@@ -11,7 +11,7 @@ import { useOptionPositions } from '../api/queries'
 import OptionOrderDialog from '../components/OptionOrderDialog'
 import Stat from '../components/Stat'
 import { UpstoxError } from '../components/UpstoxConnect'
-import { dateTime, inr, istToday, pnlInr, tone } from '../format'
+import { dateTime, inr, istToday, pnlInr, price, tone } from '../format'
 
 export const STATUS_TONE: Record<string, Tone> = { PENDING: 'warning', OPEN: 'success', EXITING: 'warning', CLOSED: 'muted', CANCELLED: 'muted', FAILED: 'danger' }
 export const STATUS_LABEL: Record<string, string> = { PENDING: 'buy pending', OPEN: 'holding', EXITING: 'selling', CLOSED: 'closed', CANCELLED: 'cancelled', FAILED: 'failed' }
@@ -34,7 +34,18 @@ export function positionRow(p: OptionPosition, onExit?: (id: number) => void): T
     pnl: open ? p.unrealised_pnl : netPnl(p),
     kind: p.segment === 'equity' ? 'Shares' : `Option ${p.option_type || ''}`.trim(),
     tags: [STATUS_LABEL[p.status] || p.status.toLowerCase(), p.plan_id ? 'Autopilot' : 'By hand', ...(p.mode === 'paper' ? ['paper'] : [])],
-    note: [positionKind(p), p.note, !open && p.charges ? `charges ≈ ${inr(p.charges)}` : '', dateTime(p.created_at)].filter(Boolean).join(' · '),
+    note: [positionKind(p), p.note, !open && p.charges ? `charges ≈ ${inr(p.charges)}` : ''].filter(Boolean).join(' · '),
+    opened: p.opened_at || p.created_at, closedAt: p.closed_at,
+    details: [
+      ['Status', STATUS_LABEL[p.status] || p.status], ['Bought by', p.plan_id ? `Autopilot (plan #${p.plan_id})` : 'By hand'],
+      ['Mode', p.mode === 'paper' ? 'Paper (virtual money)' : p.mode ? 'Real money' : null],
+      ['Instrument', positionKind(p)], ['Underlying', p.underlying], ['Strike', p.strike], ['Expiry', p.expiry],
+      ['Lots', p.lots && p.lot_size ? `${p.lots} × ${p.lot_size}` : null], ['Product', p.product],
+      ['Signal', p.signal ? `${p.signal}${p.signal_time ? ` at ${dateTime(p.signal_time)}` : ''}` : null],
+      ['Limit price', p.limit_price != null ? price(p.limit_price) : null], ['Placed', p.created_at ? dateTime(p.created_at) : null],
+      ['Gross P&L', p.pnl != null ? pnlInr(p.pnl) : null], ['Charges', p.charges ? inr(p.charges) : null],
+      ['Exit requested', p.exit_wanted],
+    ],
     action: onExit && p.status === 'OPEN' ? <Button size="sm" variant="outline" onClick={() => onExit(p.id)}><LuLogOut /> Exit</Button> : undefined,
   }
 }
