@@ -7,13 +7,31 @@ import { Input } from '@/components/ui/input'
 import { toast } from '@/lib/toast'
 import { useEmaConfigActions, useEmaConfigs } from '../api/queries'
 import Section from './Section'
-import { istShort, num, pct, pnlInr, tone } from '../format'
+import { useIndexCatalogue } from '../api/queries'
+import { useListChoice } from './StockPicker'
+import { istShort, istToday, num, pct, pnlInr, tone } from '../format'
+
+/** "NIFTY 100 · 9/21 · 30m · SL 0.5% · TGT 5% · 14 Dec" — what the user can accept or change. */
+export function suggestName(b: Omit<SaveEmaConfigRequest, 'name'>, listName?: string): string {
+  const s = b.settings
+  const what = b.stocks.length === 1 ? b.stocks[0].symbol : listName ? `${listName} (${b.stocks.length})` : `${b.stocks.length} stocks`
+  const day = new Date(`${istToday()}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return [what, `${s.fast}/${s.slow}`, String(s.timeframe), s.stop_loss_pct ? `SL ${s.stop_loss_pct}%` : '', s.target_pct ? `TGT ${s.target_pct}%` : '', day]
+    .filter(Boolean).join(' · ').slice(0, 60)
+}
 
 /** Backtest page: keep this backtest's settings + stocks + results under a name. */
 export function SaveConfig({ build }: { build: () => Omit<SaveEmaConfigRequest, 'name'> | null }) {
   const { save } = useEmaConfigActions()
   const [name, setName] = useState('')
   const [open, setOpen] = useState(false)
+  const [list] = useListChoice()
+  const listName = (useIndexCatalogue().data?.lists || []).find((x) => x.id === list)?.name
+  const openForm = () => {
+    const b = build()
+    setName(b ? suggestName(b, b.stocks.length > 1 ? listName : undefined) : '')
+    setOpen(true)
+  }
   const submit = () => {
     const b = build()
     if (!b || !name.trim()) return
@@ -22,10 +40,10 @@ export function SaveConfig({ build }: { build: () => Omit<SaveEmaConfigRequest, 
       onError: (e) => toast.error('Couldn’t save', { description: e.message }),
     })
   }
-  if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)}><LuBookmarkPlus /> Save configuration</Button>
+  if (!open) return <Button size="sm" variant="outline" onClick={openForm}><LuBookmarkPlus /> Save configuration</Button>
   return (
     <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
-      <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. NIFTY100 9/21 30m" maxLength={60} className="w-64" />
+      <Input autoFocus onFocus={(e) => e.currentTarget.select()} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this configuration" maxLength={60} className="w-full sm:w-96" />
       <Button size="sm" type="submit" disabled={!name.trim() || save.isPending}><LuCheck /> Save</Button>
       <Button size="sm" type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
     </form>
