@@ -15,7 +15,8 @@ import { istShort, istToday, num, pct, pnlInr, tone } from '../format'
 export function suggestName(b: Omit<SaveEmaConfigRequest, 'name'>, listName?: string): string {
   const s = b.settings
   const what = b.stocks.length === 1 ? b.stocks[0].symbol : listName ? `${listName} (${b.stocks.length})` : `${b.stocks.length} stocks`
-  const day = new Date(`${istToday()}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  const [, mm, dd] = istToday().split('-')
+  const day = `${Number(dd)} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mm) - 1]}`
   return [what, `${s.fast}/${s.slow}`, String(s.timeframe), s.stop_loss_pct ? `SL ${s.stop_loss_pct}%` : '', s.target_pct ? `TGT ${s.target_pct}%` : '', day]
     .filter(Boolean).join(' · ').slice(0, 60)
 }
