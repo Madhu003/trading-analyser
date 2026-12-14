@@ -4,13 +4,12 @@
  *   Backtest   the rules on Mudrex's past candles, after fees and slippage
  *   Rules      how it trades + Connect Mudrex (API secret, stored encrypted)
  */
-import { useEffect, useMemo, useState, type ComponentType } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
 import {
-  LuActivity, LuBan, LuBitcoin, LuCircleCheck, LuCircleX, LuKeyRound, LuListPlus, LuLoaderCircle, LuPlay, LuRefreshCw, LuSend, LuSkipForward, LuSquare,
-  LuTrendingDown, LuTrendingUp, LuTriangleAlert, LuZap,
-} from 'react-icons/lu'
+  LuBan, LuBitcoin, LuCircleCheck, LuKeyRound, LuListPlus, LuLoaderCircle, LuPlay, LuRefreshCw, LuSquare,
+  LuTriangleAlert, } from 'react-icons/lu'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -23,18 +22,19 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import type { CoinCheck, CryptoBacktest, CryptoTrade, CryptoEvent, CryptoForm, CryptoPreview, CryptoStatus } from '@/types/api'
 import { systemHref } from '../app/nav'
-import { ToneBadge, type Tone } from '../components/badges'
+import { ToneBadge } from '../components/badges'
 import DataTable, { type Column } from '../components/DataTable'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
 import { MudrexCard, SpotHint } from '../components/MudrexConnect'
 import LiveBadge from '../components/LiveBadge'
-import { NoMatch, distinctFacet, useCardFilter, type Facet } from '../components/CardFilter'
+import { NoMatch, useCardFilter, type Facet } from '../components/CardFilter'
+import { ActivityFeed, type FeedItem, type FeedKind } from '../components/ActivityFeed'
 import PositionList from '../components/CryptoPositionList'
 import CryptoTradePanel from '../components/CryptoTradePanel'
 import Info from '../components/Info'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
-import { dateTime, inr, istShort, pnlInr, istStamp, num, pct, tone } from '../format'
+import { dateTime, inr, pnlInr, istStamp, num, pct, tone } from '../format'
 
 const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT']
 const local = istStamp
@@ -319,27 +319,12 @@ function SignalCards({ st }: { st: CryptoStatus }) {
   )
 }
 
-type EvKind = 'opened' | 'closed' | 'skipped' | 'signal' | 'check' | 'order' | 'started' | 'stopped' | 'warn' | 'error'
-const EV: Record<EvKind, { label: string; icon: ComponentType<{ className?: string }>; tone: Tone }> = {
-  opened: { label: 'Opened', icon: LuCircleCheck, tone: 'success' },
-  closed: { label: 'Closed', icon: LuCircleX, tone: 'warning' },
-  skipped: { label: 'Skipped', icon: LuSkipForward, tone: 'muted' },
-  signal: { label: 'Signal', icon: LuZap, tone: 'success' },
-  check: { label: 'Checked', icon: LuActivity, tone: 'muted' },
-  order: { label: 'Order', icon: LuSend, tone: 'warning' },
-  started: { label: 'Started', icon: LuPlay, tone: 'success' },
-  stopped: { label: 'Stopped', icon: LuSquare, tone: 'warning' },
-  warn: { label: 'Warning', icon: LuTriangleAlert, tone: 'warning' },
-  error: { label: 'Error', icon: LuBan, tone: 'danger' },
-}
-const BORDER: Record<Tone, string> = { success: 'border-l-success', warning: 'border-l-warning', danger: 'border-l-destructive', muted: 'border-l-border' }
-
-/** Reads a log line into a kind, side and chips (the server sends plain text). */
-function parseEvent(e: CryptoEvent) {
+/** Reads a crypto log line into a feed item (the server sends plain text). */
+function cryptoFeed(e: CryptoEvent, i: number): FeedItem {
   const m = e.message
   const side = /\b(LONG|SHORT)\b/.exec(m)?.[1] as 'LONG' | 'SHORT' | undefined
   const dry = /DRY RUN/.test(m)
-  let kind: EvKind = 'check'
+  let kind: FeedKind = 'check'
   if (e.level === 'error') kind = 'error'
   else if (/skipped|no duplicate|not opening|no new entry/i.test(m)) kind = 'skipped'
   else if (/Bot started/.test(m)) kind = 'started'
@@ -355,57 +340,19 @@ function parseEvent(e: CryptoEvent) {
   const pos = /position (LONG|SHORT|none)/.exec(m)?.[1]
   const candle = /Candle (\d\d:\d\d) IST/.exec(m)?.[1]
   const pnl = /P&L ₹(-?[\d,.]+)/.exec(m)?.[1]
-  const text = candle ? `Candle ${candle} IST closed at ${close}` : m
-  return { kind, side, dry, close, trend, cross, pos, pnl, text }
-}
-
-function EventCard({ e }: { e: CryptoEvent }) {
-  const p = parseEvent(e)
-  const k = EV[p.kind]
-  const Icon = k.icon
-  return (
-    <li className={cn('space-y-1 rounded-lg border border-l-4 p-2.5 text-sm', BORDER[k.tone])}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <ToneBadge tone={k.tone}><Icon className="size-3" />{k.label}</ToneBadge>
-          {e.symbol && <b className="truncate">{e.symbol.replace(/USDT$/, '')}</b>}
-        </span>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{istShort(e.time)}</span>
-      </div>
-      <p className={cn('break-words', p.kind === 'error' ? 'text-destructive' : p.kind === 'check' ? 'text-muted-foreground' : '')}>{p.text}</p>
-      <div className="flex min-h-5 flex-wrap items-center gap-1.5 text-xs">
-        {p.side && <ToneBadge tone={p.side === 'LONG' ? 'success' : 'danger'}>
-          {p.side === 'LONG' ? <LuTrendingUp className="size-3" /> : <LuTrendingDown className="size-3" />}{p.side}</ToneBadge>}
-        {p.dry ? <ToneBadge tone="warning">dry run</ToneBadge> : (p.kind === 'opened' || p.kind === 'closed' || p.kind === 'order') && <ToneBadge tone="danger">real money</ToneBadge>}
-        {p.trend && <ToneBadge tone={p.trend === 'up' ? 'success' : 'danger'}>trend {p.trend}</ToneBadge>}
-        {p.cross && <ToneBadge tone={p.cross === 'bullish' ? 'success' : 'danger'}>{p.cross} crossover</ToneBadge>}
-        {p.pos && <ToneBadge tone="muted">position {p.pos}</ToneBadge>}
-        {p.pnl && <ToneBadge tone={p.pnl.startsWith('-') ? 'danger' : 'success'}>P&L {p.pnl.startsWith('-') ? '-' : '+'}₹{p.pnl.replace('-', '')}</ToneBadge>}
-      </div>
-    </li>
-  )
+  const chips: NonNullable<FeedItem['chips']> = []
+  if (trend) chips.push({ label: `trend ${trend}`, tone: trend === 'up' ? 'success' : 'danger' })
+  if (cross) chips.push({ label: `${cross} crossover`, tone: cross === 'bullish' ? 'success' : 'danger' })
+  if (pos) chips.push({ label: `position ${pos}`, tone: 'muted' })
+  if (pnl) chips.push({ label: `P&L ${pnl.startsWith('-') ? '-' : '+'}₹${pnl.replace('-', '')}`, tone: pnl.startsWith('-') ? 'danger' : 'success' })
+  return { id: `${e.time}-${i}`, time: e.time, kind, symbol: e.symbol, side, chips,
+    text: candle ? `Candle ${candle} IST closed at ${close}` : m,
+    mode: dry ? 'dry' : ['opened', 'closed', 'order'].includes(kind) ? 'real' : undefined }
 }
 
 function ActivityLog({ events }: { events: CryptoEvent[] }) {
-  const rows = useMemo(() => events.map((e) => ({ e, p: parseEvent(e) })), [events])
-  const facets = useMemo<Facet<(typeof rows)[number]>[]>(() => [
-    { key: 'kind', label: 'Type', get: ({ p }) => p.kind, options: (Object.keys(EV) as EvKind[]).map((k) => ({ value: k, label: EV[k].label })) },
-    { key: 'side', label: 'Side', get: ({ p }) => p.side, options: [{ value: 'LONG', label: 'LONG' }, { value: 'SHORT', label: 'SHORT' }] },
-    { key: 'mode', label: 'Mode', get: ({ p }) => (p.dry ? 'dry' : /opened|closed|order/.test(p.kind) ? 'real' : null), options: [{ value: 'dry', label: 'Dry run' }, { value: 'real', label: 'Real money' }] },
-    distinctFacet('coin', 'Coin', rows, ({ e }) => e.symbol, 12, (v) => v.replace(/USDT$/, '')),
-  ], [rows])
-  const { shown, bar } = useCardFilter(rows, facets, ({ e }) => `${e.symbol || ''} ${e.message} ${istShort(e.time)}`, 'Search the log, e.g. BTC or skipped')
-  if (!events.length) return <p className="text-sm text-muted-foreground">Nothing yet — the bot logs every candle it checks.</p>
-  return (
-    <div className="space-y-2">
-      {bar}
-      <p className="text-xs text-muted-foreground">{shown.length} entries, newest first — scroll for more</p>
-      {!shown.length && <NoMatch />}
-      <ul className="max-h-[32rem] space-y-2 overflow-y-auto overscroll-contain rounded-lg border p-2 [scrollbar-gutter:stable]">
-        {shown.map(({ e }, i) => <EventCard key={`${e.time}-${i}`} e={e} />)}
-      </ul>
-    </div>
-  )
+  const items = useMemo(() => events.map(cryptoFeed), [events])
+  return <ActivityFeed items={items} symbolLabel={(v) => v.replace(/USDT$/, '')} empty="Nothing yet — the bot logs every candle it checks." placeholder="Search the log, e.g. BTC or skipped" />
 }
 
 /** The bot's coins on one line (ellipsis) + a link that opens the full list. */

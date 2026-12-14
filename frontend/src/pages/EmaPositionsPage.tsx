@@ -1,20 +1,17 @@
 import { useState } from 'react'
 import { useLiveQuotes } from '@/lib/live'
-import LiveDot from '../components/LiveDot'
-import { LuBot, LuHand, LuLoaderCircle, LuLogOut } from 'react-icons/lu'
+import LiveBadge from '../components/LiveBadge'
+import { TradeRowCard, TradeSections, type TradeRow } from '../components/TradeList'
+import { LuLoaderCircle, LuLogOut } from 'react-icons/lu'
 import type { OptionPosition } from '@/types/api'
 import type { OptionOrderRequest } from '../api/queries'
 import type { Tone } from '../components/badges'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import { useOptionPositions } from '../api/queries'
 import OptionOrderDialog from '../components/OptionOrderDialog'
-import Section from '../components/Section'
 import Stat from '../components/Stat'
-import Tabs from '../components/Tabs'
 import { UpstoxError } from '../components/UpstoxConnect'
-import { ToneBadge } from '../components/badges'
-import { dateTime, inr, istToday, num, pnlInr, tone } from '../format'
+import { dateTime, inr, istToday, pnlInr, tone } from '../format'
 
 export const STATUS_TONE: Record<string, Tone> = { PENDING: 'warning', OPEN: 'success', EXITING: 'warning', CLOSED: 'muted', CANCELLED: 'muted', FAILED: 'danger' }
 export const STATUS_LABEL: Record<string, string> = { PENDING: 'buy pending', OPEN: 'holding', EXITING: 'selling', CLOSED: 'closed', CANCELLED: 'cancelled', FAILED: 'failed' }
@@ -28,38 +25,27 @@ export function positionKind(p: OptionPosition): string {
   return p.segment === 'equity' ? 'Shares · intraday' : `Option ${p.option_type || ''}${p.expiry ? ` · exp ${p.expiry}` : ''}`
 }
 
-/** One EMA position as a card: what, who bought it, status, P&L, and Exit while held. */
-export function PositionCard({ p, onExit }: { p: OptionPosition; onExit?: (id: number) => void }) {
+/** One EMA position (shares or option) as a generic trade row. */
+export function positionRow(p: OptionPosition, onExit?: (id: number) => void): TradeRow {
   const open = isActive(p)
-  const pnl = open ? p.unrealised_pnl : netPnl(p)
-  return (
-    <div className={cn('flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center', p.exit_wanted && open && 'border-warning/50')}>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold">{p.trading_symbol}</span>
-          <ToneBadge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status] || p.status.toLowerCase()}</ToneBadge>
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            {p.plan_id ? <><LuBot className="size-3.5" /> Autopilot</> : <><LuHand className="size-3.5" /> By hand</>}
-          </span>
-          {p.mode === 'paper' && <ToneBadge tone="warning">paper</ToneBadge>}
-        </div>
-        <div className="text-xs text-muted-foreground">
-          {positionKind(p)} · {p.qty} qty · bought {num(p.entry_price ?? p.limit_price)}
-          {open && p.ltp ? <> · now {num(p.ltp)}{p.live && <LiveDot />}</> : ''}{!open && p.exit_price ? ` · sold ${num(p.exit_price)}` : ''} · {dateTime(p.created_at)}
-        </div>
-        {p.note && <div className="text-xs text-muted-foreground">{p.note}{!open && p.charges ? ` · charges ≈ ${inr(p.charges)}` : ''}</div>}
-      </div>
-      {pnl != null && <span className={cn('text-lg font-semibold tabular-nums', tone(pnl))}>{pnlInr(pnl)}</span>}
-      {onExit && p.status === 'OPEN' && <Button variant="outline" onClick={() => onExit(p.id)}><LuLogOut /> Exit</Button>}
-    </div>
-  )
+  return {
+    id: p.id, symbol: p.trading_symbol, side: 'LONG', quantity: p.qty,
+    entry: p.entry_price ?? p.limit_price, now: open ? p.ltp : p.exit_price, live: open && !!p.live,
+    pnl: open ? p.unrealised_pnl : netPnl(p),
+    kind: p.segment === 'equity' ? 'Shares' : `Option ${p.option_type || ''}`.trim(),
+    tags: [STATUS_LABEL[p.status] || p.status.toLowerCase(), p.plan_id ? 'Autopilot' : 'By hand', ...(p.mode === 'paper' ? ['paper'] : [])],
+    note: [positionKind(p), p.note, !open && p.charges ? `charges ≈ ${inr(p.charges)}` : '', dateTime(p.created_at)].filter(Boolean).join(' · '),
+    action: onExit && p.status === 'OPEN' ? <Button size="sm" variant="outline" onClick={() => onExit(p.id)}><LuLogOut /> Exit</Button> : undefined,
+  }
 }
 
-type Filter = 'open' | 'closed' | 'all'
+/** One EMA position as a card: what, who bought it, status, P&L, and Exit while held. */
+export function PositionCard({ p, onExit }: { p: OptionPosition; onExit?: (id: number) => void }) {
+  return <TradeRowCard p={positionRow(p, onExit)} />
+}
 
 export default function EmaPositionsPage() {
   const q = useOptionPositions()
-  const [filter, setFilter] = useState<Filter>('open')
   const [order, setOrder] = useState<OptionOrderRequest | null>(null)
   // live Upstox option / share price for open positions: LTP and open P&L move with every tick
   const live = useLiveQuotes((q.data?.positions || []).filter(isActive).map((p) => ({ key: p.instrument_key })))
@@ -70,7 +56,7 @@ export default function EmaPositionsPage() {
   const open = rows.filter(isActive)
   const today = istToday()
   const closedToday = rows.filter((p) => p.status === 'CLOSED' && String(p.closed_at || '').startsWith(today))
-  const shown = filter === 'open' ? open : filter === 'closed' ? rows.filter((p) => !isActive(p)) : rows
+  const exit = (id: number) => setOrder({ exitId: id })
 
   if (q.error) return <UpstoxError error={q.error} />
   return (
@@ -79,20 +65,16 @@ export default function EmaPositionsPage() {
         <Stat label="Open positions" value={String(open.length)} note={`${open.filter((p) => p.plan_id).length} from the autopilot`} />
         <Stat label="Open P&L" value={pnlInr(open.reduce((a, p) => a + (p.unrealised_pnl || 0), 0))}
           valueClass={tone(open.reduce((a, p) => a + (p.unrealised_pnl || 0), 0))} note="at the live price" />
-        <Stat label="Closed today" value={inr(closedToday.reduce((a, p) => a + (netPnl(p) || 0), 0))}
+        <Stat label="Closed today" value={pnlInr(closedToday.reduce((a, p) => a + (netPnl(p) || 0), 0))}
           valueClass={tone(closedToday.reduce((a, p) => a + (netPnl(p) || 0), 0))} note={`${closedToday.length} trades, after estimated charges`} />
         <Stat label="Money in positions" value={inr(open.reduce((a, p) => a + (p.invested || 0), 0))} />
       </div>
-
-      <Section title="EMA positions" description="Shares and options from the 9/21 EMA system — bought by hand on Today, or by the Autopilot. Exiting always asks for confirmation.">
-        <div className="space-y-3">
-          <Tabs value={filter} onChange={setFilter} items={[
-            { id: 'open', label: 'Open', count: open.length }, { id: 'closed', label: 'Closed' }, { id: 'all', label: 'All' }]} />
-          {q.isLoading && <div className="flex justify-center p-6 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>}
-          {!q.isLoading && shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Nothing here yet.</p>}
-          {shown.map((p) => <PositionCard key={p.id} p={p} onExit={(id) => setOrder({ exitId: id })} />)}
-        </div>
-      </Section>
+      {q.isLoading && <div className="flex justify-center p-6 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>}
+      {!q.isLoading && (
+        <TradeSections open={open.map((p) => positionRow(p, exit))} closed={rows.filter((p) => !isActive(p)).map((p) => positionRow(p))}
+          openText="Shares and options from the 9/21 EMA system — bought by hand on Today, or by the Autopilot. Exiting always asks for confirmation."
+          closedText="Sold, cancelled and failed trades, newest first, after estimated charges." empty="Nothing open." actions={open.length ? <LiveBadge>LIVE PRICES</LiveBadge> : undefined} />
+      )}
       {order && <OptionOrderDialog request={order} onClose={() => setOrder(null)} />}
     </div>
   )

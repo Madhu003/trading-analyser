@@ -1,33 +1,24 @@
 import { useState } from 'react'
 import { useLiveQuotes } from '@/lib/live'
-import LiveDot from '../components/LiveDot'
+import LiveBadge from '../components/LiveBadge'
+import { TradeSections, type TradeRow } from '../components/TradeList'
 import { useQueryClient } from '@tanstack/react-query'
 import { LuRefreshCw } from 'react-icons/lu'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useToolPositions } from '../api/queries'
-import DataTable from '../components/DataTable'
-import { Term } from '../components/Info'
 import OrderDialog from '../components/OrderDialog'
 import { UpstoxError } from '../components/UpstoxConnect'
-import Section from '../components/Section'
 import Stat from '../components/Stat'
-import Tabs from '../components/Tabs'
-import { ToneBadge } from '../components/badges'
-import { dateTime, inr, num, pct, pnlInr, tone } from '../format'
+import { dateTime, inr, pnlInr, tone } from '../format'
 
 import type { ToolPosition } from '@/types/api'
-import type { Tone } from '../components/badges'
-import type { Column } from '../components/DataTable'
 import type { OrderRequest } from '../components/OrderDialog'
 
-const STATUS_TONE: Record<string, Tone> = { PENDING: 'warning', OPEN: 'success', EXITING: 'warning', CLOSED: 'muted', CANCELLED: 'muted' }
-const REASON_TONE: Record<string, Tone> = { 'TGT Hit': 'success', 'SL Hit': 'danger', 'Sold from tool': 'muted', 'Closed outside tool': 'warning' }
 
 export default function ToolPortfolioPage() {
   const qc = useQueryClient()
   const q = useToolPositions()
-  const [tab, setTab] = useState<'active' | 'closed' | 'all'>('active')
   const [order, setOrder] = useState<OrderRequest | null>(null)
   const paper = q.data?.mode === 'paper'
   const raw = q.data?.positions || []
@@ -44,36 +35,19 @@ export default function ToolPortfolioPage() {
   const invested = holding.reduce((a, p) => a + (p.invested || 0), 0)
   const unreal = holding.reduce((a, p) => a + (p.unrealized_pnl || 0), 0)
   const realised = closed.reduce((a, p) => a + (p.pnl || 0), 0)
-  const shown = tab === 'active' ? active : tab === 'closed' ? closed : rows
-
-  const columns: Column<ToolPosition>[] = [
-    { key: 'id', label: '#' },
-    { key: 'symbol', label: 'Stock', align: 'left', render: (r) => <div className="min-w-32"><div className="font-medium">{r.symbol}</div><div className="text-xs text-muted-foreground">{r.name}</div></div> },
-    { key: 'status', label: <Term term="tool_status">Status</Term>, render: (r) => <ToneBadge tone={STATUS_TONE[r.status]}>{r.status}</ToneBadge> },
-    { key: 'qty', label: 'Qty' },
-    { key: 'fill_price', label: 'Buy price', render: (r) => num(r.fill_price ?? r.plan_price) },
-    { key: 'ltp', label: <Term term="cmp">LTP</Term>, render: (r) => <>{num(r.ltp)}{r.live && <LiveDot />}</> },
-    { key: 'stop_loss', label: <Term term="stop_loss">StopLoss</Term>, render: (r) => <span className="text-destructive">{num(r.stop_loss)}</span> },
-    { key: 'target', label: <Term term="target">Target</Term>, render: (r) => <span className="text-success">{num(r.target)}</span> },
-    { key: 'invested', label: 'Invested', render: (r) => inr(r.invested) },
-    { key: 'pnl', label: 'P&L', sortValue: (r) => r.pnl ?? r.unrealized_pnl,
-      render: (r) => { const v = r.pnl ?? r.unrealized_pnl; return <span className={tone(v)}>{pnlInr(v)}{r.pnl == null && v != null ? ' (open)' : ''}</span> } },
-    { key: 'ret', label: '%', sortValue: (r) => (r.invested ? (r.pnl ?? r.unrealized_pnl ?? 0) / r.invested : null),
-      render: (r) => { const v = r.pnl ?? r.unrealized_pnl; return <span className={tone(v)}>{r.invested && v != null ? pct((v / r.invested) * 100) : '—'}</span> } },
-    { key: 'outside_qty', label: <Term term="tool_vs_yours">Yours (same stock)</Term>, render: (r) => r.outside_qty || '—' },
-    { key: 'exit_reason', label: 'Exit', render: (r) => (r.exit_reason ? <ToneBadge tone={REASON_TONE[r.exit_reason] || 'muted'}>{r.exit_reason}</ToneBadge> : '—') },
-    { key: 'created_at', label: 'Opened', align: 'left', render: (r) => dateTime(r.opened_at || r.created_at) },
-    { key: 'closed_at', label: 'Closed', align: 'left', render: (r) => dateTime(r.closed_at) || '—' },
-    { key: 'note', label: 'Note', align: 'left', sortable: false, render: (r) => <span className="text-xs text-muted-foreground">{r.note}</span> },
-    { key: 'gtt_id', label: <Term term="gtt">GTT</Term>, align: 'left', render: (r) => <code className="text-xs">{r.gtt_id || '—'}</code> },
-    {
-      key: 'sell', label: <Term term="clear">Order</Term>, sortable: false,
-      render: (r) => (r.status === 'OPEN'
-        ? <Button size="xs" variant="outline" className="border-destructive/50 text-destructive hover:bg-destructive/10"
-            onClick={() => setOrder({ action: 'SELL', symbol: r.symbol, qty: r.qty })}>Sell & clear GTT</Button>
-        : '—'),
-    },
-  ]
+  const toRow = (r: ToolPosition): TradeRow => {
+    const isOpen = ['PENDING', 'OPEN', 'EXITING'].includes(r.status)
+    return {
+      id: r.id, symbol: r.symbol, name: r.name, side: 'LONG', quantity: r.qty, entry: r.fill_price ?? r.plan_price,
+      now: isOpen ? r.ltp : undefined, live: isOpen && !!r.live, pnl: r.pnl ?? r.unrealized_pnl,
+      stop: isOpen ? r.stop_loss : undefined, target: isOpen ? r.target : undefined, kind: 'Shares',
+      tags: [r.status.toLowerCase().replace('open', 'holding').replace('pending', 'buy pending').replace('exiting', 'selling'), ...(paper ? ['paper'] : [])],
+      note: isOpen ? undefined : [r.exit_reason, r.closed_at ? dateTime(r.closed_at) : '', r.note].filter(Boolean).join(' · '),
+      search: `${r.exit_reason || ''} ${r.gtt_id || ''}`,
+      action: r.status === 'OPEN' ? <Button size="sm" variant="outline" className="border-destructive/50 text-destructive hover:bg-destructive/10"
+        onClick={() => setOrder({ action: 'SELL', symbol: r.symbol, qty: r.qty })}>Sell &amp; clear GTT</Button> : undefined,
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -93,18 +67,12 @@ export default function ToolPortfolioPage() {
       {rows.some((p) => p.status === 'OPEN' && /NO stop-loss/.test(p.note || '')) && (
         <Alert variant="destructive"><AlertDescription>A tool position has no stop-loss (its sell was rejected after the GTT was cancelled). Place a new GTT in Upstox.</AlertDescription></Alert>
       )}
-      <Section title="Tool portfolio" term="tool_position"
-        description="Only positions opened from this app. Shares of the same stock you bought directly in Upstox are tracked separately and never sold by the tool. Synced with Upstox every 30 s."
-        actions={<Button variant="outline" size="sm" onClick={() => qc.invalidateQueries({ queryKey: ['tool'] })} disabled={q.isFetching}>
-          <LuRefreshCw className={q.isFetching ? 'animate-spin' : ''} /> Sync</Button>}>
-        <Tabs className="mb-3" value={tab} onChange={setTab} items={[
-          { id: 'active', label: 'Active', count: active.length },
-          { id: 'closed', label: 'Closed', count: closed.length },
-          { id: 'all', label: 'All', count: rows.length },
-        ]} />
-        <DataTable columns={columns} rows={shown} initialSort={{ key: 'id', dir: 'desc' }}
-          empty={q.isLoading ? 'Loading…' : q.error ? q.error.message : tab === 'active' ? 'No open positions from this tool yet — use “Buy + GTT” on Buy candidates.' : 'Nothing here yet.'} />
-      </Section>
+      <TradeSections open={active.map(toRow)} closed={closed.map(toRow)}
+        openText="Only positions opened from this app, with live price and P&L. Shares of the same stock you bought directly in Upstox are tracked separately and never sold by the tool. Synced with Upstox every 30 s."
+        closedText="Target hits, stop-loss hits and sells from the tool, newest first." empty="No open positions from this tool yet — use “Buy + GTT” on Buy candidates."
+        actions={<>{holding.length > 0 && <LiveBadge>LIVE PRICES</LiveBadge>}
+          <Button variant="outline" size="sm" onClick={() => qc.invalidateQueries({ queryKey: ['tool'] })} disabled={q.isFetching}>
+            <LuRefreshCw className={q.isFetching ? 'animate-spin' : ''} /> Sync</Button></>} />
       {order && <OrderDialog order={order} onClose={() => setOrder(null)} />}
     </div>
   )

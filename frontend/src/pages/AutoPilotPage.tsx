@@ -18,6 +18,9 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useAutoPilot, useAutoPilotActions } from '../api/queries'
+import { ActivityFeed, feedFromText } from '../components/ActivityFeed'
+import LiveBadge from '../components/LiveBadge'
+import { TradeSections } from '../components/TradeList'
 import ConfirmDialog, { type ConfirmRequest } from '../components/ConfirmDialog'
 import OptionOrderDialog from '../components/OptionOrderDialog'
 import Section from '../components/Section'
@@ -27,12 +30,11 @@ import { StockMultiPicker } from '../components/StockPicker'
 import { UpstoxError } from '../components/UpstoxConnect'
 import { ToneBadge } from '../components/badges'
 import { dateTime, inr, pnlInr, tone } from '../format'
-import { PositionCard, isActive } from './EmaPositionsPage'
+import { isActive, positionRow } from './EmaPositionsPage'
 
 const STORE = 'autopilot-plan'
 const PLAN_TONE: Record<string, Tone> = { armed: 'warning', running: 'success', paused: 'warning', stopped: 'danger', done: 'muted' }
 const PLAN_LABEL: Record<string, string> = { armed: 'Waiting for the start time', running: 'Running', paused: 'Paused', stopped: 'Stopped', done: 'Finished' }
-const EVENT_TONE: Record<string, string> = { trade: 'text-foreground font-medium', warn: 'text-warning', error: 'text-destructive', info: 'text-muted-foreground' }
 
 /** The plan form, kept in this browser between days. */
 function usePlanForm(defaults: PlanConfig | undefined) {
@@ -311,18 +313,9 @@ function ArmDialog({ pv, onClose, onRecheck }: { pv: NonNullable<ReturnType<type
 }
 
 // ─────────────────────────────────────────────────────────────── a running plan
-function ActivityLog({ events }: { events: PlanEvent[] }) {
-  if (!events.length) return <p className="text-sm text-muted-foreground">Nothing yet.</p>
-  return (
-    <ul className="max-h-96 space-y-1.5 overflow-y-auto text-sm">
-      {events.map((e) => (
-        <li key={e.id} className="flex gap-3">
-          <span className="w-12 shrink-0 tabular-nums text-muted-foreground">{e.time.slice(11, 16)}</span>
-          <span className={EVENT_TONE[e.level]}>{e.symbol && <b className="mr-1">{e.symbol}</b>}{e.message}</span>
-        </li>
-      ))}
-    </ul>
-  )
+function ActivityLog({ events, mode }: { events: PlanEvent[]; mode: 'paper' | 'live' }) {
+  const items = useMemo(() => events.map((e) => feedFromText(e, mode)), [events, mode])
+  return <ActivityFeed items={items} empty="Nothing yet — it logs every candle it checks." />
 }
 
 function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
@@ -355,7 +348,7 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-lg font-semibold">Plan #{plan.id}</span>
             <ToneBadge tone={PLAN_TONE[plan.status]}>{PLAN_LABEL[plan.status]}</ToneBadge>
-            {plan.mode === 'paper' ? <ToneBadge tone="warning">paper</ToneBadge> : <ToneBadge tone="danger">real money</ToneBadge>}
+            {plan.mode === 'paper' ? <ToneBadge tone="warning">paper</ToneBadge> : plan.status === 'running' ? <LiveBadge>REAL MONEY</LiveBadge> : <ToneBadge tone="danger">real money</ToneBadge>}
           </div>
           <p className="text-sm text-muted-foreground">
             {c.instruments.map((i) => i.symbol).join(', ')} · {c.timeframe} candles · {c.fast}/{c.slow} EMA · {c.start_time}–{c.squareoff_time}
@@ -382,18 +375,12 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Section title="Positions" description="Exit one by hand any time (asks for confirmation).">
-          <div className="space-y-2">
-            {!st.positions.length && <p className="text-sm text-muted-foreground">No trades yet — waiting for a fresh crossover.</p>}
-            {open.map((p) => <PositionCard key={p.id} p={p} onExit={active ? (id) => setOrder({ exitId: id }) : undefined} />)}
-            {closed.map((p) => <PositionCard key={p.id} p={p} />)}
-          </div>
-        </Section>
-        <Section title="Activity" description="Everything the autopilot saw and did, newest first.">
-          <ActivityLog events={st.events} />
-        </Section>
-      </div>
+      <TradeSections open={open.map((p) => positionRow(p, active ? (id) => setOrder({ exitId: id }) : undefined))} closed={closed.map((p) => positionRow(p))}
+        openText="Exit one by hand any time (asks for confirmation)." closedText="Trades this plan has finished today, after estimated charges."
+        empty="No trades yet — waiting for a fresh crossover." actions={plan.status === 'running' && plan.mode === 'live' ? <LiveBadge /> : undefined} />
+      <Section title="Activity" defaultOpen={false} description="Everything the autopilot saw and did, newest first.">
+        <ActivityLog events={st.events} mode={plan.mode} />
+      </Section>
 
       <ConfirmDialog open={confirm} onClose={() => setConfirm(null)} busy={stop.isPending} />
       {order && <OptionOrderDialog request={order} onClose={() => setOrder(null)} />}

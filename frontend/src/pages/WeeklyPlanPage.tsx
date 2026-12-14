@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { api } from '../api/client'
+import { ActivityFeed, feedFromText } from '../components/ActivityFeed'
 import Section from '../components/Section'
 import Stat from '../components/Stat'
 import { ToneBadge } from '../components/badges'
@@ -151,17 +152,8 @@ function PlanView({ st }: { st: WeeklyPlanStatus }) {
         {(pause.error || stop.error) && <p className="mt-2 text-sm text-destructive">{(pause.error || stop.error)?.message}</p>}
       </Section>
 
-      <Section title="Activity" description="What the plan did, newest first">
-        {st.events?.length ? (
-          <ul className="space-y-2 text-sm">
-            {st.events.map((e, i) => (
-              <li key={`${e.time}-${i}`} className="flex gap-2">
-                <span className="w-24 shrink-0 text-xs text-muted-foreground">{dateTime(e.time)}</span>
-                <span className={cn('min-w-0', e.level === 'error' && 'text-destructive', e.level === 'trade' && 'font-medium')}>{e.message}</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-sm text-muted-foreground">Nothing yet.</p>}
+      <Section title="Activity" defaultOpen={false} description="What the plan did, newest first">
+        <ActivityFeed items={(st.events || []).map((e, i) => feedFromText({ id: `${e.time}-${i}`, time: e.time, level: e.level, symbol: (e as { symbol?: string }).symbol, message: e.message }, plan.mode))} />
       </Section>
 
       <Dialog open={confirmStop} onOpenChange={(o) => !o && !stop.isPending && setConfirmStop(false)}>
