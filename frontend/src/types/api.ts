@@ -499,6 +499,8 @@ export interface ToolPosition {
   closed_at?: string | null
   strategy?: StrategyId | null
   mode?: TradingMode | null
+  /** bought by the weekly Autopilot (false = bought by hand) */
+  auto?: boolean
 }
 export interface ToolPositions { positions: ToolPosition[]; changes: Array<Record<string, unknown>>; mode?: TradingMode }
 

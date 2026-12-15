@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { feedFromText } from './ActivityFeed'
-import { TradeList, type TradeRow } from './TradeList'
+import { TradeList, TradeSections, type TradeRow } from './TradeList'
 
 const rows: TradeRow[] = [
   { id: 1, symbol: 'TCS', side: 'LONG', quantity: 10, entry: 100, now: 110, pnl: 100, tags: ['Autopilot'] },
@@ -36,6 +36,16 @@ describe('TradeList details', () => {
     await userEvent.click(screen.getByRole('button', { name: 'TCS details' }))
     expect(screen.getByText('GTT-77')).toBeInTheDocument()
     expect(screen.getByText('13 Dec 2026, 10:30 am')).toBeInTheDocument()
+  })
+})
+
+describe('TradeSections', () => {
+  it('keeps by-hand and automated positions in separate cards', () => {
+    const r = (id: number, symbol: string, source: 'manual' | 'auto'): TradeRow => ({ id, symbol, quantity: 1, entry: 10, now: 11, pnl: 1, source })
+    render(<TradeSections open={[r(1, 'TCS', 'manual'), r(2, 'INFY', 'auto')]} closed={[]} />)
+    expect(screen.getByText('Open positions · By hand')).toBeInTheDocument()
+    expect(screen.getByText('Open positions · Automated')).toBeInTheDocument()
+    expect(screen.getAllByText('TCS')).toHaveLength(1)
   })
 })
 

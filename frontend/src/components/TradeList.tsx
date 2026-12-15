@@ -31,6 +31,8 @@ export interface TradeRow {
   closedAt?: string | null
   /** everything the card has no room for, shown when it is tapped: [label, value] */
   details?: [string, ReactNode][]
+  /** who placed it: by hand or by an automation. Lists keep the two apart. */
+  source?: 'manual' | 'auto'
   /** extra words the search box should find */
   search?: string
 }
@@ -127,19 +129,41 @@ export function TradeList({ rows, closed, empty, symbolLabel = (v) => v }: {
   )
 }
 
-/** "Open positions" and "Closed positions" sections, the same on every system's Positions page. */
+const SOURCES = [['manual', 'By hand'], ['auto', 'Automated']] as const
+
+/** "Open positions" and "Closed positions", the same on every system's Dashboard. Rows that say who placed them
+ *  (`source`) are kept in separate cards: By hand and Automated are never mixed in one list. */
 export function TradeSections({ open, closed, openText, closedText, actions, ...rest }: {
   open: TradeRow[]; closed: TradeRow[]; openText?: ReactNode; closedText?: ReactNode; actions?: ReactNode
   empty?: string; symbolLabel?: (v: string) => string
 }) {
+  const split = [...open, ...closed].some((r) => r.source)
+  if (!split) {
+    return (
+      <>
+        <Section title="Open positions" description={openText || 'Everything open now, with live price and P&L.'} actions={actions}>
+          <TradeList rows={open} empty={rest.empty} symbolLabel={rest.symbolLabel} />
+        </Section>
+        <Section title="Closed positions" description={closedText || 'Closed trades, newest first.'}>
+          <TradeList rows={closed} closed symbolLabel={rest.symbolLabel} />
+        </Section>
+      </>
+    )
+  }
   return (
     <>
-      <Section title="Open positions" description={openText || 'Everything open now, with live price and P&L.'} actions={actions}>
-        <TradeList rows={open} empty={rest.empty} symbolLabel={rest.symbolLabel} />
-      </Section>
-      <Section title="Closed positions" description={closedText || 'Closed trades, newest first.'}>
-        <TradeList rows={closed} closed symbolLabel={rest.symbolLabel} />
-      </Section>
+      {SOURCES.map(([src, label], i) => (
+        <Section key={`open-${src}`} title={`Open positions · ${label}`} actions={i === 0 ? actions : undefined}
+          description={i === 0 ? openText || 'Everything open now, with live price and P&L.' : undefined}>
+          <TradeList rows={open.filter((r) => r.source === src)} empty={src === 'manual' ? 'Nothing open that you bought by hand.' : 'Nothing open from the automation.'} symbolLabel={rest.symbolLabel} />
+        </Section>
+      ))}
+      {SOURCES.map(([src, label]) => (
+        <Section key={`closed-${src}`} title={`Closed positions · ${label}`} defaultOpen={src === 'auto' ? !!closed.some((r) => r.source === 'auto') : !!closed.some((r) => r.source === 'manual')}>
+          <TradeList rows={closed.filter((r) => r.source === src)} closed symbolLabel={rest.symbolLabel}
+            empty={src === 'manual' ? 'No closed trades bought by hand.' : 'No closed trades from the automation.'} />
+        </Section>
+      ))}
     </>
   )
 }

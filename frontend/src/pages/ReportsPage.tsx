@@ -101,12 +101,12 @@ export default function ReportsPage() {
   const [mode, setMode] = useState<TradingMode>('live')
   const [system, setSystem] = useState(ALL)
   const [asset, setAsset] = useState(ALL)
-  const [source, setSource] = useState(ALL)
+  const [source, setSource] = useState<'Auto' | 'Manual'>('Auto')
   const [start, end] = useMemo(() => period(range), [range])
   const q = useReports(start, end, mode)
 
   const pick = <T extends { system: string; asset: string; source: string }>(rows: T[]) =>
-    rows.filter((r) => (system === ALL || r.system === system) && (asset === ALL || r.asset === asset) && (source === ALL || r.source === source))
+    rows.filter((r) => (system === ALL || r.system === system) && (asset === ALL || r.asset === asset) && r.source === source)
   const rows = useMemo(() => pick(q.data?.rows || []), [q.data, system, asset, source])      // eslint-disable-line react-hooks/exhaustive-deps
   const ledger = useMemo(() => pick(q.data?.ledger || []), [q.data, system, asset, source])  // eslint-disable-line react-hooks/exhaustive-deps
   const t = useMemo(() => summarise(rows), [rows])
@@ -121,13 +121,14 @@ export default function ReportsPage() {
         <Tabs value={range} onChange={setRange} items={[{ id: 'month', label: 'This month' }, { id: 'fy', label: 'This FY' }, { id: 'all', label: 'All time' }]} />
         <Tabs value={mode} onChange={setMode} items={[{ id: 'live', label: 'Real money' }, { id: 'paper', label: 'Paper' }]} />
       </div>
-      <div className="grid gap-2 sm:grid-cols-3 sm:justify-start">
+      {/* by hand and automated are never mixed: pick one */}
+      <Tabs value={source} onChange={setSource} items={[{ id: 'Auto', label: 'Automated flow' }, { id: 'Manual', label: 'By hand' }]} />
+      <div className="grid gap-2 sm:grid-cols-2 sm:justify-start">
         <Filter value={system} onChange={setSystem} all="All systems" options={Object.entries(q.data?.systems || {})} />
         <Filter value={asset} onChange={setAsset} all="All asset types" options={Object.entries(q.data?.assets || {})} />
-        <Filter value={source} onChange={setSource} all="Manual + Auto" options={[['Manual', 'Manual (by hand)'], ['Auto', 'Auto (automation)']]} />
       </div>
 
-      <Section title="Reports" description={q.data?.note || 'Built only from transactions made in this app, across every system.'}>
+      <Section title="Reports" description={`${source === 'Auto' ? 'Automated flow only' : 'By hand only'} · ${q.data?.note || 'built only from transactions made in this app.'}`}>
         <div className="space-y-3">
           <Tabs value={tab} onChange={setTab} items={[
             { id: 'ledger', label: 'Ledger', count: ledger.length }, { id: 'positions', label: 'Positions', count: positions.length },
@@ -188,7 +189,6 @@ export default function ReportsPage() {
               <div className="grid gap-4 lg:grid-cols-2">
                 <div><h4 className="mb-2 text-sm font-medium">By system</h4><Bars rows={t.bySystem} /></div>
                 <div><h4 className="mb-2 text-sm font-medium">By asset type</h4><Bars rows={t.byAsset} /></div>
-                <div><h4 className="mb-2 text-sm font-medium">Manual vs Auto</h4><Bars rows={t.bySource} /></div>
                 <div><h4 className="mb-2 text-sm font-medium">By month</h4><Bars rows={[...t.byMonth].reverse()} /></div>
               </div>
             </div>
@@ -196,7 +196,7 @@ export default function ReportsPage() {
 
           {tab === 'trades' && (
             <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">Every closed trade, newest first, with the system, asset type and whether it was by hand or automatic. Tap one for details.</p>
+              <p className="text-sm text-muted-foreground">Every closed trade, newest first, with its system and asset type. Tap one for details.</p>
               <TradeList rows={trades} closed empty={loading || 'No closed trades in this period.'} />
             </div>
           )}
