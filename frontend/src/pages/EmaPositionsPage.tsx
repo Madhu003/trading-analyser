@@ -33,7 +33,6 @@ export function positionRow(p: OptionPosition, onExit?: (id: number) => void): T
     entry: p.entry_price ?? p.limit_price, now: open ? p.ltp : p.exit_price, live: open && !!p.live,
     pnl: open ? p.unrealised_pnl : netPnl(p),
     kind: p.segment === 'equity' ? 'Shares' : `Option ${p.option_type || ''}`.trim(),
-    source: p.plan_id ? 'auto' : 'manual',
     tags: [STATUS_LABEL[p.status] || p.status.toLowerCase(), p.plan_id ? 'Autopilot' : 'By hand', ...(p.mode === 'paper' ? ['paper'] : [])],
     note: [positionKind(p), p.note, !open && p.charges ? `charges ≈ ${inr(p.charges)}` : ''].filter(Boolean).join(' · '),
     opened: p.opened_at || p.created_at, closedAt: p.closed_at,

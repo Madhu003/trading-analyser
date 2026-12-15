@@ -1,7 +1,6 @@
 """Read-only Upstox account views, the tool portfolio, sync and reconciliation."""
 from __future__ import annotations
 
-import json
 from typing import Any, Callable
 
 from screener.broker import Broker, Reconciler
@@ -10,7 +9,6 @@ from screener.paper import PaperBook, TradingMode
 from screener.repositories import Repositories
 from screener.settings import Settings
 from screener.universe import Universe
-from screener.weekly_pilot import PLAN_KEY
 from screener.upstox import UpstoxClient
 
 from ..errors import AppError, Unauthorized, UpstreamError
@@ -67,15 +65,9 @@ class BrokerService:
 
     def tool_positions(self) -> dict:
         repos = Repositories.for_schema(self.s.db_schema)
-        data = self._paper_positions(repos) if TradingMode.is_paper(repos) else {**self._call(lambda: self._broker().tool_positions()), "mode": "live"}
-        raw, _ = repos.kv.get(PLAN_KEY)       # positions the weekly Autopilot bought are "auto"; the rest were bought by hand
-        try:
-            auto = set((json.loads(raw) if raw else {}).get("position_ids") or [])
-        except ValueError:
-            auto = set()
-        for p in data.get("positions") or []:
-            p["auto"] = p.get("id") in auto
-        return data
+        if TradingMode.is_paper(repos):
+            return self._paper_positions(repos)
+        return {**self._call(lambda: self._broker().tool_positions()), "mode": "live"}
 
     def _paper_positions(self, repos: Repositories) -> dict:
         """Paper 52-week positions: live prices from Upstox when connected, stop / target checked against them."""

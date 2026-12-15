@@ -40,7 +40,6 @@ export default function ToolPortfolioPage() {
     return {
       id: r.id, symbol: r.symbol, name: r.name, side: 'LONG', quantity: r.qty, entry: r.fill_price ?? r.plan_price,
       now: isOpen ? r.ltp : undefined, live: isOpen && !!r.live, pnl: r.pnl ?? r.unrealized_pnl,
-      source: r.auto ? 'auto' : 'manual',
       stop: isOpen ? r.stop_loss : undefined, target: isOpen ? r.target : undefined, kind: 'Shares',
       tags: [r.status.toLowerCase().replace('open', 'holding').replace('pending', 'buy pending').replace('exiting', 'selling'), ...(paper ? ['paper'] : [])],
       note: isOpen ? undefined : [r.exit_reason, r.closed_at ? dateTime(r.closed_at) : '', r.note].filter(Boolean).join(' · '),
