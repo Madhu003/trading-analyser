@@ -240,7 +240,8 @@ class CryptoService:
         elif not 30 <= days <= 1095:
             raise Unprocessable("days must be 30 to 1095")
         end = int(time.time()) // cfg.bar_seconds * cfg.bar_seconds   # whole candles → cacheable
-        key = (tuple(cfg.symbols), cfg.timeframe, cfg.leverage, cfg.risk_per_trade_pct, cfg.style, days, end)
+        key = (tuple(cfg.symbols), cfg.timeframe, cfg.leverage, cfg.risk_per_trade_pct, cfg.style, days, end,
+               tuple(getattr(cfg, k) for k in cfg.EDITABLE))
         hit = _backtest_cache.get(key)
         if hit and time.time() - hit[0] < 600:
             return hit[1]
@@ -474,6 +475,9 @@ class CryptoScheduler:
 
                         for sym in ManualCrypto(store.repos, ORDER_MODE_PAPER, store).check_paper_stops():
                             notify(f"Crypto (paper): stop-loss {sym}", "closed at the live price")
+                    from crypto.dca import Dca
+
+                    Dca(store.repos).tick(notify)         # scheduled DCA buys (tracked, nothing is sent to Mudrex)
                     if st.get("running") and heartbeat(store, who):
                         bot = CryptoBot(store, notify=notify)
                         bot.guard()                    # missing stops, break-even, the daily loss limit

@@ -83,7 +83,7 @@ export default function EmaPositionsPage() {
       {q.isLoading && <div className="flex justify-center p-6 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>}
       {!q.isLoading && (
         <TradeSections open={open.map((p) => positionRow(p, exit))} closed={rows.filter((p) => !isActive(p)).map((p) => positionRow(p))}
-          openText="Shares and options from the 9/21 EMA system — bought by hand on Today, or by the Autopilot. Exiting always asks for confirmation."
+          openText="Shares and options from the 9/21 EMA system — bought by the Autopilot (or by hand from Manual trade). Exiting always asks for confirmation."
           closedText="Sold, cancelled and failed trades, newest first, after estimated charges." empty="Nothing open." actions={open.length ? <LiveBadge>LIVE PRICES</LiveBadge> : undefined} />
       )}
       {order && <OptionOrderDialog request={order} onClose={() => setOrder(null)} />}

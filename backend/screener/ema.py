@@ -73,8 +73,8 @@ class EmaSettings:
     position_pct: float = 100.0         # sizing=capital: % of current equity per trade (100 = no leverage, 500 = 5x)
     lot_size: int = 1                   # sizing=capital: round the quantity down to whole lots (1 = any number of units)
     quantity: int = 75                  # sizing=fixed: units per trade (e.g. one NIFTY lot)
-    stop_loss_pct: float = 0.0          # 0 = off
-    target_pct: float = 0.0             # 0 = off
+    stop_loss_pct: float = 1.0          # 0 = off. On by default: a stop keeps one bad trade small
+    target_pct: float = 2.0             # 0 = off. 2:1 against the stop
     intraday_squareoff: bool = True     # intraday timeframes: close everything at squareoff_time
     squareoff_time: str = "15:15"
     cost_per_side_pct: float = 0.015    # brokerage + STT + exchange + stamp + GST, per buy or sell (~NIFTY futures)

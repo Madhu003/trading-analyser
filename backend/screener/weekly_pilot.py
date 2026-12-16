@@ -36,7 +36,7 @@ class WeeklyConfig:
     budget: float = 50_000           # most it may have invested at once
     per_stock: float = 5_000         # ₹ per new stock
     max_stocks: int = 10             # most open positions at once
-    max_loss: float = 10_000         # stop buying once realised + open loss reaches this
+    max_loss: float = 5_000          # stop buying once realised + open loss reaches this
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any] | None, settings: Settings) -> "WeeklyConfig":

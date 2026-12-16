@@ -21,7 +21,8 @@ import type { EmaSignalRequest } from '@/types/api'
 
 const SIGNAL_KEYS = ['instrument_key', 'symbol', 'timeframe', 'fast', 'slow', 'mode'] as const
 
-export default function EmaSignalPage() {
+/** The live signal. `manual` adds the by-hand order panel (only the Manual trade page sets it). */
+export default function EmaSignalPage({ manual = false }: { manual?: boolean }) {
   const { settings, update, options, optionsError } = useEmaSettings()
   const req = settings ? (Object.fromEntries(SIGNAL_KEYS.map((k) => [k, settings[k]])) as EmaSignalRequest) : null
   const all = !!settings && isAllKey(String(settings.instrument_key))
@@ -80,7 +81,7 @@ export default function EmaSignalPage() {
               note={s.last_cross ? `${s.last_cross.time.replace('T', ' ')} · ${s.last_cross.bars_ago} candles ago · at ${num(s.last_cross.close)}` : 'none in range'} />
           </div>
 
-          <EmaTradePanel signal={s} settings={settings} />
+          {manual && <EmaTradePanel signal={s} settings={settings} />}
 
           <Section title="Chart" description="Arrows mark crossovers on closed candles.">
             <EmaChart candles={s.candles} fast={Number(settings.fast)} slow={Number(settings.slow)} />

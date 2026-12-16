@@ -53,7 +53,7 @@ function ModeBadge({ mode }: { mode: 'live' | 'paper' }) {
 
 function PlanForm({ mode }: { mode: 'live' | 'paper' }) {
   const qc = useQueryClient()
-  const [cfg, setCfg] = useState<WeeklyPlanConfig>({ per_stock: 5000, max_stocks: 10, budget: 50000, max_loss: 10000 })
+  const [cfg, setCfg] = useState<WeeklyPlanConfig>({ per_stock: 5000, max_stocks: 10, budget: 50000, max_loss: 5000 })
   const [pv, setPv] = useState<WeeklyPlanPreview | null>(null)
   const preview = useMutation({ mutationFn: api.weeklyPlan.preview, onSuccess: setPv })
   const arm = useMutation({

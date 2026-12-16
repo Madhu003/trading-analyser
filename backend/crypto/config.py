@@ -34,11 +34,11 @@ except ImportError:
 # ─────────────────────────────────────────────────────────────── the spec's settings
 MUDREX_API_SECRET = os.getenv("MUDREX_API_SECRET", "").strip()
 SYMBOLS = ["BTCUSDT", "ETHUSDT"]
-TIMEFRAME = "1h"
+TIMEFRAME = "4h"            # 4h candles: fewer, cleaner signals and less fee drag than 1h (backtested)
 TRADE_CURRENCY = "INR"
 LEVERAGE = 2
 MARGIN_TYPE = "ISOLATED"
-RISK_PER_TRADE_PCT = 1.0
+RISK_PER_TRADE_PCT = 0.5
 DRY_RUN = True
 
 # ─────────────────────────────────────────────────────────────── API + strategy constants
@@ -108,6 +108,14 @@ class CryptoConfig:
     cooldown_losses: int = 3          # this many losing closes in a row on a coin ...
     cooldown_candles: int = 6         # ... pause that coin for this many candles
     min_volume_ratio: float = 0.2     # no entry when the candle's volume is below this × the usual (median of 50)
+    strategy: str = "donchian"        # donchian | supertrend | momentum | ema (see crypto/strategies.py)
+    channel_entry: int = 40           # Donchian: break the previous N-candle high / low ...
+    channel_exit: int = 20            # ... and leave on a close beyond the previous M-candle opposite extreme
+    adx_min: float = 20.0             # Donchian: only trade when ADX shows a trend
+    st_period: int = 10               # Supertrend: ATR length and band multiplier
+    st_mult: float = 4.0
+    mom_lookback: int = 90            # momentum: look-back in candles (90 × 4h = 15 days)
+    mom_enter_pct: float = 3.0        # momentum: enter when the look-back return is beyond ± this %
     break_even_r: float = 0.0         # move the stop to entry + fees once the trade is this many R in profit (0 = off)
 
     def stop_distance(self, price: float, atr: float) -> float:
@@ -119,7 +127,8 @@ class CryptoConfig:
         return dist
 
     EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr", "style",
-                "max_open_positions", "max_daily_loss_pct", "cooldown_losses", "cooldown_candles", "min_volume_ratio", "break_even_r")
+                "max_open_positions", "max_daily_loss_pct", "cooldown_losses", "cooldown_candles", "min_volume_ratio", "break_even_r",
+                "strategy", "channel_entry", "channel_exit", "adx_min", "st_period", "st_mult", "mom_lookback", "mom_enter_pct")
 
     @property
     def spot(self) -> bool:
@@ -144,6 +153,10 @@ class CryptoConfig:
         c.cooldown_candles = max(0, int(float(c.cooldown_candles)))
         c.min_volume_ratio = max(0.0, float(c.min_volume_ratio))
         c.break_even_r = max(0.0, float(c.break_even_r))
+        c.strategy = str(c.strategy or "donchian").lower()
+        c.channel_entry, c.channel_exit = int(float(c.channel_entry)), int(float(c.channel_exit))
+        c.adx_min, c.st_mult, c.mom_enter_pct = float(c.adx_min), float(c.st_mult), float(c.mom_enter_pct)
+        c.st_period, c.mom_lookback = int(float(c.st_period)), int(float(c.mom_lookback))
         c.dry_run = c.dry_run if isinstance(c.dry_run, bool) else str(c.dry_run).lower() in ("1", "true", "yes", "on")
         c.style = str(c.style or "futures").lower()
         if c.style == "spot":
@@ -168,6 +181,11 @@ class CryptoConfig:
             errs.append(f"leverage must be 1 to {MAX_LEVERAGE} (CRYPTO_MAX_LEVERAGE)")
         if self.margin_type != "ISOLATED":
             errs.append("only ISOLATED margin is allowed")
+        if self.strategy not in ("donchian", "supertrend", "momentum", "ema"):
+            errs.append("strategy must be donchian, supertrend, momentum or ema")
+        if not (5 <= self.channel_entry <= 200 and 2 <= self.channel_exit <= 100 and 5 <= self.st_period <= 50
+                and 1 <= self.st_mult <= 6 and 10 <= self.mom_lookback <= 500 and 0 <= self.adx_min <= 50 and 0 <= self.mom_enter_pct <= 30):
+            errs.append("strategy numbers are out of range (channel 5-200 / 2-100, ADX 0-50, Supertrend 5-50 × 1-6, momentum 10-500 candles, 0-30 %)")
         if self.style not in ("futures", "spot"):
             errs.append("style must be futures or spot")
         if self.trade_currency not in ("INR", "USDT"):
@@ -191,8 +209,10 @@ class CryptoConfig:
         return {f.name: getattr(self, f.name) for f in fields(self)}
 
     def public(self) -> dict[str, Any]:
+        from .strategies import STRATEGIES
+
         return {**asdict(self), "caps": {"max_leverage": MAX_LEVERAGE, "max_margin_inr": MAX_MARGIN_INR},
-                "timeframes": list(TIMEFRAMES)}
+                "timeframes": list(TIMEFRAMES), "strategies": STRATEGIES}
 
 
 # ─────────────────────────────────────────────────────────────── the API secret

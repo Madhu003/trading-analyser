@@ -936,9 +936,16 @@ export interface CryptoConfig {
   style?: 'futures' | 'spot'
   /** most positions the bot holds at once, however many coins it watches */
   max_open_positions?: number
+  strategy?: CryptoStrategy
+  max_daily_loss_pct?: number; cooldown_losses?: number; cooldown_candles?: number; min_volume_ratio?: number; break_even_r?: number
+  channel_entry?: number; channel_exit?: number; adx_min?: number
+  st_period?: number; st_mult?: number
+  mom_lookback?: number; mom_enter_pct?: number
   caps?: { max_leverage: number; max_margin_inr: number }; timeframes?: string[]
+  strategies?: Record<CryptoStrategy, { label: string; short: string; about: string }>
 }
-export type CryptoForm = Pick<CryptoConfig, 'symbols' | 'timeframe' | 'leverage' | 'risk_per_trade_pct' | 'dry_run' | 'max_margin_inr' | 'style' | 'max_open_positions'>
+export type CryptoStrategy = 'donchian' | 'supertrend' | 'momentum' | 'ema'
+export type CryptoForm = Pick<CryptoConfig, 'symbols' | 'timeframe' | 'leverage' | 'risk_per_trade_pct' | 'dry_run' | 'max_margin_inr' | 'style' | 'max_open_positions' | 'strategy' | 'channel_entry' | 'channel_exit' | 'adx_min' | 'st_period' | 'st_mult' | 'mom_lookback' | 'mom_enter_pct'>
 export interface CryptoSignal {
   candle_time: string; close: number; ema_fast: number | null; ema_slow: number | null; ema_trend: number | null; atr: number | null
   cross_up: boolean; cross_down: boolean; entry: 'LONG' | 'SHORT' | null; trend: 'up' | 'down' | null
@@ -1051,3 +1058,12 @@ export interface SavedEmaConfig {
     max_drawdown_pct?: number; benchmark_return_pct?: number; stocks?: number; profitable?: number; from?: string; to?: string; run_at?: string }
 }
 export interface SaveEmaConfigRequest { name: string; settings: EmaSettings | EmaSettingsForm; stocks: { key: string; symbol: string }[]; results: SavedEmaConfig['results'] }
+
+// ─────────────────────────────────────────────────────────────── crypto DCA  (/api/crypto/dca): a tracked plan, nothing is sent to Mudrex
+export interface DcaConfig { enabled: boolean; symbols: string[]; amount_inr: number; frequency: 'daily' | 'weekly'; weekday: number; hour: number; max_total_inr: number }
+export interface DcaHolding { symbol: string; qty: number; invested: number; buys: number; avg_cost: number | null; price: number | null; value: number | null; pnl: number | null; pnl_pct: number | null }
+export interface DcaBuy { time: string; symbol: string; inr: number; price: number; qty: number }
+export interface DcaStatus {
+  config: DcaConfig; weekdays: string[]; next_due: string | null; last_run: string | null; buys: DcaBuy[]
+  holdings: { rows: DcaHolding[]; invested: number; value: number | null; pnl: number | null }; made?: string[]
+}

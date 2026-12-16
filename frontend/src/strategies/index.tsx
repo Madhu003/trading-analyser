@@ -3,7 +3,7 @@
  * same kind of page:
  *
  *   Dashboard   everything live in one place: the automation (Autopilot / weekly plan / bot), open and closed
- *               positions, today's signals, orders by hand (always confirmed) and the activity log
+ *               positions, today's signals and the activity log. Orders by hand live on the separate Manual trade page
  *   Backtest    how the rules did on past data
  *   Rules       how it works + its settings
  *

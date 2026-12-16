@@ -221,6 +221,9 @@ def add_indicators(df: pd.DataFrame, cfg: CryptoConfig) -> pd.DataFrame:
     trend_ok = d["ema_trend"].notna() & d["atr"].notna()
     d["long_entry"] = d["cross_up"] & trend_ok & (c > d["ema_trend"])
     d["short_entry"] = d["cross_down"] & trend_ok & (c < d["ema_trend"])
+    from .strategies import apply
+
+    d = apply(d, cfg)                         # donchian / supertrend / momentum replace the four flags
     if getattr(cfg, "spot", False):          # coin-style: buy and sell only — never short
         d["short_entry"] = False
     return d
@@ -303,7 +306,7 @@ def backtest(df: pd.DataFrame, cfg: CryptoConfig, capital: float = 10_000.0, tra
     for i in range(len(d)):
         # 1. at the open: orders decided at the previous close
         if pending_exit and pos is not None:
-            close(i, o[i], "Opposite crossover")
+            close(i, o[i], "Opposite signal")
         pending_exit = False
         if pending_entry and pos is None:
             side, stop_dist = pending_entry

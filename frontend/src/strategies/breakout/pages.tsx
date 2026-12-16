@@ -69,9 +69,9 @@ export function Overview() {
   return <NeedsRun><DashboardPage result={b.result} onRun={b.run} running={b.running} /></NeedsRun>
 }
 
-export function Signals() {
+export function Signals({ canBuy = false }: { canBuy?: boolean }) {
   const b = useBreakout()
-  return <NeedsRun>{b.result && <SignalsTable result={b.result} />}</NeedsRun>
+  return <NeedsRun>{b.result && <SignalsTable result={b.result} canBuy={canBuy} />}</NeedsRun>
 }
 
 type TodayTab = 'overview' | 'candidates'

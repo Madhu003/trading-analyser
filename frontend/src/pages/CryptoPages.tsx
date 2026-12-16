@@ -30,6 +30,7 @@ import LiveBadge from '../components/LiveBadge'
 import { NoMatch, useCardFilter, type Facet } from '../components/CardFilter'
 import { ActivityFeed, type FeedItem, type FeedKind } from '../components/ActivityFeed'
 import PositionList from '../components/CryptoPositionList'
+import CryptoDca from '../components/CryptoDca'
 import CryptoTradePanel from '../components/CryptoTradePanel'
 import Info from '../components/Info'
 import Section from '../components/Section'
@@ -41,6 +42,8 @@ const local = istStamp
 const pickForm = (c: CryptoStatus['config']): CryptoForm => ({
   symbols: c.symbols, timeframe: c.timeframe, leverage: c.leverage, risk_per_trade_pct: c.risk_per_trade_pct,
   dry_run: c.dry_run, max_margin_inr: c.max_margin_inr, style: c.style || 'futures', max_open_positions: c.max_open_positions ?? 5,
+  strategy: c.strategy || 'donchian', channel_entry: c.channel_entry ?? 40, channel_exit: c.channel_exit ?? 20, adx_min: c.adx_min ?? 20,
+  st_period: c.st_period ?? 10, st_mult: c.st_mult ?? 4, mom_lookback: c.mom_lookback ?? 90, mom_enter_pct: c.mom_enter_pct ?? 3,
 })
 
 function Loading() {
@@ -115,7 +118,7 @@ function CoinPicker({ value, onChange }: { value: string[]; onChange: (v: string
 /** Coins (spot-style: buy / sell, long only, 1x) or Futures (long + short, leverage). */
 export function StylePicker({ value, onChange }: { value: 'futures' | 'spot'; onChange: (v: 'futures' | 'spot') => void }) {
   const opts = [
-    { v: 'spot' as const, title: 'Coins (spot-style)', text: 'Buy on the bullish crossover, sell back to cash on the bearish one. Never short, 1x — no borrowed money.' },
+    { v: 'spot' as const, title: 'Coins (spot-style)', text: 'Buy on a bullish signal, sell back to cash on a bearish one. Never short, 1x — no borrowed money.' },
     { v: 'futures' as const, title: 'Futures', text: 'Long and short, with leverage up to the cap.' },
   ]
   return (
@@ -133,6 +136,46 @@ export function StylePicker({ value, onChange }: { value: 'futures' | 'spot'; on
   )
 }
 
+const STRATEGY_ORDER = ['donchian', 'supertrend', 'momentum', 'ema'] as const
+const STRATEGY_HINT: Record<string, string> = {
+  donchian: 'Tested on BTC and ETH, 4h, since mid-2021: profitable with the lowest drawdown.',
+  supertrend: 'Tested: profitable on BTC and ETH, fewer trades, calmer.',
+  momentum: 'Tested: the best return of the four, with larger drawdowns.',
+  ema: 'Tested: barely profitable after fees. Kept for comparison.',
+}
+
+/** Which entry / exit rule the bot trades, and its few numbers (the defaults are the tested ones). */
+function StrategyPicker({ form, set, st }: { form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus }) {
+  const meta = st.defaults.strategies
+  const cur = form.strategy || 'donchian'
+  const n = (key: keyof CryptoForm, label: string, step = 1, min = 0, max?: number) => (
+    <Field label={label} key={key}>
+      <Input type="number" inputMode="decimal" step={step} min={min} max={max} className="h-9" value={Number.isFinite(form[key] as number) ? (form[key] as number) : ''}
+        onChange={(e) => set({ [key]: Number(e.target.value) } as Partial<CryptoForm>)} />
+    </Field>
+  )
+  return (
+    <div className="grid gap-2">
+      <div className="text-sm font-medium">Strategy</div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {STRATEGY_ORDER.map((k) => (
+          <button key={k} type="button" onClick={() => set({ strategy: k })}
+            className={cn('rounded-lg border p-3 text-left text-sm transition-colors', cur === k ? 'border-primary bg-primary/5' : 'hover:bg-muted')}>
+            <div className="font-medium">{meta?.[k]?.label || k}</div>
+            <div className="text-xs text-muted-foreground">{meta?.[k]?.about}</div>
+            <div className="mt-1 text-xs text-muted-foreground">{STRATEGY_HINT[k]}</div>
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {cur === 'donchian' && <>{n('channel_entry', 'Breakout candles', 1, 5, 200)}{n('channel_exit', 'Exit candles', 1, 2, 100)}{n('adx_min', 'Min trend strength (ADX)', 1, 0, 50)}</>}
+        {cur === 'supertrend' && <>{n('st_period', 'ATR length', 1, 5, 50)}{n('st_mult', 'Band multiplier', 0.5, 1, 6)}</>}
+        {cur === 'momentum' && <>{n('mom_lookback', 'Look-back (candles)', 10, 10, 500)}{n('mom_enter_pct', 'Enter beyond ± %', 0.5, 0, 30)}</>}
+      </div>
+    </div>
+  )
+}
+
 function SettingsFields({ form, set, st, showDryRun = true }: {
   form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus; showDryRun?: boolean
 }) {
@@ -144,6 +187,7 @@ function SettingsFields({ form, set, st, showDryRun = true }: {
   )
   return (
     <div className="grid gap-4">
+      <StrategyPicker form={form} set={set} st={st} />
       <StylePicker value={form.style || 'futures'} onChange={(style) => set({ style, ...(style === 'spot' ? { leverage: 1 } : {}) })} />
       <Field label="Coins (Mudrex USDT perpetuals)"><CoinPicker value={form.symbols} onChange={(symbols) => set({ symbols })} /></Field>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -456,7 +500,8 @@ export function CryptoTodayPage() {
       {acct?.ok !== false && acct?.balance != null && <SpotHint conn={{ connected: true, source: null, hint: null, saved_at: null, bot: { running: false, mode: null }, ok: true, balance: acct.balance, spot: acct.spot }} />}
       {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
       {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
-      <CryptoTradePanel />
+      <CryptoTradePanel ticket={false} />
+      <CryptoDca />
       <Section title="Latest closed candle" defaultOpen={false} description="What the rules say right now, per coin (updated each check).">
         {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
       </Section>
@@ -572,21 +617,34 @@ export function CryptoRulesPage() {
   const { st, error, loading } = useStatus()
   if (loading) return <Loading />
   if (error || !st) return <Alert variant="destructive"><AlertTitle>Couldn’t load</AlertTitle><AlertDescription>{error?.message}</AlertDescription></Alert>
-  const c = st.defaults
+  const c = { ...st.defaults, ...st.config }
+  const strat = c.strategy || 'donchian'
+  const entry: Record<string, [React.ReactNode, React.ReactNode, React.ReactNode]> = {
+    donchian: [<>The close is above the highest high of the previous {c.channel_entry} candles, the close is above EMA {c.ema_trend} <Info term="crypto_ema200" />, and ADX is at least {c.adx_min} (a real trend, not chop).</>,
+      <>The close is below the lowest low of the previous {c.channel_entry} candles, below EMA {c.ema_trend}, and ADX is at least {c.adx_min}.</>,
+      `A close beyond the previous ${c.channel_exit}-candle opposite extreme (a long leaves below the ${c.channel_exit}-candle low) — it lets a winner run, then gives back little.`],
+    supertrend: [<>The Supertrend line (ATR {c.st_period}, ×{c.st_mult}) flips to bullish while the close is above EMA {c.ema_trend}.</>,
+      <>The Supertrend line flips to bearish while the close is below EMA {c.ema_trend}.</>, 'The Supertrend line flips back.'],
+    momentum: [<>The last {c.mom_lookback} candles are up by more than {c.mom_enter_pct}% and the close is above EMA {c.ema_trend}.</>,
+      <>The last {c.mom_lookback} candles are down by more than {c.mom_enter_pct}% and the close is below EMA {c.ema_trend}.</>, 'The look-back return fades back through zero.'],
+    ema: [<>EMA {c.ema_fast} crosses above EMA {c.ema_slow} and the close is above EMA {c.ema_trend}.</>, <>EMA {c.ema_fast} crosses below EMA {c.ema_slow} and the close is below EMA {c.ema_trend}.</>,
+      'The opposite 9/21 crossover.'],
+  }
+  const [long, short, exit] = entry[strat] || entry.ema
   const rules: [string, React.ReactNode][] = [
     ['When', `24/7, 2 seconds after every ${c.timeframe} candle closes. Only closed candles count — a candle still forming never does.`],
-    ['Long', <>EMA {c.ema_fast} crosses above EMA {c.ema_slow} on the last closed candle <b>and</b> the close is above EMA {c.ema_trend} <Info term="crypto_ema200" />.</>],
-    ['Short', <>EMA {c.ema_fast} crosses below EMA {c.ema_slow} <b>and</b> the close is below EMA {c.ema_trend}.</>],
+    ['Long', long], ['Short', short],
     ['Stop-loss', <>Sent with the order, held by Mudrex: {c.atr_stop_mult} × ATR({c.atr_period}) from the entry <Info term="crypto_stop" />.</>],
-    ['Exit', 'The opposite 9/21 crossover on a closed candle closes the position (and may open the other way if the trend filter agrees).'],
+    ['Exit', <>{exit} A stop-loss, break-even move or the daily kill-switch can also close it first.</>],
     ['Size', <>Risk {c.risk_per_trade_pct}% of the balance per trade <Info term="crypto_risk" />, at most {inr(c.max_margin_inr)} margin, {c.leverage}x ISOLATED <Info term="crypto_isolated" /> (cap {c.caps?.max_leverage}x).</>],
+    ['Guard rails', `Stops trading for the day at a ${c.max_daily_loss_pct ?? 3}% loss, pauses a coin after ${c.cooldown_losses ?? 3} losses in a row, skips thin-volume candles, and puts a missing stop-loss back.`],
     ['Safety', 'Reads the open position first, so it never doubles up; sets isolated margin + leverage before each entry; retries rate limits / network drops with backoff and never resends an order blindly.'],
     ['Money', `Margin and P&L in ${c.trade_currency}; prices in USDT. Sizing uses about ₹${c.usdt_inr} per USDT.`],
   ]
   return (
     <div className="space-y-4">
       <ConnectMudrex />
-      <Section title="How the crypto bot trades" description="9/21 EMA crossover with a 200 EMA trend filter, on Mudrex USDT perpetual futures.">
+      <Section title="How the crypto bot trades" description={`${c.strategies?.[strat]?.label || strat} on Mudrex USDT perpetual futures. Change the strategy where you start the bot.`}>
         <dl className="grid gap-3 sm:grid-cols-2">
           {rules.map(([k, v]) => (
             <div key={k} className="rounded-lg border bg-muted/30 p-3">
@@ -597,7 +655,7 @@ export function CryptoRulesPage() {
         </dl>
         <Alert className="mt-4"><LuTriangleAlert /><AlertTitle>Leverage cuts both ways</AlertTitle>
           <AlertDescription>Futures can lose more than a stock trade. Backtest first and run it as a dry run before using real money.
-            In recent backtests on 1h candles this rule set was roughly flat to negative after fees.</AlertDescription></Alert>
+            Backtests (BTC and ETH, 4h, since mid-2021, 0.5% risk, 2x, fees and slippage included) were profitable for Donchian, Supertrend and momentum, and barely for the 9/21 EMA. Past results do not promise future profit.</AlertDescription></Alert>
         <p className="mt-3 text-sm"><a className="text-primary underline-offset-4 hover:underline" href={systemHref('crypto', 'backtest')}>Backtest these rules →</a></p>
       </Section>
     </div>

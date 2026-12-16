@@ -28,7 +28,7 @@ def uptrend_with_pullbacks(n: int = 700) -> np.ndarray:
 
 
 def cut_at_last(df: pd.DataFrame, col: str) -> pd.DataFrame:
-    d = add_indicators(df, CryptoConfig())
+    d = add_indicators(df, CryptoConfig(strategy="ema", timeframe="1h"))
     i = int(np.flatnonzero(d[col].to_numpy())[-1])
     return df.iloc[: i + 1].reset_index(drop=True)
 
@@ -36,9 +36,9 @@ def cut_at_last(df: pd.DataFrame, col: str) -> pd.DataFrame:
 # ─────────────────────────────────────────────────────────────── indicators / backtest
 def test_signals_never_look_ahead():
     df = candles(uptrend_with_pullbacks())
-    full = add_indicators(df, CryptoConfig())
+    full = add_indicators(df, CryptoConfig(strategy="ema", timeframe="1h"))
     for i in (250, 400, 650):
-        part = add_indicators(df.iloc[: i + 1], CryptoConfig())
+        part = add_indicators(df.iloc[: i + 1], CryptoConfig(strategy="ema", timeframe="1h"))
         cols = ["ema_fast", "ema_slow", "ema_trend", "atr", "long_entry", "short_entry"]
         pd.testing.assert_frame_equal(part[cols].iloc[-1:].reset_index(drop=True), full[cols].iloc[i:i + 1].reset_index(drop=True))
     assert not full["long_entry"].iloc[:200].any(), "no entries before the 200 EMA exists"
@@ -54,16 +54,16 @@ def test_forming_candle_is_dropped():
 
 def test_backtest_trades_next_open_with_fees():
     df = candles(uptrend_with_pullbacks())
-    r = backtest(df, CryptoConfig(), 10_000)
+    r = backtest(df, CryptoConfig(strategy="ema", timeframe="1h"), 10_000)
     m = r["metrics"]
     assert m["total_trades"] > 3 and m["shorts"] == 0
-    d = add_indicators(df, CryptoConfig())
+    d = add_indicators(df, CryptoConfig(strategy="ema", timeframe="1h"))
     first = r["trades"][0]
     sig_i = int(np.flatnonzero(d["long_entry"].to_numpy())[0])
     assert first["entry_time"] == df["time"].iloc[sig_i + 1].isoformat(), "signal at a close → fill at the next open"
     assert first["entry"] > df["open"].iloc[sig_i + 1], "slippage against us"
     assert all(t["fees"] > 0 for t in r["trades"])
-    free = backtest(df, CryptoConfig(fee_round_trip_pct=0, slippage_pct=0), 10_000)["metrics"]
+    free = backtest(df, CryptoConfig(strategy="ema", timeframe="1h", fee_round_trip_pct=0, slippage_pct=0), 10_000)["metrics"]
     assert free["net_return_pct"] > m["net_return_pct"]
 
 
@@ -74,7 +74,7 @@ def test_stop_loss_and_gap_fill():
     crash = candles(np.r_[df["close"].to_numpy(), last * 1.001, last * 0.80, last * 0.79])
     i = len(df) + 1                                       # the candle after the entry candle OPENS far below the stop
     crash.loc[i, ["open", "high"]] = last * 0.81, last * 0.815
-    r = backtest(crash, CryptoConfig(), 10_000)
+    r = backtest(crash, CryptoConfig(strategy="ema", timeframe="1h"), 10_000)
     t = next(t for t in r["trades"] if t["entry_time"] == crash["time"].iloc[len(df)].isoformat())
     assert t["reason"].startswith("Stop-loss") and "gap" in t["reason"]
     assert t["exit"] < t["stop"]
@@ -149,7 +149,7 @@ class FakeLive:
 
 def started_bot(df: pd.DataFrame, ex=None, **cfg):
     store = StateStore(FakeRepos())
-    conf = CryptoConfig.from_dict({"symbols": ["BTCUSDT"], **cfg})
+    conf = CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "symbols": ["BTCUSDT"], **cfg})
     store.update(lambda st: st.update(running=True, config=conf.to_dict()))
     bot = CryptoBot(store, fetch=lambda *a, **k: df, exchange=ex)
     return bot, store
@@ -166,7 +166,7 @@ def test_live_entry_sets_isolated_leverage_and_attaches_stop_loss():
     bot.tick(now_after(df))
     assert ex.calls[0] == ("set_leverage", "BTCUSDT", 2, "ISOLATED"), "isolated + leverage before the order"
     kind, sym, payload = ex.calls[1]
-    sig = latest_signal(add_indicators(df, CryptoConfig()))
+    sig = latest_signal(add_indicators(df, CryptoConfig(strategy="ema", timeframe="1h")))
     assert payload["order_type"] == "LONG" and payload["trigger_type"] == "MARKET" and payload["is_stoploss"] is True
     assert float(payload["stoploss_price"]) == pytest.approx(sig["close"] - 2 * sig["atr"], abs=0.11)
     assert payload["client_order_id"].startswith("e921-BTCUSDT-")
@@ -231,7 +231,7 @@ def test_dry_run_keeps_virtual_positions_and_simulates_the_stop():
 
 def test_due_waits_for_two_seconds_after_the_close():
     bot = CryptoBot(StateStore(FakeRepos()))
-    st = {"running": True, "config": CryptoConfig().to_dict(), "last_candle": {}}
+    st = {"running": True, "config": CryptoConfig(strategy="ema", timeframe="1h").to_dict(), "last_candle": {}}
     assert not bot.due(st, T0 + H + 1)                    # 1 s after the close: too early
     assert bot.due(st, T0 + H + 2)
     assert CryptoBot.next_wake(T0 + 10, H) == T0 + H + 2
@@ -239,12 +239,12 @@ def test_due_waits_for_two_seconds_after_the_close():
 
 def test_leverage_cap_and_validation():
     with pytest.raises(ValueError):
-        CryptoConfig.from_dict({"leverage": ccfg.MAX_LEVERAGE + 1})
+        CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "leverage": ccfg.MAX_LEVERAGE + 1})
     with pytest.raises(ValueError):
-        CryptoConfig.from_dict({"symbols": ["BTC-INR"]})
+        CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "symbols": ["BTC-INR"]})
     with pytest.raises(ValueError):
-        CryptoConfig.from_dict({"max_margin_inr": ccfg.MAX_MARGIN_INR * 2})
-    c = CryptoConfig.from_dict({"symbols": "btc/usdt, ETHUSDT, ETHUSDT", "dry_run": "false"})
+        CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "max_margin_inr": ccfg.MAX_MARGIN_INR * 2})
+    c = CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "symbols": "btc/usdt, ETHUSDT, ETHUSDT", "dry_run": "false"})
     assert c.symbols == ["BTCUSDT", "ETHUSDT"] and c.dry_run is False and c.margin_type == "ISOLATED"
 
 
@@ -430,25 +430,25 @@ def test_spot_style_is_long_only_at_1x():
     from crypto.backtester import add_indicators
     from crypto.config import CryptoConfig
 
-    cfg = CryptoConfig.from_dict({"style": "spot", "leverage": 3})
+    cfg = CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "style": "spot", "leverage": 3})
     assert cfg.spot and cfg.leverage == 1
     n = 800
     t = np.arange(n)
     close = np.where(t < 400, 100 + t * 0.5, 300 - (t - 400) * 0.5) + 25 * np.sin(t / 12)   # up then down, with swings
     df = pd.DataFrame({"time": pd.date_range("2026-01-01", periods=n, freq="h", tz="UTC"), "open": close, "high": close + 1,
                        "low": close - 1, "close": close, "volume": 1.0})
-    fut = add_indicators(df, CryptoConfig.from_dict({}))
+    fut = add_indicators(df, CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", }))
     spot = add_indicators(df, cfg)
     assert fut["short_entry"].any() and not spot["short_entry"].any()
     assert (spot["long_entry"] == fut["long_entry"]).all()
     with pytest.raises(ValueError):
-        CryptoConfig.from_dict({"style": "margin"})
+        CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "style": "margin"})
 
 
 def test_coin_style_stop_band_and_funding_cost():
     from crypto.config import CryptoConfig
 
-    spot, fut = CryptoConfig.from_dict({"style": "spot"}), CryptoConfig.from_dict({})
+    spot, fut = CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "style": "spot"}), CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", })
     assert spot.stop_distance(100, 0.2) == 1.5            # 2×ATR = 0.4 % → widened to 1.5 %
     assert spot.stop_distance(100, 5) == 3.0              # 2×ATR = 10 % → capped at 3 %
     assert spot.stop_distance(100, 1) == 2.0              # inside the band: plain 2×ATR
@@ -479,10 +479,10 @@ def test_check_pasted_coins(client, monkeypatch):
 def test_bot_caps_open_positions():
     from crypto.config import CryptoConfig
 
-    cfg = CryptoConfig.from_dict({"symbols": [f"C{i}USDT" for i in range(60)], "max_open_positions": 3})
+    cfg = CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "symbols": [f"C{i}USDT" for i in range(60)], "max_open_positions": 3})
     assert len(cfg.symbols) == 60 and cfg.max_open_positions == 3
     with pytest.raises(ValueError):
-        CryptoConfig.from_dict({"symbols": [f"C{i}USDT" for i in range(101)]})
+        CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "symbols": [f"C{i}USDT" for i in range(101)]})
 
 
 def test_built_timeframes_from_minute_candles(monkeypatch):
@@ -515,9 +515,56 @@ def test_built_timeframes_from_minute_candles(monkeypatch):
     # every app timeframe validates; 15m backtests are capped
     from crypto.config import TIMEFRAMES, CryptoConfig
     for tf in ("5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h"):
-        assert tf in TIMEFRAMES and CryptoConfig.from_dict({"timeframe": tf}).timeframe == tf
+        assert tf in TIMEFRAMES and CryptoConfig.from_dict({"strategy": "ema", "timeframe": "1h", "timeframe": tf}).timeframe == tf
 
 
 def test_minute_backtest_limits(client):
     r = client.post("/api/crypto/backtest", json={"timeframe": "5m", "symbols": [f"C{i}USDT" for i in range(6)]})
     assert r.status_code == 422 and "at most 5 coins" in r.json()["detail"]
+
+
+# ─────────────────────────────────────────────────────────────── strategies: donchian / supertrend / momentum
+def _trend_then_drop():
+    x = np.arange(900)
+    return np.where(x < 600, 100 + x * 0.3 + 3 * np.sin(x / 7), 280 - (x - 600) * 0.35 + 3 * np.sin(x / 7))
+
+
+def test_every_strategy_trades_and_never_looks_ahead():
+    df = candles(_trend_then_drop())
+    for strat in ("donchian", "supertrend", "momentum"):
+        cfg = CryptoConfig.from_dict({"strategy": strat, "timeframe": "1h"})
+        full = add_indicators(df, cfg)
+        for i in (400, 650, 800):                    # a row never changes when later candles arrive
+            part = add_indicators(df.iloc[: i + 1], cfg)
+            for col in ("long_entry", "short_entry", "cross_up", "cross_down"):
+                assert part[col].iloc[-1] == full[col].iloc[i], (strat, col, i)
+        if strat == "supertrend":                    # flips with the line; entries also need the 200 EMA to agree
+            assert full["cross_up"].any() and full["cross_down"].any()
+            continue
+        assert backtest(df, cfg, 10_000)["metrics"]["total_trades"] > 0, strat
+
+
+def test_donchian_needs_a_breakout_and_a_trend():
+    x = np.concatenate([np.full(300, 100.0), np.linspace(100, 160, 150)])
+    d = add_indicators(candles(x + np.sin(np.arange(len(x))) * 0.2), CryptoConfig.from_dict({"strategy": "donchian", "timeframe": "1h"}))
+    assert not d["long_entry"].iloc[:300].any(), "a flat market gives no breakout entry"
+    assert d["long_entry"].iloc[300:].any()
+
+
+def test_strategy_settings_are_validated_and_default_to_the_tested_ones():
+    c = CryptoConfig.from_dict({})
+    assert (c.strategy, c.timeframe, c.risk_per_trade_pct) == ("donchian", "4h", 0.5)
+    with pytest.raises(ValueError):
+        CryptoConfig.from_dict({"strategy": "martingale"})
+    with pytest.raises(ValueError):
+        CryptoConfig.from_dict({"channel_entry": 2})
+
+
+def test_a_bot_saved_before_strategies_existed_keeps_its_ema_rule(repos):
+    import json as _json
+
+    from crypto.bot import STATE_KEY, StateStore
+
+    repos.kv.set(STATE_KEY, _json.dumps({"running": True, "config": {"symbols": ["BTCUSDT"], "timeframe": "1h"}}))
+    cfg = CryptoConfig.from_dict(StateStore(repos).load()["config"])
+    assert cfg.strategy == "ema" and cfg.timeframe == "1h"

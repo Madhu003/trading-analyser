@@ -28,3 +28,11 @@ Every system's pages are built from the same generic components, so a feature ad
 ## Pages: the same three for every system
 
 Dashboard (automation · positions · signals · activity), Backtest, Rules & settings. Old `today`, `autopilot` and `positions` links open the Dashboard. Every list inside a card has a max height and scrolls on its own (`TradeList`, `ActivityFeed`, `DataTable`, signal cards); every titled `Section` is an accordion.
+
+
+## Systems are automatic; by-hand orders live on Manual trade
+
+The three system menus (Dashboard, Backtest, Rules & settings) only show what a system does by itself: its automation,
+positions, signals and activity. Every order you place yourself, for stocks, options and crypto, is on the separate
+**Manual trade** page (`#/manual`). Components that can place an order take an explicit opt-in (`canBuy`, `manual`,
+`ticket`), default off, so a system page cannot grow an order button by accident.

@@ -16,7 +16,8 @@ import { inr, istToday, num, pct } from '../format'
 
 const fmtDate = (d: string) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 
-export default function SignalsTable({ result }: { result: RunResult }) {
+/** `canBuy` adds the by-hand buy buttons (only the Manual trade page sets it; the system pages just show the scan). */
+export default function SignalsTable({ result, canBuy = false }: { result: RunResult; canBuy?: boolean }) {
   const rows = result.signals
   const s = result.settings
   const [picked, setPicked] = useState<string | null>(rows[0]?.symbol || null)
@@ -28,7 +29,7 @@ export default function SignalsTable({ result }: { result: RunResult }) {
   const market = result.backtest?.summary?.market
   const marketBlocks = market && market.filter !== 'off' && market.buys_allowed === false
 
-  const columns: Column<Signal>[] = [
+  const columns: Column<Signal>[] = ([
     {
       key: 'symbol', label: 'Stock', align: 'left',
       render: (r) => (
@@ -75,7 +76,7 @@ export default function SignalsTable({ result }: { result: RunResult }) {
     { key: 'target', label: <Term term="target">{`Target +${s.target_pct}%`}</Term>, render: (r) => <span className="text-success">{num(r.target)}</span> },
     { key: 'max_loss', label: <Term term="max_loss">Max loss</Term>, render: (r) => <span className="text-destructive">{inr(r.max_loss)}</span> },
     { key: 'potential_gain', label: <Term term="potential_gain">If target hit</Term>, render: (r) => <span className="text-success">{inr(r.potential_gain)}</span> },
-  ]
+  ] as Column<Signal>[]).filter((c) => canBuy || c.key !== 'action')
 
   return (
     <div className="space-y-4">
@@ -96,7 +97,7 @@ export default function SignalsTable({ result }: { result: RunResult }) {
         description={<>
           {rows.length} NIFTY 100 stock{rows.length === 1 ? '' : 's'}.{' '}
           {s.sizing_mode === 'fixed_amount' ? `Quantity = ${inr(s.capital_per_stock)} ÷ price. ` : `Quantity risks ${s.risk_per_trade_pct}% of capital. `}
-          {result.live_prices ? '• = live Upstox price. ' : ''}Click a row for its chart. “Buy preview” shows exactly what to enter in Upstox by hand; “Buy + GTT” places a real Upstox order after you confirm.
+          {result.live_prices ? '• = live Upstox price. ' : ''}Click a row for its chart.{canBuy && ' “Buy preview” shows exactly what to enter in Upstox by hand; “Buy + GTT” places a real Upstox order after you confirm.'}
         </>}
       >
         <DataTable columns={columns} rows={rows} empty="No NIFTY 100 stock hit a new 52-week high on the last trading day."

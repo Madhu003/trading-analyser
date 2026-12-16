@@ -96,3 +96,35 @@ def manual_close(body: dict[str, Any] = Body(...), svc=Depends(_manual)) -> dict
 @router.post("/manual/paper/reset", summary="Reset the paper crypto account to ₹1,00,000 (paper mode only)")
 def manual_paper_reset(svc=Depends(_manual)) -> dict[str, Any]:
     return svc.reset_paper()
+
+
+@router.get("/dca", summary="DCA plan (tracked, nothing is sent to Mudrex): settings, holdings at live prices, buy history, next buy")
+def dca_status(repos=Depends(get_repositories)) -> dict[str, Any]:
+    from crypto.dca import Dca
+
+    return Dca(repos).status()
+
+
+@router.post("/dca/config", summary="Change the DCA plan {enabled, symbols, amount_inr, frequency, weekday, hour, max_total_inr}")
+def dca_config(body: dict[str, Any] = Body(...), repos=Depends(get_repositories)) -> dict[str, Any]:
+    from crypto.dca import Dca
+    from ..errors import Unprocessable
+
+    try:
+        return Dca(repos).configure(body)
+    except ValueError as exc:
+        raise Unprocessable(str(exc))
+
+
+@router.post("/dca/run", summary="Record this round of DCA buys now (outside the schedule)")
+def dca_run(repos=Depends(get_repositories)) -> dict[str, Any]:
+    from crypto.dca import Dca
+
+    return Dca(repos).run_now()
+
+
+@router.post("/dca/reset", summary="Forget the recorded DCA buys")
+def dca_reset(repos=Depends(get_repositories)) -> dict[str, Any]:
+    from crypto.dca import Dca
+
+    return Dca(repos).reset()

@@ -89,12 +89,12 @@ def _hm(s: str) -> tuple[int, int]:
 class PlanConfig:
     system: str = "ema"
     instruments: list[dict] = field(default_factory=list)   # [{key, symbol}] — segment comes from the key
-    timeframe: str = "5m"
+    timeframe: str = "15m"            # 15m: fewer false crossovers and less cost than 5m
     fast: int = 9
     slow: int = 21
     budget: float = 50_000.0          # most money in positions at any moment
-    max_positions: int = 3            # positions open at the same time; each gets budget / max_positions
-    max_trades: int = 10              # entries for the whole day
+    max_positions: int = 2            # positions open at the same time; each gets budget / max_positions
+    max_trades: int = 6              # entries for the whole day
     max_loss: float = 1_000.0         # day loss limit (realised + open): sell everything and stop
     stop_loss_pct: float = 1.0        # shares: % below the buy price
     target_pct: float = 2.0           # shares: % above the buy price (0 = off, exit on the opposite signal)
@@ -103,7 +103,7 @@ class PlanConfig:
     option_offset: int = 0            # 0 = ATM, 1 = one strike out of the money ...
     option_expiry: str = "nearest"
     start_time: str = "09:30"         # first entry (skip the opening volatility)
-    last_entry_time: str = "14:45"    # no new entries after this
+    last_entry_time: str = "14:30"    # no new entries after this (they would have under an hour to work)
     squareoff_time: str = "15:10"     # sell everything (before the broker's own square-off)
 
     @classmethod

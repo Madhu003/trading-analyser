@@ -92,9 +92,12 @@ class StateStore:
     def load(self) -> dict:
         raw, _ = self.repos.kv.get(STATE_KEY)
         try:
-            return json.loads(raw) if raw else {}
+            st = json.loads(raw) if raw else {}
         except ValueError:
             return {}
+        if st.get("config") and "strategy" not in st["config"]:
+            st["config"]["strategy"] = "ema"      # a bot saved before strategies existed keeps trading the 9/21 EMA it was started with
+        return st
 
     def update(self, fn: Callable[[dict], None]) -> dict:
         """Read, change and save in one go (so a Stop pressed meanwhile is never overwritten)."""
@@ -638,7 +641,10 @@ class CryptoBot:
         side = pos.get("order_type") if pos else None
         if not pos:
             (st.get("stops") or {}).pop(sym, None)      # no position → no stop record to restore
-        what = ("bullish 9/21 crossover" if sig["cross_up"] else "bearish 9/21 crossover" if sig["cross_down"] else "no crossover")
+        from .strategies import flip_name
+
+        fl = flip_name(cfg.strategy)
+        what = (f"bullish {fl}" if sig["cross_up"] else f"bearish {fl}" if sig["cross_down"] else f"no {fl}")
         quiet = not (sig["entry"] or sig["cross_up"] or sig["cross_down"] or pos)
         if not (quiet and len(cfg.symbols) > 10):   # many coins: log only crossovers / open positions
             self.event(st, f"Candle {pd.Timestamp(candle).tz_convert(IST):%H:%M} IST closed {sig['close']:,} · {what} · trend {sig['trend']} "
@@ -647,9 +653,9 @@ class CryptoBot:
                    {k: sig[k] for k in ("ema_fast", "ema_slow", "ema_trend", "atr")})
 
         if pos and ((side == "LONG" and sig["cross_down"]) or (side == "SHORT" and sig["cross_up"])):
-            res = ex.close_position(pos, sig["close"], "Opposite crossover")
-            self.event(st, f"{'DRY RUN ' if cfg.dry_run else ''}Closed {side} on the opposite crossover", "trade", sym, res)
-            self.notify(f"Crypto: closed {side} {sym}", f"Opposite 9/21 crossover at {sig['close']:,}")
+            res = ex.close_position(pos, sig["close"], "Opposite signal")
+            self.event(st, f"{'DRY RUN ' if cfg.dry_run else ''}Closed {side} on the opposite signal ({fl})", "trade", sym, res)
+            self.notify(f"Crypto: closed {side} {sym}", f"Opposite {fl} at {sig['close']:,}")
             if not ex.wait_closed(sym):
                 self.event(st, "Close sent but the position still shows open — no new entry this candle", "warn", sym)
                 st["last_candle"][sym] = candle

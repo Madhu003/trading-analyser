@@ -242,6 +242,16 @@ export function useAutoPilotActions() {
 
 // ── crypto futures bot (Mudrex) ─────────────────────────────────────────────
 /** Bot state, signals, log, balance and positions: polled while shown (it trades by itself, 24/7). */
+export const useDca = () => useQuery({ queryKey: ['crypto', 'dca'], queryFn: api.crypto.dca.status, ...LIVE(60_000) })
+export function useDcaActions() {
+  const qc = useQueryClient()
+  const done = (d: unknown) => qc.setQueryData(['crypto', 'dca'], d)
+  return {
+    configure: useMutation({ mutationFn: api.crypto.dca.configure, onSuccess: done }),
+    run: useMutation({ mutationFn: api.crypto.dca.run, onSuccess: done }),
+    reset: useMutation({ mutationFn: api.crypto.dca.reset, onSuccess: done }),
+  }
+}
 export const useCrypto = () => useQuery({ queryKey: keys.crypto, queryFn: api.crypto.status, ...LIVE(30_000) })
 /** Mudrex login for the header / Settings. check=true also asks Mudrex whether the secret still works (+ balance). */
 export const useMudrexConnection = (check = false, enabled = true) => useQuery({
