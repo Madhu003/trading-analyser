@@ -176,6 +176,26 @@ function StrategyPicker({ form, set, st }: { form: CryptoForm; set: (p: Partial<
   )
 }
 
+/** Always visible: the four strategies, which one the bot uses, and how they tested. Changing it = stop and start the bot. */
+function StrategiesCard({ st }: { st: CryptoStatus }) {
+  const meta = st.defaults.strategies
+  const active = st.config.strategy || 'ema'
+  return (
+    <Section title="Strategies" defaultOpen description={st.bot.running ? 'The bot uses the highlighted one. To change it, stop the bot and start it again with another.' : 'Pick one in “Start the bot” below. Backtest them first.'}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {STRATEGY_ORDER.map((k) => (
+          <div key={k} className={cn('rounded-lg border p-3 text-sm', active === k && 'border-primary bg-primary/5')}>
+            <div className="flex items-center gap-2 font-medium">{meta?.[k]?.label || k}{active === k && <ToneBadge tone="success">in use</ToneBadge>}</div>
+            <div className="text-xs text-muted-foreground">{meta?.[k]?.about}</div>
+            <div className="mt-1 text-xs text-muted-foreground">{STRATEGY_HINT[k]}</div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-sm"><a className="text-primary underline-offset-4 hover:underline" href={systemHref('crypto', 'backtest')}>Backtest and compare them →</a></p>
+    </Section>
+  )
+}
+
 function SettingsFields({ form, set, st, showDryRun = true }: {
   form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus; showDryRun?: boolean
 }) {
@@ -455,7 +475,7 @@ function RunningPanel({ st }: { st: CryptoStatus }) {
     <Section title={<span className="flex flex-wrap items-center gap-2">Bot running {live ? <LiveBadge /> : <ToneBadge tone="warning">dry run</ToneBadge>}{st.config.style === 'spot' && <ToneBadge tone="success">coins · long only 1x</ToneBadge>}</span>}
       description={<span className="block min-w-0 space-y-0.5">
         <CoinLine symbols={c.symbols} />
-        <span className="block">{c.timeframe} · {c.leverage}x isolated · risk {c.risk_per_trade_pct}% · max {inr(c.max_margin_inr)} margin
+        <span className="block"><b>{st.defaults.strategies?.[c.strategy || 'ema']?.label || c.strategy}</b> · {c.timeframe} · {c.leverage}x isolated · risk {c.risk_per_trade_pct}% · max {inr(c.max_margin_inr)} margin
           {c.max_open_positions ? ` · max ${c.max_open_positions} open` : ''}</span>
       </span>}
       actions={<div className="hidden gap-2 sm:flex">{stopButtons}</div>}>
@@ -499,6 +519,7 @@ export function CryptoTodayPage() {
       </div>
       {acct?.ok !== false && acct?.balance != null && <SpotHint conn={{ connected: true, source: null, hint: null, saved_at: null, bot: { running: false, mode: null }, ok: true, balance: acct.balance, spot: acct.spot }} />}
       {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
+      <StrategiesCard st={st} />
       {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
       <CryptoTradePanel ticket={false} />
       <CryptoDca />
