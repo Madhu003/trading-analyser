@@ -46,6 +46,12 @@ from .config import (
 log = setup_logging(console=os.getenv("CRYPTO_LOG_CONSOLE", "1") != "0")
 
 STATE_KEY = "crypto_bot"
+BOT_IDS = ("donchian", "supertrend", "momentum", "ema")     # one bot per strategy: they run side by side, each with its own state
+
+
+def state_key(bot: str) -> str:
+    """The 9/21 EMA bot keeps the original key (so a bot started before strategies existed carries on); the others get their own."""
+    return STATE_KEY if bot == "ema" else f"{STATE_KEY}:{bot}"
 MAX_EVENTS = 300
 HEARTBEAT_STALE_S = 120
 
@@ -78,8 +84,8 @@ class StateStore:
 
     _lock = Lock()
 
-    def __init__(self, repos=None):
-        self._repos = repos
+    def __init__(self, repos=None, bot: str = "ema"):
+        self._repos, self.bot = repos, bot
 
     @property
     def repos(self):
@@ -90,13 +96,13 @@ class StateStore:
         return self._repos
 
     def load(self) -> dict:
-        raw, _ = self.repos.kv.get(STATE_KEY)
+        raw, _ = self.repos.kv.get(state_key(self.bot))
         try:
             st = json.loads(raw) if raw else {}
         except ValueError:
             return {}
         if st.get("config") and "strategy" not in st["config"]:
-            st["config"]["strategy"] = "ema"      # a bot saved before strategies existed keeps trading the 9/21 EMA it was started with
+            st["config"]["strategy"] = self.bot if self.bot != "ema" else "ema"      # a bot saved before strategies existed keeps trading the 9/21 EMA it was started with
         return st
 
     def update(self, fn: Callable[[dict], None]) -> dict:
@@ -104,7 +110,7 @@ class StateStore:
         with self._lock:
             st = self.load()
             fn(st)
-            self.repos.kv.set(STATE_KEY, json.dumps(st, default=str))
+            self.repos.kv.set(state_key(self.bot), json.dumps(st, default=str))
             return st
 
 

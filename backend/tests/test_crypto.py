@@ -589,3 +589,38 @@ def test_backtest_endpoint_works_for_every_strategy_and_caches(client, monkeypat
         assert set(r.json()["symbols"]) == {"BTCUSDT", "ETHUSDT"}
     client.post("/api/crypto/backtest", json={"strategy": "ema", "symbols": ["BTCUSDT", "ETHUSDT"], "timeframe": "1h", "days": 365})
     assert calls == ["donchian", "supertrend", "momentum", "ema"], "the repeat was served from the cache"
+
+
+# ─────────────────────────────────────────────────────────────── several bots at once (one per strategy)
+def _start(client, strategy, **extra):
+    pv = client.post("/api/crypto/bot/preview", json={"strategy": strategy, "dry_run": True, "symbols": ["BTCUSDT"], "timeframe": "1h", **extra})
+    assert pv.status_code == 200, pv.text
+    return pv.json()
+
+
+def test_two_strategies_run_side_by_side_but_not_the_same_strategy_twice(client, monkeypatch):
+    from app.services import crypto as svc
+
+    monkeypatch.setattr(svc, "fetch_klines", lambda *a, **k: candles(_trend_then_drop()))
+    for strat in ("donchian", "supertrend"):
+        pv = _start(client, strat)
+        assert pv["blocked_by"] == [], pv["blocked_by"]
+        r = client.post("/api/crypto/bot/start", json={"confirm_token": pv["confirm_token"]})
+        assert r.status_code == 200, r.text
+    bots = {b["id"]: b for b in client.get("/api/crypto").json()["bots"]}
+    assert bots["donchian"]["running"] and bots["supertrend"]["running"] and not bots["momentum"]["running"]
+    assert "Not already running" in _start(client, "donchian")["blocked_by"]
+    one = client.get("/api/crypto?bot=supertrend").json()
+    assert one["selected"] == "supertrend" and one["config"]["strategy"] == "supertrend" and one["bot"]["running"]
+    assert client.post("/api/crypto/bot/stop", json={"bot": "donchian"}).status_code == 200
+    bots = {b["id"]: b for b in client.get("/api/crypto").json()["bots"]}
+    assert not bots["donchian"]["running"] and bots["supertrend"]["running"], "stopping one leaves the other running"
+    assert client.get("/api/crypto/connection").json()["bot"]["running"] is True
+
+
+def test_two_live_bots_cannot_share_a_coin(client, repos):
+    from crypto.bot import StateStore
+
+    StateStore(repos, "donchian").update(lambda st: st.update(running=True, mode="live", config={"strategy": "donchian", "symbols": ["BTCUSDT"], "timeframe": "4h"}))
+    pv = client.post("/api/crypto/bot/preview", json={"strategy": "momentum", "dry_run": False, "symbols": ["BTCUSDT", "ETHUSDT"], "timeframe": "4h"}).json()
+    assert "Coins not used by another live bot" in pv["blocked_by"]

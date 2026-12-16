@@ -956,7 +956,11 @@ export interface CryptoPosition {
   leverage?: string; stoploss?: { price?: string } | null; unrealized_pnl?: string; created_at?: string
   exit_price?: string; closed_at?: string; reason?: string; pnl?: number
 }
+export interface CryptoBotInfo { id: CryptoStrategy; label: string; running: boolean; mode: 'dry_run' | 'live' | null; symbols: string[]; timeframe: string | null; started_at: string | null }
 export interface CryptoStatus {
+  /** the bot this status is about (one bot per strategy, all can run at once) */
+  selected: CryptoStrategy
+  bots: CryptoBotInfo[]
   connection: { connected: boolean; source: 'env' | 'app' | null; hint: string | null; saved_at: string | null }
   app_mode: TradingMode
   defaults: CryptoConfig

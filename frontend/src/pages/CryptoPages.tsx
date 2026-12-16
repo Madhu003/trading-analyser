@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { useCrypto, useCryptoActions } from '@/api/queries'
+import { setSelectedBot, useCrypto, useCryptoActions } from '@/api/queries'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import type { CoinCheck, CryptoBacktest, CryptoTrade, CryptoEvent, CryptoForm, CryptoPreview, CryptoStatus } from '@/types/api'
@@ -143,9 +143,8 @@ const STRATEGY_HINT: Record<string, string> = {
   ema: 'Tested: barely profitable after fees. Kept for comparison.',
 }
 
-/** Which entry / exit rule the bot trades, and its few numbers (the defaults are the tested ones). */
-function StrategyPicker({ form, set, st }: { form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus }) {
-  const meta = st.defaults.strategies
+/** The few numbers of the chosen strategy (the defaults are the tested ones). */
+function StrategyNumbers({ form, set }: { form: CryptoForm; set: (p: Partial<CryptoForm>) => void }) {
   const cur = form.strategy || 'donchian'
   const n = (key: keyof CryptoForm, label: string, step = 1, min = 0, max?: number) => (
     <Field label={label} key={key}>
@@ -153,6 +152,20 @@ function StrategyPicker({ form, set, st }: { form: CryptoForm; set: (p: Partial<
         onChange={(e) => set({ [key]: Number(e.target.value) } as Partial<CryptoForm>)} />
     </Field>
   )
+  if (cur === 'ema') return null
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {cur === 'donchian' && <>{n('channel_entry', 'Breakout candles', 1, 5, 200)}{n('channel_exit', 'Exit candles', 1, 2, 100)}{n('adx_min', 'Min trend strength (ADX)', 1, 0, 50)}</>}
+      {cur === 'supertrend' && <>{n('st_period', 'ATR length', 1, 5, 50)}{n('st_mult', 'Band multiplier', 0.5, 1, 6)}</>}
+      {cur === 'momentum' && <>{n('mom_lookback', 'Look-back (candles)', 10, 10, 500)}{n('mom_enter_pct', 'Enter beyond ± %', 0.5, 0, 30)}</>}
+    </div>
+  )
+}
+
+/** Which entry / exit rule to use (Backtest page) + its numbers. */
+function StrategyPicker({ form, set, st }: { form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus }) {
+  const meta = st.defaults.strategies
+  const cur = form.strategy || 'donchian'
   return (
     <div className="grid gap-2">
       <div className="text-sm font-medium">Strategy</div>
@@ -166,37 +179,42 @@ function StrategyPicker({ form, set, st }: { form: CryptoForm; set: (p: Partial<
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {cur === 'donchian' && <>{n('channel_entry', 'Breakout candles', 1, 5, 200)}{n('channel_exit', 'Exit candles', 1, 2, 100)}{n('adx_min', 'Min trend strength (ADX)', 1, 0, 50)}</>}
-        {cur === 'supertrend' && <>{n('st_period', 'ATR length', 1, 5, 50)}{n('st_mult', 'Band multiplier', 0.5, 1, 6)}</>}
-        {cur === 'momentum' && <>{n('mom_lookback', 'Look-back (candles)', 10, 10, 500)}{n('mom_enter_pct', 'Enter beyond ± %', 0.5, 0, 30)}</>}
-      </div>
+      <StrategyNumbers form={form} set={set} />
     </div>
   )
 }
 
-/** Always visible: the four strategies, which one the bot uses, and how they tested. Changing it = stop and start the bot. */
+/** The four bots, one per strategy. They all run side by side; pick one to see and control it. */
 function StrategiesCard({ st }: { st: CryptoStatus }) {
   const meta = st.defaults.strategies
-  const active = st.config.strategy || 'ema'
+  const bots = Object.fromEntries((st.bots || []).map((b) => [b.id, b]))
+  const running = (st.bots || []).filter((b) => b.running).length
   return (
-    <Section title="Strategies" defaultOpen description={st.bot.running ? 'The bot uses the highlighted one. To change it, stop the bot and start it again with another.' : 'Pick one in “Start the bot” below. Backtest them first.'}>
+    <Section title="Strategies" defaultOpen
+      description={`${running ? `${running} bot${running === 1 ? '' : 's'} running. ` : ''}Each strategy is its own bot and they can all run at the same time. Pick one to start, watch or stop it.`}>
       <div className="grid gap-2 sm:grid-cols-2">
-        {STRATEGY_ORDER.map((k) => (
-          <div key={k} className={cn('rounded-lg border p-3 text-sm', active === k && 'border-primary bg-primary/5')}>
-            <div className="flex items-center gap-2 font-medium">{meta?.[k]?.label || k}{active === k && <ToneBadge tone="success">in use</ToneBadge>}</div>
-            <div className="text-xs text-muted-foreground">{meta?.[k]?.about}</div>
-            <div className="mt-1 text-xs text-muted-foreground">{STRATEGY_HINT[k]}</div>
-          </div>
-        ))}
+        {STRATEGY_ORDER.map((k) => {
+          const b = bots[k]
+          const on = st.selected === k
+          return (
+            <button key={k} type="button" onClick={() => setSelectedBot(k)}
+              className={cn('rounded-lg border p-3 text-left text-sm transition-colors', on ? 'border-primary bg-primary/5' : 'hover:bg-muted')}>
+              <div className="flex flex-wrap items-center gap-2 font-medium">{meta?.[k]?.label || k}
+                {b?.running ? (b.mode === 'live' ? <LiveBadge>live</LiveBadge> : <ToneBadge tone="warning">dry run</ToneBadge>) : <span className="text-xs font-normal text-muted-foreground">stopped</span>}
+                {on && <span className="text-xs font-normal text-primary">· shown below</span>}</div>
+              <div className="text-xs text-muted-foreground">{meta?.[k]?.about}</div>
+              <div className="mt-1 text-xs text-muted-foreground">{b?.running ? `${b.symbols.map((x) => x.replace(/USDT$/, '')).join(', ')} · ${b.timeframe}` : STRATEGY_HINT[k]}</div>
+            </button>
+          )
+        })}
       </div>
       <p className="mt-3 text-sm"><a className="text-primary underline-offset-4 hover:underline" href={systemHref('crypto', 'backtest')}>Backtest and compare them →</a></p>
     </Section>
   )
 }
 
-function SettingsFields({ form, set, st, showDryRun = true }: {
-  form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus; showDryRun?: boolean
+function SettingsFields({ form, set, st, showDryRun = true, showStrategy = true }: {
+  form: CryptoForm; set: (p: Partial<CryptoForm>) => void; st: CryptoStatus; showDryRun?: boolean; showStrategy?: boolean
 }) {
   const caps = st.defaults.caps || { max_leverage: 3, max_margin_inr: 5000 }
   const paperApp = st.app_mode === 'paper'
@@ -206,7 +224,7 @@ function SettingsFields({ form, set, st, showDryRun = true }: {
   )
   return (
     <div className="grid gap-4">
-      <StrategyPicker form={form} set={set} st={st} />
+      {showStrategy ? <StrategyPicker form={form} set={set} st={st} /> : <StrategyNumbers form={form} set={set} />}
       <StylePicker value={form.style || 'futures'} onChange={(style) => set({ style, ...(style === 'spot' ? { leverage: 1 } : {}) })} />
       <Field label="Coins (Mudrex USDT perpetuals)"><CoinPicker value={form.symbols} onChange={(symbols) => set({ symbols })} /></Field>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -319,13 +337,13 @@ function StartPanel({ st }: { st: CryptoStatus }) {
   const [form, setForm] = useState<CryptoForm>(() => pickForm(st.config))
   const [open, setOpen] = useState(false)
   const set = (p: Partial<CryptoForm>) => setForm((f) => ({ ...f, ...p }))
-  const review = () => preview.mutate(form, {
+  const review = () => preview.mutate({ ...form, strategy: st.selected }, {
     onSuccess: () => setOpen(true),
     onError: (e) => toast.error('Check failed', { description: e.message }),
   })
   return (
-    <Section title="Start the bot" description="Nothing starts until you confirm on the next screen. It acts from the next candle close.">
-      <SettingsFields form={form} set={set} st={st} />
+    <Section title={`Start the ${st.defaults.strategies?.[st.selected]?.label || st.selected} bot`} description="Nothing starts until you confirm on the next screen. It acts from the next candle close. Other strategies keep running on their own.">
+      <SettingsFields form={{ ...form, strategy: st.selected }} set={set} st={st} showStrategy={false} />
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button onClick={review} disabled={preview.isPending || !form.symbols.length}>
           {preview.isPending ? <LuLoaderCircle className="animate-spin" /> : <LuPlay />} Check and start
@@ -519,7 +537,7 @@ export function CryptoTodayPage() {
       {acct?.ok !== false && acct?.balance != null && <SpotHint conn={{ connected: true, source: null, hint: null, saved_at: null, bot: { running: false, mode: null }, ok: true, balance: acct.balance, spot: acct.spot }} />}
       {acct?.error && <Alert><LuTriangleAlert /><AlertTitle>Mudrex account</AlertTitle><AlertDescription className="break-words">{acct.error}</AlertDescription></Alert>}
       <StrategiesCard st={st} />
-      {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
+      {running ? <RunningPanel st={st} /> : <StartPanel key={st.selected} st={st} />}
       <CryptoTradePanel ticket={false} />
       <Section title="Latest closed candle" defaultOpen={false} description="What the rules say right now, per coin (updated each check).">
         {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
@@ -685,9 +703,12 @@ export function CryptoRulesPage() {
 export function CryptoSummary() {
   const { data: st } = useCrypto()
   if (!st) return null
+  const on = (st.bots || []).filter((b) => b.running)
   return (
     <div className="space-y-1 text-sm">
-      <p>{st.bot.running ? <>{st.bot.mode === 'live' ? <LiveBadge>Live</LiveBadge> : <b className="text-warning">Dry run</b>} on {st.config.symbols.join(', ')}</> : <span className="text-muted-foreground">Bot stopped</span>}</p>
+      {on.length ? on.map((b) => (
+        <p key={b.id}>{b.mode === 'live' ? <LiveBadge>Live</LiveBadge> : <b className="text-warning">Dry run</b>} {b.label} · {b.symbols.map((x) => x.replace(/USDT$/, '')).join(', ')}</p>
+      )) : <p className="text-muted-foreground">No bot running</p>}
       <p className="text-muted-foreground">Mudrex {st.connection.connected ? `connected (${st.connection.hint})` : 'not connected'}</p>
     </div>
   )

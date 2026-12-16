@@ -12,8 +12,8 @@ router = APIRouter(prefix="/api/crypto", tags=["crypto"])
 
 
 @router.get("", summary="Connection, bot state, latest signals, activity and the Mudrex account (balance, positions)")
-def status(svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
-    return svc.status()
+def status(bot: str | None = None, repos=Depends(get_repositories)) -> dict[str, Any]:
+    return CryptoService(repos, bot).status()
 
 
 @router.get("/connection", summary="Is Mudrex connected (masked secret)? check=true also asks Mudrex (secret valid, balance)")
@@ -58,7 +58,7 @@ def start(body: dict[str, Any] = Body(...), svc: CryptoService = Depends(get_cry
 
 @router.post("/bot/stop", summary="Stop the bot; body {close_all: true} also closes every position it trades")
 def stop(body: dict[str, Any] = Body(default_factory=dict), svc: CryptoService = Depends(get_crypto_service)) -> dict[str, Any]:
-    return svc.stop(bool(body.get("close_all")))
+    return svc.stop(bool(body.get("close_all")), body.get("bot"))
 
 
 # ------------------------------------------------------------ by hand (paper or live, the app's mode)

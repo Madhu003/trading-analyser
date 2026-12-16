@@ -11,6 +11,7 @@
  * Mutations invalidate exactly the queries their change touches (see AFFECTS), so every page
  * showing that data refetches at once.
  */
+import { useSyncExternalStore } from 'react'
 import { QueryClient, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { disablePush, enablePush } from '@/lib/push'
@@ -252,7 +253,21 @@ export function useDcaActions() {
     reset: useMutation({ mutationFn: api.crypto.dca.reset, onSuccess: done }),
   }
 }
-export const useCrypto = () => useQuery({ queryKey: keys.crypto, queryFn: api.crypto.status, ...LIVE(30_000) })
+// ── crypto: one bot per strategy, side by side. The page shows the one picked here. ──
+const BOT_STORE = 'crypto-bot'
+let selectedBot = (() => { try { return localStorage.getItem(BOT_STORE) || 'donchian' } catch { return 'donchian' } })()
+const botListeners = new Set<() => void>()
+export const getSelectedBot = (): string => selectedBot
+export function setSelectedBot(id: string): void {
+  selectedBot = id
+  try { localStorage.setItem(BOT_STORE, id) } catch { /* private mode */ }
+  botListeners.forEach((l) => l())
+}
+export const useSelectedBot = (): string => useSyncExternalStore((cb) => { botListeners.add(cb); return () => { botListeners.delete(cb) } }, () => selectedBot)
+export const useCrypto = () => {
+  const bot = useSelectedBot()
+  return useQuery({ queryKey: [...keys.crypto, 'bot', bot], queryFn: () => api.crypto.status(bot), ...LIVE(30_000) })
+}
 /** Mudrex login for the header / Settings. check=true also asks Mudrex whether the secret still works (+ balance). */
 export const useMudrexConnection = (check = false, enabled = true) => useQuery({
   queryKey: keys.mudrex(check), queryFn: () => api.crypto.connection(check), enabled,
@@ -262,7 +277,7 @@ export const useMudrexConnection = (check = false, enabled = true) => useQuery({
 })
 export function useCryptoActions() {
   const qc = useQueryClient()
-  const saved = (st: import('@/types/api').CryptoStatus) => qc.setQueryData(keys.crypto, st)
+  const saved = (st: import('@/types/api').CryptoStatus) => { setSelectedBot(st.selected); qc.setQueryData([...keys.crypto, 'bot', st.selected], st); qc.invalidateQueries({ queryKey: keys.crypto }) }
   const connectionChanged = () => qc.invalidateQueries({ queryKey: ['crypto'] })
   return {
     connect: useMutation({ mutationFn: api.crypto.connect, onSuccess: connectionChanged }),
@@ -270,7 +285,7 @@ export function useCryptoActions() {
     transfer: useMutation({ mutationFn: ({ amount, direction }: { amount: number; direction: 'to_futures' | 'to_spot' }) => api.crypto.transfer(amount, direction), onSuccess: connectionChanged }),
     preview: useMutation({ mutationFn: api.crypto.preview }),
     start: useMutation({ mutationFn: api.crypto.start, onSuccess: saved }),
-    stop: useMutation({ mutationFn: api.crypto.stop, onSuccess: saved }),
+    stop: useMutation({ mutationFn: (closeAll: boolean) => api.crypto.stop(closeAll, getSelectedBot()), onSuccess: saved }),
     backtest: useMutation({ mutationFn: api.crypto.backtest }),
   }
 }

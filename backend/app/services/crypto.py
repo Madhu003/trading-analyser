@@ -18,7 +18,7 @@ import pandas as pd
 
 from crypto.backtester import KlineError, closed_only, fetch_klines, http_status
 from crypto.backtester import run as run_backtest
-from crypto.bot import CryptoBot, LiveExchange, StateStore, _iso, heartbeat, utc_now
+from crypto.bot import BOT_IDS, CryptoBot, LiveExchange, StateStore, _iso, heartbeat, utc_now
 from crypto.config import (MAX_LEVERAGE, MAX_MARGIN_INR, MAX_SYMBOLS, SUB_HOUR_BACKTEST_COINS,
                            SUB_HOUR_BACKTEST_DAYS, CryptoConfig, SecretStore, api_secret, mask)
 from screener.constants import LOGGER_NAME, ORDER_MODE_PAPER
@@ -48,9 +48,10 @@ def _account_error(exc: Exception) -> str:
 
 
 class CryptoService:
-    def __init__(self, repos: Repositories):
+    def __init__(self, repos: Repositories, bot: str | None = None):
         self.repos = repos
-        self.store = StateStore(repos)
+        self.bot = bot if bot in BOT_IDS else "ema"
+        self.store = StateStore(repos, self.bot)
 
     # ---------------------------------------------------------------- connection
     def _connection(self) -> dict[str, Any]:
@@ -135,10 +136,12 @@ class CryptoService:
             acct = self.account(fresh=True)
             out.update(ok=acct.get("ok"), error=acct.get("error"), balance=acct.get("balance"), spot=acct.get("spot"),
                        open_positions=len(acct.get("positions") or []), checked_at=acct.get("checked_at"))
-        st = self.store.load()
-        out["bot"] = {"running": bool(st.get("running")), "mode": st.get("mode")}
-        # the latest order / stop-loss / error events, for in-app alerts (cheap: no Mudrex call)
-        out["alerts"] = [e for e in (st.get("events") or []) if e.get("level") in ("trade", "error")][:10]
+        states = [StateStore(self.repos, b).load() for b in BOT_IDS]
+        running = [x for x in states if x.get("running")]
+        out["bot"] = {"running": bool(running), "mode": "live" if any(x.get("mode") == "live" for x in running) else (running[0].get("mode") if running else None)}
+        # the latest order / stop-loss / error events of every bot, for in-app alerts (cheap: no Mudrex call)
+        evs = [e for x in states for e in (x.get("events") or []) if e.get("level") in ("trade", "error")]
+        out["alerts"] = sorted(evs, key=lambda e: e.get("time") or "", reverse=True)[:10]
         return out
 
     def connect(self, secret: str) -> dict[str, Any]:
@@ -196,22 +199,35 @@ class CryptoService:
         return out
 
     def disconnect(self) -> dict[str, Any]:
-        st = self.store.load()
-        if st.get("running") and not (st.get("config") or {}).get("dry_run", True):
-            raise Unprocessable("Stop the live bot before disconnecting Mudrex")
+        for b in BOT_IDS:
+            st = StateStore(self.repos, b).load()
+            if st.get("running") and not (st.get("config") or {}).get("dry_run", True):
+                raise Unprocessable("Stop the live bots before disconnecting Mudrex")
         SecretStore(self.repos).clear()
         _account_cache.clear()
         log.warning("[CRYPTO] Mudrex disconnected")
         return self.connection()
 
+    # ---------------------------------------------------------------- the bots (one per strategy, side by side)
+    def bots(self) -> list[dict[str, Any]]:
+        from crypto.strategies import STRATEGIES
+
+        out = []
+        for b in BOT_IDS:
+            st = StateStore(self.repos, b).load()
+            cfg = st.get("config") or {}
+            out.append({"id": b, "label": STRATEGIES[b]["label"], "running": bool(st.get("running")), "mode": st.get("mode"),
+                        "symbols": cfg.get("symbols") or [], "timeframe": cfg.get("timeframe"), "started_at": st.get("started_at")})
+        return out
+
     # ---------------------------------------------------------------- status
     def status(self, account: bool = True) -> dict[str, Any]:
         st = self.store.load()
         conn = self._connection()
-        cfg = CryptoConfig.from_dict(st.get("config")) if st.get("config") else CryptoConfig()
+        cfg = CryptoConfig.from_dict(st.get("config")) if st.get("config") else CryptoConfig.from_dict({"strategy": self.bot})
         out: dict[str, Any] = {
             "connection": conn, "app_mode": TradingMode.get(self.repos),
-            "defaults": CryptoConfig().public(), "config": cfg.public(),
+            "defaults": CryptoConfig().public(), "config": cfg.public(), "selected": self.bot, "bots": self.bots(),
             "bot": {k: st.get(k) for k in ("running", "mode", "started_at", "stopped_at", "last_tick", "next_tick")},
             "signals": st.get("signals") or {}, "events": (st.get("events") or [])[:100],
             "paper": st.get("paper") or None, "account": None,
@@ -277,9 +293,20 @@ class CryptoService:
         def check(name: str, ok: bool, blocking: bool, detail: str) -> None:
             checks.append({"check": name, "ok": ok, "blocking": blocking, "detail": detail})
 
-        st = self.store.load()
+        st = StateStore(self.repos, cfg.strategy).load()
         check("Not already running", not st.get("running"), True,
-              "the bot is stopped" if not st.get("running") else "stop the running bot first")
+              f"the {cfg.strategy} bot is stopped" if not st.get("running") else f"the {cfg.strategy} bot is already running — stop it first, or start a different strategy")
+        if not cfg.dry_run:     # two real bots on one coin would fight over one Mudrex position; dry runs have their own virtual accounts
+            clash = []
+            for other in BOT_IDS:
+                if other == cfg.strategy:
+                    continue
+                o = StateStore(self.repos, other).load()
+                oc = o.get("config") or {}
+                if o.get("running") and o.get("mode") == "live":
+                    clash += [f"{c} ({other})" for c in oc.get("symbols") or [] if c in cfg.symbols]
+            check("Coins not used by another live bot", not clash, True,
+                  "none of these coins is traded by another live bot" if not clash else "already traded live by: " + ", ".join(clash) + " — pick other coins or stop that bot")
         conn = self._connection()
         if paper_app and not raw.get("dry_run", True) in (True, "true"):
             check("Dry run", True, False, "the app is in PAPER mode, so the bot runs as a dry run")
@@ -361,13 +388,14 @@ class CryptoService:
         cfg = CryptoConfig.from_dict(pv["plan"])
         if not cfg.dry_run and TradingMode.get(self.repos) == ORDER_MODE_PAPER:
             raise Unprocessable("The app switched to PAPER mode after this preview — check again")
-        bot = CryptoBot(self.store)
+        store = StateStore(self.repos, cfg.strategy)
+        bot = CryptoBot(store)
         now = time.time()
         first = _iso(bot.last_closed_open(now, cfg.bar_seconds))
 
         def run(st: dict) -> None:
             if st.get("running"):
-                raise Unprocessable("The bot is already running")
+                raise Unprocessable(f"The {cfg.strategy} bot is already running")
             if cfg.dry_run and not st.get("paper", {}).get("positions"):
                 st["paper"] = {}       # a fresh virtual account for a new dry run
             st.update(running=True, mode="dry_run" if cfg.dry_run else "live", config=cfg.to_dict(),
@@ -377,11 +405,14 @@ class CryptoService:
             bot.event(st, f"Bot started ({'DRY RUN' if cfg.dry_run else 'LIVE — real money'}): {', '.join(cfg.symbols)}, "
                           f"{cfg.timeframe}, {cfg.leverage}x isolated, risk {cfg.risk_per_trade_pct:g}%/trade", "warn")
 
-        self.store.update(run)
-        log.warning("[CRYPTO] bot started in %s mode", "DRY RUN" if cfg.dry_run else "LIVE")
+        store.update(run)
+        log.warning("[CRYPTO] %s bot started in %s mode", cfg.strategy, "DRY RUN" if cfg.dry_run else "LIVE")
+        self.bot, self.store = cfg.strategy, store
         return self.status()
 
-    def stop(self, close_all: bool) -> dict[str, Any]:
+    def stop(self, close_all: bool, bot: str | None = None) -> dict[str, Any]:
+        if bot in BOT_IDS:
+            self.bot, self.store = bot, StateStore(self.repos, bot)
         try:
             CryptoBot(self.store).stop(close_all)
         except Exception as exc:
@@ -468,21 +499,28 @@ class CryptoScheduler:
             log.info("[CRYPTO] bot runner on (checks every %ss)", cls.INTERVAL)
             while True:
                 try:
-                    store = StateStore(Repositories.for_schema(None))
-                    st = store.load()
-                    if (st.get("manual_paper") or {}).get("positions") and TradingMode.get(store.repos) == ORDER_MODE_PAPER:
+                    repos = Repositories.for_schema(None)
+                    main = StateStore(repos)
+                    st = main.load()
+                    if (st.get("manual_paper") or {}).get("positions") and TradingMode.get(repos) == ORDER_MODE_PAPER:
                         from crypto.manual import ManualCrypto
 
-                        for sym in ManualCrypto(store.repos, ORDER_MODE_PAPER, store).check_paper_stops():
+                        for sym in ManualCrypto(repos, ORDER_MODE_PAPER, main).check_paper_stops():
                             notify(f"Crypto (paper): stop-loss {sym}", "closed at the live price")
                     from crypto.dca import Dca
 
-                    Dca(store.repos).tick(notify)         # scheduled DCA buys (tracked, nothing is sent to Mudrex)
-                    if st.get("running") and heartbeat(store, who):
-                        bot = CryptoBot(store, notify=notify)
-                        bot.guard()                    # missing stops, break-even, the daily loss limit
-                        if bot.due(st):
-                            bot.tick()
+                    Dca(repos).tick(notify)               # scheduled DCA buys (tracked, nothing is sent to Mudrex)
+                    for bot_id in BOT_IDS:                # every strategy's bot runs on its own, side by side
+                        try:
+                            store = StateStore(repos, bot_id)
+                            bst = store.load()
+                            if bst.get("running") and heartbeat(store, who):
+                                bot = CryptoBot(store, notify=lambda t, b, _id=bot_id: notify(t, b))
+                                bot.guard()                    # missing stops, break-even, the daily loss limit
+                                if bot.due(bst):
+                                    bot.tick()
+                        except Exception:
+                            log.exception("[CRYPTO] %s bot tick failed", bot_id)
                 except Exception:
                     log.exception("[CRYPTO] tick failed")
                 time.sleep(cls.INTERVAL)
