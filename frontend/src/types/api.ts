@@ -830,8 +830,12 @@ export interface IndexMembers { id: string; stocks: IndexStock[] }
 /** A stock (traded as intraday shares) or an index (traded with options) in a day plan. */
 export interface PlanInstrument { key: string; symbol: string; segment?: Segment }
 
+export type AutoSystem = 'ema' | 'orb'
 export interface PlanConfig {
-  system: StrategyId
+  /** plans of different systems run side by side (one per system) */
+  system: AutoSystem
+  /** orb: the opening range is the first N minutes after 09:15 */
+  orb_minutes: number
   instruments: PlanInstrument[]
   timeframe: EmaTimeframe
   fast: number
@@ -859,7 +863,7 @@ export type PlanForm = { [K in keyof PlanConfig]: PlanConfig[K] | '' }
 export interface DayPlan {
   id: number
   date: string
-  system: StrategyId
+  system: AutoSystem
   mode: TradingMode
   status: PlanStatus
   config: PlanConfig
@@ -873,9 +877,13 @@ export interface PlanEvent { id: number; plan_id: number; time: string; level: '
 export interface PlanPnl { realised: number; unrealised: number; total: number; in_use: number; entries: number; open: number }
 export interface PlanSummary { id: number; date: string; mode: TradingMode; status: PlanStatus; end_reason?: string | null; budget: number; stocks: string[]; pnl: number; trades: number }
 
+export interface AutoPlanView { plan: DayPlan; positions: OptionPosition[]; events: PlanEvent[]; pnl: PlanPnl }
 export interface AutoPilotStatus {
   mode: TradingMode
   plan: DayPlan | null
+  /** every plan still running today (one per system) */
+  plans: AutoPlanView[]
+  systems: Record<AutoSystem, string>
   positions: OptionPosition[]
   events: PlanEvent[]
   pnl: PlanPnl | null

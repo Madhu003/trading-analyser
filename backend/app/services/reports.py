@@ -18,7 +18,7 @@ from screener.weekly_pilot import PLAN_KEY
 
 from ..errors import Unprocessable
 
-SYSTEMS = {"52w": "52-week breakout", "ema": "9/21 EMA", "crypto": "Crypto 9/21 EMA"}
+SYSTEMS = {"52w": "52-week breakout", "ema": "9/21 EMA", "orb": "Opening range breakout", "crypto": "Crypto 9/21 EMA"}
 ASSETS = {"equity": "Equity shares", "equity_option": "Equity option", "equity_future": "Equity future", "crypto_future": "Crypto futures"}
 LEDGER_KINDS = {"buy": "Buy", "sell": "Sell", "open": "Opened", "close": "Closed", "charge": "Charges", "income": "Income",
                 "deposit": "Money added", "withdrawal": "Money taken out"}

@@ -88,16 +88,27 @@ function ExitFields({ form, update }: FormProps) {
 
 function SignalFields({ form, update, st }: FormProps & { st: AutoPilotStatus }) {
   const set = setter({ update })
+  const orb = form.system === 'orb'
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+      <Field label="System" hint="Plans of different systems run at the same time">
+        <Select value={String(form.system)} onValueChange={(v) => update({ system: v as PlanConfig['system'] })}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>{Object.entries(st.systems).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent>
+        </Select>
+      </Field>
       <Field label="Candles">
         <Select value={String(form.timeframe)} onValueChange={(v) => update({ timeframe: v as PlanConfig['timeframe'] })}>
           <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
           <SelectContent>{st.limits.timeframes.map((t) => <SelectItem key={t} value={t}>{t.replace('m', ' min')}</SelectItem>)}</SelectContent>
         </Select>
       </Field>
-      <Field label="Fast EMA"><Num value={form.fast} onChange={set('fast')} min={1} /></Field>
-      <Field label="Slow EMA"><Num value={form.slow} onChange={set('slow')} min={2} /></Field>
+      {orb
+        ? <Field label="Opening range (min)" hint="High / low of the first minutes after 9:15; a candle closing beyond it is the signal"><Num value={form.orb_minutes} onChange={set('orb_minutes')} min={5} step={5} /></Field>
+        : <>
+          <Field label="Fast EMA"><Num value={form.fast} onChange={set('fast')} min={1} /></Field>
+          <Field label="Slow EMA"><Num value={form.slow} onChange={set('slow')} min={2} /></Field>
+        </>}
       <Field label="Start"><Input type="time" value={String(form.start_time)} onChange={(e) => update({ start_time: e.target.value })} /></Field>
       <Field label="Last new trade"><Input type="time" value={String(form.last_entry_time)} onChange={(e) => update({ last_entry_time: e.target.value })} /></Field>
       <Field label="Square-off (sell all)"><Input type="time" value={String(form.squareoff_time)} onChange={(e) => update({ squareoff_time: e.target.value })} /></Field>
@@ -205,7 +216,7 @@ export function MobilePlanWizard({ st, form, update, reset, review, pending }: F
             <SummaryRow label="Budget" value={`${inr(Number(form.budget))} · ${form.max_positions} at once${per ? ` (≈ ${inr(per)} each)` : ''}`} />
             <SummaryRow label="Stops for the day at" value={`− ${inr(Number(form.max_loss))} loss · ${form.max_trades} trades`} />
             <SummaryRow label="Shares exit" value={`stop ${form.stop_loss_pct}% · target ${Number(form.target_pct) ? `${form.target_pct}%` : 'off'}`} />
-            <SummaryRow label="Signal" value={`${form.fast}/${form.slow} EMA on ${String(form.timeframe).replace('m', ' min')} candles`} />
+            <SummaryRow label="Signal" value={`${form.system === 'orb' ? `${form.orb_minutes} min opening range breakout` : `${form.fast}/${form.slow} EMA`} on ${String(form.timeframe).replace('m', ' min')} candles`} />
             <SummaryRow label="Time" value={`${form.start_time} – ${form.squareoff_time} (last new trade ${form.last_entry_time})`} />
           </div>
           <Button variant="ghost" size="sm" className="mt-2 px-0" onClick={() => setMore((v) => !v)} aria-expanded={more}>
@@ -335,7 +346,7 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
 
   return (
     <div className="space-y-4">
-      <Section title={<span className="flex flex-wrap items-center gap-2">Autopilot plan #{plan.id} <ToneBadge tone={PLAN_TONE[plan.status]}>{PLAN_LABEL[plan.status]}</ToneBadge></span>}
+      <Section title={<span className="flex flex-wrap items-center gap-2">{c.system === 'orb' ? 'Opening range breakout' : '9/21 EMA'} · plan #{plan.id} <ToneBadge tone={PLAN_TONE[plan.status]}>{PLAN_LABEL[plan.status]}</ToneBadge></span>}
         description="Today’s day plan: its money, limits and live P&L.">
         <div className="space-y-4">
       <div className={cn('flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center',
@@ -348,7 +359,7 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
             {plan.mode === 'paper' ? <ToneBadge tone="warning">paper</ToneBadge> : plan.status === 'running' ? <LiveBadge>REAL MONEY</LiveBadge> : <ToneBadge tone="danger">real money</ToneBadge>}
           </div>
           <p className="text-sm text-muted-foreground">
-            {c.instruments.map((i) => i.symbol).join(', ')} · {c.timeframe} candles · {c.fast}/{c.slow} EMA · {c.start_time}–{c.squareoff_time}
+            {c.instruments.map((i) => i.symbol).join(', ')} · {c.timeframe} candles · {c.system === 'orb' ? `opening range ${c.orb_minutes} min breakout` : `${c.fast}/${c.slow} EMA`} · {c.start_time}–{c.squareoff_time}
           </p>
           {plan.end_reason && <p className="text-sm">{plan.end_reason}</p>}
         </div>
@@ -385,7 +396,8 @@ function RunningPlan({ st, plan }: { st: AutoPilotStatus; plan: DayPlan }) {
 }
 
 function History({ st }: { st: AutoPilotStatus }) {
-  const rows = st.history.filter((h) => h.id !== st.plan?.id)
+  const live = new Set((st.plans || []).map((p) => p.plan.id))
+  const rows = st.history.filter((h) => !live.has(h.id) && h.id !== st.plan?.id)
   if (!rows.length) return null
   return (
     <Section title="Past day plans">
@@ -415,29 +427,28 @@ export default function AutoPilotPage() {
   if (q.error) return <UpstoxError error={q.error} />
   if (!st) return <div className="flex justify-center p-8 text-muted-foreground"><LuLoaderCircle className="size-6 animate-spin" /></div>
   const plan = st.plan
-  const showPlan = plan && ACTIVE_PLAN.includes(plan.status)
+  const running = st.plans || []
+  const all = Object.keys(st.systems || {}).length
+  const showBuilder = running.length < Math.max(all, 1)
   return (
     <div className="space-y-4">
       {!plan && (
         <Alert>
           <LuBot />
-          <AlertTitle>Let the system trade today for you</AlertTitle>
-          <AlertDescription className="md:hidden">
-            Pick stocks, set the money, confirm once — it trades the {st.defaults.fast}/{st.defaults.slow} EMA crossover and sells all at square-off.
-            {st.mode === 'paper' ? ' PAPER mode: virtual money.' : ' LIVE mode: real money.'}
-          </AlertDescription>
-          <AlertDescription className="hidden md:block">
-            Pick stocks, set a budget and limits, and confirm once. On every new candle it checks the {st.defaults.fast}/{st.defaults.slow} EMA
-            crossover of each stock, buys on bullish ones, sells on bearish ones or at the stop-loss / target, and sells everything at
-            the square-off time. {st.mode === 'paper' ? 'You are in PAPER mode: it uses virtual money.' : 'You are in LIVE mode: it uses real money — try it in paper mode first (Settings).'}
+          <AlertTitle>Let the systems trade today for you</AlertTitle>
+          <AlertDescription>
+            Pick stocks, set a budget and limits, choose a system (9/21 EMA crossover or opening range breakout) and confirm once. Several systems can run at the
+            same time, each with its own money and limits; everything is sold at the square-off time.
+            {st.mode === 'paper' ? ' PAPER mode: virtual money.' : ' LIVE mode: real money — try it in paper mode first (Settings).'}
           </AlertDescription>
         </Alert>
       )}
-      {plan && <RunningPlan st={st} plan={plan} />}
-      {plan && !showPlan && (
+      {running.map((v) => <RunningPlan key={v.plan.id} st={{ ...st, plan: v.plan, positions: v.positions, events: v.events, pnl: v.pnl }} plan={v.plan} />)}
+      {!running.length && plan && <RunningPlan st={st} plan={plan} />}
+      {!running.length && plan && (
         <h2 className="pt-2 text-base font-semibold">Today’s plan ended {dateTime(plan.ended_at).slice(11)} — start another one</h2>
       )}
-      {!showPlan && <PlanBuilder st={st} />}
+      {showBuilder && <>{running.length > 0 && <h2 className="pt-2 text-base font-semibold">Start another system</h2>}<PlanBuilder st={st} /></>}
       <History st={st} />
     </div>
   )

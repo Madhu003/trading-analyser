@@ -84,10 +84,41 @@ def _hm(s: str) -> tuple[int, int]:
     return h, m
 
 
+SYSTEMS = {"ema": "9/21 EMA crossover", "orb": "Opening range breakout"}
+
+
+def orb_signal(df, cfg: "PlanConfig", inst: dict, now: datetime) -> dict:
+    """Opening range breakout on closed candles of today. The range = high/low of the candles that start in the first
+    cfg.orb_minutes after 09:15. A bar that CLOSES above the range high is bullish, below the low bearish; it is a fresh
+    signal only on the first closed bar of that side (like a crossover), so the plan acts once per breakout."""
+    today = now.date().isoformat()
+    d = df[df["Time"].dt.strftime("%Y-%m-%d") == today].reset_index(drop=True)
+    if d.empty:
+        raise ValueError("no candles today yet")
+    step = TIMEFRAMES[cfg.timeframe]["interval"]
+    closed = d[d["Time"] + timedelta(minutes=step) <= now.replace(tzinfo=None)]
+    open_ = d["Time"].iloc[0].replace(hour=9, minute=15, second=0, microsecond=0)
+    in_range = closed["Time"] < open_ + timedelta(minutes=cfg.orb_minutes)
+    rng, after = closed[in_range], closed[~in_range].reset_index(drop=True)
+    need = open_ + timedelta(minutes=cfg.orb_minutes)
+    if rng.empty or closed["Time"].iloc[-1] + timedelta(minutes=step) < need or after.empty:
+        raise ValueError(f"the opening range ({cfg.orb_minutes} min) is not complete yet")
+    hi, lo = float(rng["High"].max()), float(rng["Low"].min())
+    side = [1 if c > hi else -1 if c < lo else 0 for c in after["Close"]]
+    last, prev = side[-1], (side[-2] if len(side) > 1 else 0)
+    bar = after.iloc[-1]
+    trend = "bearish" if last < 0 else "bullish" if last > 0 else ("bullish" if bar["Close"] >= (hi + lo) / 2 else "bearish")
+    return {"symbol": inst["symbol"], "instrument_key": inst["key"], "timeframe": cfg.timeframe,
+            "bar_time": bar["Time"].strftime("%Y-%m-%dT%H:%M"), "bar_close": float(bar["Close"]),
+            "last_price": float(bar["Close"]), "trend": trend, "fresh_cross": bool(last != 0 and last != prev),
+            "range_high": hi, "range_low": lo}
+
+
 # ─────────────────────────────────────────────────────────────── the plan
 @dataclass
 class PlanConfig:
-    system: str = "ema"
+    system: str = "ema"               # ema = 9/21 EMA crossover, orb = opening range breakout (plans of different systems run side by side)
+    orb_minutes: int = 15             # orb: the opening range is the first N minutes after 09:15
     instruments: list[dict] = field(default_factory=list)   # [{key, symbol}] — segment comes from the key
     timeframe: str = "15m"            # 15m: fewer false crossovers and less cost than 5m
     fast: int = 9
@@ -120,14 +151,16 @@ class PlanConfig:
     def validate(self, settings: Settings | None = None) -> None:
         errs = []
         try:
-            self.fast, self.slow, self.max_positions, self.max_trades, self.option_offset = (
-                int(self.fast), int(self.slow), int(self.max_positions), int(self.max_trades), int(self.option_offset))
+            self.fast, self.slow, self.max_positions, self.max_trades, self.option_offset, self.orb_minutes = (
+                int(self.fast), int(self.slow), int(self.max_positions), int(self.max_trades), int(self.option_offset), int(self.orb_minutes))
             for name in ("budget", "max_loss", "stop_loss_pct", "target_pct", "option_stop_pct", "option_target_pct"):
                 setattr(self, name, float(getattr(self, name)))
         except (TypeError, ValueError):
             raise ValueError("numbers in the plan must be numbers")
-        if self.system != "ema":
-            errs.append("only the 9/21 EMA system can run on autopilot so far")
+        if self.system not in SYSTEMS:
+            errs.append(f"system must be one of {', '.join(SYSTEMS)}")
+        if not 5 <= self.orb_minutes <= 60:
+            errs.append("the opening range must be 5 to 60 minutes")
         if self.timeframe not in AUTOPILOT_TIMEFRAMES:
             errs.append(f"candle timeframe must be one of {', '.join(AUTOPILOT_TIMEFRAMES)}")
         if not (1 <= self.fast < self.slow <= 100):
@@ -206,8 +239,12 @@ class UpstoxMarket:
         from .ema import CandleSource
 
         days = 10 if cfg.timeframe == "5m" else 25
+        if cfg.system == "orb":
+            days = 4
         df = CandleSource(self.s).load(inst["key"], cfg.timeframe, (date.today() - timedelta(days=days)).isoformat(),
                                        date.today().isoformat())
+        if cfg.system == "orb":
+            return orb_signal(df, cfg, inst, now)
         return EmaSignal(cfg.ema(inst)).evaluate(df, now=now.replace(tzinfo=None))
 
     def option_contract(self, underlying_key, spot, option_type, expiry, offset) -> dict:
@@ -259,8 +296,9 @@ class AutoPilot:
 
     # ---------------------------------------------------------------- reading
     def today(self, now: datetime | None = None) -> dict | None:
-        """Today's latest plan (active or ended)."""
+        """Today's latest plan: an active one first (newest), else the latest that ended."""
         rows = self.repos.plans.for_date((now or now_ist()).date().isoformat())
+        rows = [r for r in rows if r["status"] in ACTIVE_PLAN] or rows
         return self._view(rows[0]) if rows else None
 
     def _view(self, row: dict) -> dict:
@@ -291,7 +329,8 @@ class AutoPilot:
         out: dict[str, Any] = {"mode": self.mode, "plan": plan, "positions": [], "events": [], "pnl": None,
                                "limits": {"max_budget": self.s.autopilot_max_budget, "max_stocks": self.s.autopilot_max_stocks,
                                           "timeframes": list(AUTOPILOT_TIMEFRAMES)},
-                               "defaults": PlanConfig().to_dict(), "history": self.history()}
+                               "defaults": PlanConfig().to_dict(), "history": self.history(), "plans": [],
+                               "systems": SYSTEMS}
         if not plan:
             return out
         rows = self.positions(plan["id"])
@@ -307,7 +346,28 @@ class AutoPilot:
             if p["ltp"] and p.get("entry_price") and p["status"] in (OptStatus.OPEN, OptStatus.EXITING):
                 p["unrealised_pnl"] = round((p["ltp"] - p["entry_price"]) * p["qty"], 2)
         out.update(positions=rows, events=self.repos.plans.events(plan["id"]), pnl=self.pnl(plan["id"], ltp))
+        out["plans"] = [self._detail(r, with_prices) for r in self.repos.plans.for_date((now or now_ist()).date().isoformat())
+                        if r["status"] in ACTIVE_PLAN]
+        if out["plans"] and plan["status"] not in ACTIVE_PLAN:
+            out["plan"] = out["plans"][0]["plan"]
         return out
+
+    def _detail(self, row: dict, with_prices: bool = True) -> dict:
+        """One plan with its positions, events and P&L (several plans, one per system, can run at once)."""
+        plan = self._view(row)
+        rows = self.positions(plan["id"])
+        ltp: dict[str, float] = {}
+        live = [p["instrument_key"] for p in rows if p["status"] in (OptStatus.OPEN, OptStatus.EXITING)]
+        if with_prices and live and self.s.has_upstox_token:
+            try:
+                ltp = self.market.ltp(live)
+            except Exception as exc:
+                log.info("[AUTOPILOT] LTP failed: %s", exc)
+        for p in rows:
+            p["ltp"] = ltp.get(p["instrument_key"])
+            if p["ltp"] and p.get("entry_price") and p["status"] in (OptStatus.OPEN, OptStatus.EXITING):
+                p["unrealised_pnl"] = round((p["ltp"] - p["entry_price"]) * p["qty"], 2)
+        return {"plan": plan, "positions": rows, "events": self.repos.plans.events(plan["id"]), "pnl": self.pnl(plan["id"], ltp)}
 
     def history(self, limit: int = 20) -> list[dict]:
         out = []
@@ -326,7 +386,8 @@ class AutoPilot:
         now = now or now_ist()
         paper = self.mode == ORDER_MODE_PAPER
         hm = (now.hour, now.minute)
-        active = [r for r in self.repos.plans.for_date(now.date().isoformat()) if r["status"] in ACTIVE_PLAN]
+        active = [r for r in self.repos.plans.for_date(now.date().isoformat())
+                  if r["status"] in ACTIVE_PLAN and r.get("system", "ema") == cfg.system]
         checks = [
             Check("Budget cap", cfg.budget <= self.s.autopilot_max_budget, True,
                   f"₹{cfg.budget:,.0f} vs the cap ₹{self.s.autopilot_max_budget:,.0f} (config.yaml autopilot_max_budget)"),
@@ -335,8 +396,9 @@ class AutoPilot:
             Check("Upstox connected", self.s.has_upstox_token, True,
                   "logged in — prices and candles come from Upstox" if self.s.has_upstox_token
                   else "connect Upstox first: the autopilot needs live prices and candles"),
-            Check("One plan a day", not active, True,
-                  "no other plan running today" if not active else f"plan #{active[0]['id']} is still {active[0]['status']} — stop it first"),
+            Check(f"One {SYSTEMS[cfg.system]} plan at a time", not active, True,
+                  "no other plan of this system is running (other systems can run side by side)" if not active
+                  else f"plan #{active[0]['id']} is still {active[0]['status']} — stop it first, or run a different system"),
             Check("Before square-off", hm < _hm(cfg.squareoff_time), True,
                   f"now {now:%H:%M}, square-off {cfg.squareoff_time}"),
         ]
@@ -376,8 +438,9 @@ class AutoPilot:
         money = "virtual paper money — nothing is sent to Upstox" if paper else "REAL money — orders go to your Upstox account without asking again"
         steps = [f"Trades by itself with {money}, from {cfg.start_time} to {cfg.squareoff_time} today"]
         if eq:
-            steps.append(f"Shares ({len(eq)}): {', '.join(eq)} — buy on a bullish {cfg.fast}/{cfg.slow} EMA crossover of "
-                         f"{TIMEFRAMES[cfg.timeframe]['label']} candles, sell on a bearish one (long only, intraday)")
+            signal = (f"a {TIMEFRAMES[cfg.timeframe]['label']} candle closing above the first {cfg.orb_minutes}-minute high" if cfg.system == "orb"
+                      else f"a bullish {cfg.fast}/{cfg.slow} EMA crossover of {TIMEFRAMES[cfg.timeframe]['label']} candles")
+            steps.append(f"Shares ({len(eq)}): {', '.join(eq)} — buy on {signal}, sell on the opposite signal (long only, intraday)")
         if ix:
             steps.append(f"Index options ({', '.join(ix)}): buy an {'ATM' if not cfg.option_offset else f'{cfg.option_offset}-strike OTM'} "
                          "call on a bullish crossover, a put on a bearish one, and sell the old one when the signal flips")
@@ -395,9 +458,9 @@ class AutoPilot:
         if pv.get("mode") != self.mode:
             raise OrderError(f"The app switched to {self.mode} trading after this preview — check the plan again")
         now = now or now_ist()
-        if any(r["status"] in ACTIVE_PLAN for r in self.repos.plans.for_date(now.date().isoformat())):
-            raise OrderError("Another plan is already running today")
         cfg = PlanConfig.from_dict(pv["plan"], self.s)
+        if any(r["status"] in ACTIVE_PLAN and r.get("system", "ema") == cfg.system for r in self.repos.plans.for_date(now.date().isoformat())):
+            raise OrderError(f"Another {SYSTEMS[cfg.system]} plan is already running today")
         stamp = now.isoformat(timespec="seconds")
         pid = self.repos.plans.add({"date": now.date().isoformat(), "system": cfg.system, "mode": self.mode,
                                     "status": PlanStatus.ARMED, "config": json.dumps(cfg.to_dict()), "state": "{}",
@@ -524,6 +587,8 @@ class AutoPilot:
             try:
                 sig = self.market.signal(cfg, inst, now)
             except Exception as exc:
+                if "not complete yet" in str(exc):      # orb: still inside the opening range
+                    continue
                 self._event(plan, now, f"No signal for {inst['symbol']}: {exc}", "warn", inst["symbol"],
                             once=f"sig:{inst['key']}:{expected}")
                 continue
@@ -532,8 +597,10 @@ class AutoPilot:
             seen[inst["key"]] = sig["bar_time"]
             self._save(plan)
             if sig.get("fresh_cross"):
-                self._event(plan, now, f"{sig['trend'].capitalize()} {cfg.fast}/{cfg.slow} EMA crossover on the "
-                                       f"{sig['bar_time'][11:]} candle at {sig['bar_close']:,.2f}", "info", inst["symbol"])
+                what = (f"breakout {'above' if sig['trend'] == 'bullish' else 'below'} the opening range "
+                        f"({sig['range_low']:,.2f}–{sig['range_high']:,.2f})") if cfg.system == "orb" else f"{sig['trend']} {cfg.fast}/{cfg.slow} EMA crossover"
+                self._event(plan, now, f"{what[0].upper() + what[1:]} on the {sig['bar_time'][11:]} candle at {sig['bar_close']:,.2f}",
+                            "info", inst["symbol"])
                 actions += self._on_signal(plan, cfg, inst, sig, now)
         return [a for a in actions if a]
 
@@ -614,9 +681,9 @@ class AutoPilot:
             return ""
         stamp = now.isoformat(timespec="seconds")
         symbol = contract["trading_symbol"]
-        row = {"time": stamp, "mode": plan["mode"], "strategy": "ema", "action": Side.BUY, "symbol": symbol, "qty": qty,
+        row = {"time": stamp, "mode": plan["mode"], "strategy": cfg.system, "action": Side.BUY, "symbol": symbol, "qty": qty,
                "price": limit, "value": cost}
-        pos = {"strategy": "ema", "mode": plan["mode"], "plan_id": plan["id"], "segment": inst["segment"],
+        pos = {"strategy": cfg.system, "mode": plan["mode"], "plan_id": plan["id"], "segment": inst["segment"],
                "underlying": inst["symbol"], "instrument_key": contract["instrument_key"], "trading_symbol": symbol,
                "option_type": option_type, "strike": contract.get("strike"), "expiry": contract.get("expiry"),
                "lot_size": contract["lot_size"], "lots": lots, "qty": qty, "product": Upstox.PRODUCT_INTRADAY,
@@ -661,7 +728,7 @@ class AutoPilot:
         equity = p["segment"] == SEG_EQUITY
         order_type = Upstox.ORDER_TYPE_MARKET if equity else Upstox.ORDER_TYPE_LIMIT
         limit = round(price, 2) if equity else tick_round(price * 0.98, 0.05, up=False)
-        row = {"time": stamp, "mode": plan["mode"], "strategy": "ema", "action": Side.SELL, "symbol": p["trading_symbol"],
+        row = {"time": stamp, "mode": plan["mode"], "strategy": plan.get("system") or "ema", "action": Side.SELL, "symbol": p["trading_symbol"],
                "qty": p["qty"], "price": limit, "value": round(limit * p["qty"], 2)}
         if paper:
             from .paper import PaperExecutor

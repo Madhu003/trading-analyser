@@ -161,7 +161,7 @@ def test_arm_needs_the_token_once_and_one_plan_a_day(paper):
     pilot.arm(pv["confirm_token"], now=at("09:20"))
     with pytest.raises(OrderError):
         pilot.arm(pv["confirm_token"], now=at("09:20"))         # single use
-    assert "One plan a day" in pilot.preview(plan(), now=at("09:21"))["blocked_by"]
+    assert any("plan at a time" in b for b in pilot.preview(plan(), now=at("09:21"))["blocked_by"])
     st = pilot.status(now=at("09:21"))
     assert st["plan"]["status"] == PlanStatus.ARMED and st["plan"]["mode"] == "paper"
 
@@ -403,3 +403,48 @@ def test_api_autopilot_flow_and_index_lists(client, repos, monkeypatch):
     assert [s["symbol"] for s in stocks] == ["ABC", "ZED"]
     assert json.loads(repos.kv.get("index:niftyit")[0]), "kept in the database"
     assert client.get("/api/market/indices/nope").status_code == 404
+
+
+# ─────────────────────────────────────────────────────────────── several systems at once + opening range breakout
+def test_two_systems_run_side_by_side_but_not_the_same_one_twice(paper):
+    m = FakeMarket()
+    pilot, ema = armed(paper, m)
+    pv = pilot.preview(plan(system="orb"), now=at("09:21"))
+    assert pv["blocked_by"] == [], pv["blocked_by"]
+    pilot.arm(pv["confirm_token"], now=at("09:21"))
+    st = pilot.status(now=at("09:22"))
+    assert {p["plan"]["system"] for p in st["plans"]} == {"ema", "orb"}
+    assert any("plan at a time" in b for b in pilot.preview(plan(system="orb"), now=at("09:22"))["blocked_by"])
+    pilot.stop(st["plans"][0]["plan"]["id"], now=at("09:23"))
+    assert len(pilot.status(now=at("09:24"))["plans"]) == 1, "stopping one leaves the other running"
+
+
+def test_unknown_system_is_refused():
+    with pytest.raises(ValueError):
+        PlanConfig.from_dict(plan(system="martingale"), settings())
+
+
+def _bars(rows):
+    import pandas as pd
+
+    t0 = datetime(2026, 12, 7, 9, 15)
+    return pd.DataFrame({"Time": [t0 + timedelta(minutes=15 * i) for i in range(len(rows))],
+                         "Open": [r[0] for r in rows], "High": [r[1] for r in rows], "Low": [r[2] for r in rows],
+                         "Close": [r[3] for r in rows], "Volume": 1})
+
+
+def test_orb_signal_fires_once_on_the_first_close_beyond_the_range():
+    from screener.autopilot import orb_signal
+
+    cfg = PlanConfig.from_dict(plan(system="orb"), settings())
+    rows = [(100, 102, 99, 101), (101, 101.5, 100, 101), (101, 103, 100.5, 102.5), (102.5, 104, 102, 103.5)]
+    df = _bars(rows)
+    with pytest.raises(ValueError, match="not complete yet"):
+        orb_signal(df, cfg, TCS, datetime(2026, 12, 7, 9, 20))                    # still inside the range
+    s1 = orb_signal(df, cfg, TCS, datetime(2026, 12, 7, 10, 3))                  # the 09:30 bar closed at 102.5 > 102
+    assert s1["fresh_cross"] and s1["trend"] == "bullish" and s1["range_high"] == 102 and s1["range_low"] == 99
+    s2 = orb_signal(df, cfg, TCS, datetime(2026, 12, 7, 10, 18))                 # next bar is also above: not fresh
+    assert s2["trend"] == "bullish" and not s2["fresh_cross"]
+    down = _bars(rows[:2] + [(101, 101, 97, 98)])
+    s3 = orb_signal(down, cfg, TCS, datetime(2026, 12, 7, 10, 3))
+    assert s3["trend"] == "bearish" and s3["fresh_cross"]

@@ -7,11 +7,11 @@ import { keys } from '../api/queries'
 import { MobilePlanWizard } from './AutoPilotPage'
 
 const defaults: PlanConfig = {
-  system: 'ema', instruments: [], timeframe: '5m', fast: 9, slow: 21, budget: 50000, max_positions: 5, max_trades: 10, max_loss: 2000,
+  system: 'ema', orb_minutes: 15, instruments: [], timeframe: '5m', fast: 9, slow: 21, budget: 50000, max_positions: 5, max_trades: 10, max_loss: 2000,
   stop_loss_pct: 1, target_pct: 2, option_stop_pct: 30, option_target_pct: 50, option_offset: 0, option_expiry: 'nearest',
   start_time: '09:30', last_entry_time: '14:30', squareoff_time: '15:10',
 }
-const st = { limits: { max_budget: 100000, max_stocks: 0, timeframes: ['5m', '15m'] }, defaults } as unknown as AutoPilotStatus
+const st = { systems: { ema: '9/21 EMA', orb: 'Opening range breakout' }, limits: { max_budget: 100000, max_stocks: 0, timeframes: ['5m', '15m'] }, defaults } as unknown as AutoPilotStatus
 
 function Wizard({ review }: { review: () => void }) {
   const [form, setForm] = useState<PlanForm>(defaults as PlanForm)
