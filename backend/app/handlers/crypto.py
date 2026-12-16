@@ -128,3 +128,20 @@ def dca_reset(repos=Depends(get_repositories)) -> dict[str, Any]:
     from crypto.dca import Dca
 
     return Dca(repos).reset()
+
+
+@router.post("/dca/backtest", summary="What the DCA plan would have done {symbols, days, amount_inr, frequency, weekday, hour}, vs one lump sum on day one")
+def dca_backtest(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from crypto.dca import backtest, clean
+    from ..errors import Unprocessable
+
+    try:
+        c = clean({k: body.get(k) for k in ("symbols", "amount_inr", "frequency", "weekday", "hour")})
+        days = int(body.get("days") or 365)
+        if not 30 <= days <= 1095:
+            raise ValueError("days must be 30 to 1095")
+        return backtest(c["symbols"], days, c["amount_inr"], c["frequency"], c["weekday"], c["hour"])
+    except ValueError as exc:
+        raise Unprocessable(str(exc))
+    except Exception as exc:
+        raise Unprocessable(f"Mudrex candles unavailable: {exc.__class__.__name__}: {exc}")

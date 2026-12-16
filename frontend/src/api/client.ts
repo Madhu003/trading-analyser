@@ -5,7 +5,7 @@
 import { idToken } from '@/lib/firebase'
 import type { StorageGroup, TradingMode } from '@/constants'
 import type { CoinCheck, CryptoManualPreview, CryptoManualStatus, WeeklyPlanConfig, WeeklyPlanPreview, WeeklyPlanStatus,
-  ApiError, Books, Reports, DcaConfig, DcaStatus, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions, EmaScanRequest, EmaScanResult, SavedEmaConfig, SaveEmaConfigRequest,
+  ApiError, Books, Reports, DcaBacktest, DcaConfig, DcaStatus, NewWealthItem, Wealth, WealthSettings, BreakoutOverrides, BreakoutSettings, BrokerOrder, BrokerOverview, EmaBacktestResult, EmaOptions, EmaScanRequest, EmaScanResult, SavedEmaConfig, SaveEmaConfigRequest,
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
   Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
@@ -122,6 +122,7 @@ export const api = {
       configure: (body: Partial<DcaConfig>) => post<DcaStatus>('/crypto/dca/config', body),
       run: () => post<DcaStatus>('/crypto/dca/run'),
       reset: () => post<DcaStatus>('/crypto/dca/reset'),
+      backtest: (body: Partial<DcaConfig> & { days: number }) => post<DcaBacktest>('/crypto/dca/backtest', body),
     },
     transfer: (amount: number, direction: 'to_futures' | 'to_spot') => post<MudrexConnection>('/crypto/transfer', { amount, direction }),
     backtest: (form: Partial<CryptoForm> & { days: number }) => post<CryptoBacktest>('/crypto/backtest', form),

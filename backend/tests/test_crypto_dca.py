@@ -56,3 +56,20 @@ def test_endpoints(client):
     r = client.get("/api/crypto/dca")
     assert r.status_code == 200 and r.json()["config"]["enabled"] is False
     assert client.post("/api/crypto/dca/config", json={"amount_inr": 1}).status_code == 422
+
+
+def test_backtest_buys_on_schedule_and_compares_with_a_lump_sum(monkeypatch):
+    import numpy as np
+    import pandas as pd
+
+    from crypto import backtester
+    from crypto.dca import backtest
+
+    end = int(datetime(2026, 12, 14, 12, tzinfo=IST).timestamp())
+    ts = np.arange(end - 60 * 86400, end, 14400)
+    px = np.linspace(100.0, 200.0, len(ts))                       # a steady rise
+    df = pd.DataFrame({"ts": ts, "open": px, "high": px, "low": px, "close": px, "volume": 1.0})
+    monkeypatch.setattr(backtester, "fetch_klines", lambda *a, **k: df)
+    r = backtest(["BTCUSDT"], 60, 500, "weekly", 0, 10, end=end)["symbols"]["BTCUSDT"]
+    assert 7 <= r["buys"] <= 9 and r["invested"] == 500 * r["buys"]
+    assert r["pnl"] > 0 and r["lump_sum_pct"] > r["pnl_pct"], "in a steady rise, buying everything on day one wins"

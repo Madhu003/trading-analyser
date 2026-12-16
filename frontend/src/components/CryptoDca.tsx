@@ -17,12 +17,12 @@ const COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT']
 const coin = (s: string) => s.replace(/USDT$/, '')
 
 /** DCA: buy a fixed ₹ amount of each coin on a schedule. A tracked plan — nothing is sent to Mudrex. */
-export default function CryptoDca() {
+export default function CryptoDca({ open = false }: { open?: boolean }) {
   const q = useDca()
   const { configure, run, reset } = useDcaActions()
   const [draft, setDraft] = useState<Partial<DcaConfig>>({})
   const d = q.data
-  if (!d) return <Section title="DCA (buy a fixed amount on a schedule)" defaultOpen={false}><p className="text-sm text-muted-foreground">{q.error?.message || 'Loading…'}</p></Section>
+  if (!d) return <Section title="DCA (buy a fixed amount on a schedule)" defaultOpen={open}><p className="text-sm text-muted-foreground">{q.error?.message || 'Loading…'}</p></Section>
   const c = { ...d.config, ...draft }
   const dirty = Object.keys(draft).length > 0
   const set = (p: Partial<DcaConfig>) => setDraft((x) => ({ ...x, ...p }))
@@ -31,7 +31,7 @@ export default function CryptoDca() {
   })
   const h = d.holdings
   return (
-    <Section title="DCA — buy a fixed amount on a schedule" defaultOpen={false}
+    <Section title="DCA — buy a fixed amount on a schedule" defaultOpen={open}
       description="The lowest-risk plan: the same ₹ amount of each coin every week, whatever the price. Tracked here at live Mudrex prices.">
       <div className="space-y-4">
         <Alert><AlertDescription>

@@ -176,3 +176,36 @@ class Dca:
         st["buys"], st["last_run"] = [], None
         self._save(st)
         return self.status()
+
+
+def backtest(symbols: list[str], days: int, amount_inr: float, frequency: str = "weekly", weekday: int = 0, hour: int = 10,
+             end: int | None = None) -> dict:
+    """What the plan would have done: the same ₹ each due day at that day's candle price, valued at the last close,
+    next to putting the same total in on the first day (lump sum). Prices are Mudrex's public 4h candles."""
+    import pandas as pd
+
+    from .backtester import fetch_klines
+
+    end = int(end or time.time())
+    out: dict[str, dict] = {}
+    for sym in symbols:
+        df = fetch_klines(sym, "4h", 14400, end - days * 86400, end)
+        df = df[df["ts"] + 14400 <= end].reset_index(drop=True)          # closed candles only
+        t = pd.to_datetime(df["ts"], unit="s", utc=True).dt.tz_convert(IST)
+        df = df.assign(day=t.dt.date, hour=t.dt.hour, wd=t.dt.weekday)
+        due = df[(df["hour"] >= hour)].drop_duplicates("day")            # first candle at/after the buy hour, once a day
+        if frequency == "weekly":
+            due = due[due["wd"] == weekday]
+        qty = (amount_inr / USDT_INR / due["close"]).sum()
+        invested = amount_inr * len(due)
+        last = float(df["close"].iloc[-1])
+        value = float(qty * last * USDT_INR)
+        cum_q = (amount_inr / USDT_INR / due["close"]).cumsum()
+        marks = cum_q.to_numpy() * due["close"].to_numpy() * USDT_INR
+        costs = amount_inr * (pd.Series(range(1, len(due) + 1)).to_numpy())
+        worst = float(((marks / costs) - 1).min() * 100) if len(due) else 0.0
+        lump = (last / float(due["close"].iloc[0]) - 1) * 100 if len(due) else 0.0
+        out[sym] = {"buys": int(len(due)), "invested": round(invested, 2), "value": round(value, 2), "pnl": round(value - invested, 2),
+                    "pnl_pct": round((value / invested - 1) * 100, 2) if invested else 0.0, "lump_sum_pct": round(lump, 2),
+                    "worst_pct": round(worst, 2), "from": str(due["day"].iloc[0]) if len(due) else None}
+    return {"days": days, "amount_inr": amount_inr, "frequency": frequency, "symbols": out}

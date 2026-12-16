@@ -30,7 +30,6 @@ import LiveBadge from '../components/LiveBadge'
 import { NoMatch, useCardFilter, type Facet } from '../components/CardFilter'
 import { ActivityFeed, type FeedItem, type FeedKind } from '../components/ActivityFeed'
 import PositionList from '../components/CryptoPositionList'
-import CryptoDca from '../components/CryptoDca'
 import CryptoTradePanel from '../components/CryptoTradePanel'
 import Info from '../components/Info'
 import Section from '../components/Section'
@@ -522,7 +521,6 @@ export function CryptoTodayPage() {
       <StrategiesCard st={st} />
       {running ? <RunningPanel st={st} /> : <StartPanel st={st} />}
       <CryptoTradePanel ticket={false} />
-      <CryptoDca />
       <Section title="Latest closed candle" defaultOpen={false} description="What the rules say right now, per coin (updated each check).">
         {Object.keys(st.signals).length ? <SignalCards st={st} /> : <p className="text-sm text-muted-foreground">Shown after the bot’s first check.</p>}
       </Section>

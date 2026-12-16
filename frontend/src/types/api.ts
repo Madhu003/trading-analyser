@@ -1067,3 +1067,7 @@ export interface DcaStatus {
   config: DcaConfig; weekdays: string[]; next_due: string | null; last_run: string | null; buys: DcaBuy[]
   holdings: { rows: DcaHolding[]; invested: number; value: number | null; pnl: number | null }; made?: string[]
 }
+export interface DcaBacktest {
+  days: number; amount_inr: number; frequency: string
+  symbols: Record<string, { buys: number; invested: number; value: number; pnl: number; pnl_pct: number; lump_sum_pct: number; worst_pct: number; from: string | null }>
+}

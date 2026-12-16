@@ -12,8 +12,9 @@
 import type { ComponentType } from 'react'
 import type { IconType } from 'react-icons'
 import { Horizon, StrategyId } from '@/constants'
-import { LuActivity, LuBitcoin, LuChartSpline, LuLayoutDashboard, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
+import { LuActivity, LuBitcoin, LuChartSpline, LuLayoutDashboard, LuPiggyBank, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
 import { CryptoBacktestPage, CryptoRulesPage, CryptoTodayPage } from '../pages/CryptoPages'
+import { DcaBacktest, DcaDashboard, DcaRules } from '../pages/DcaPages'
 import EmaBacktestPage from '../pages/EmaBacktestPage'
 import EmaRulesPage from '../pages/EmaRulesPage'
 import { Backtest, Dashboard as BreakoutDashboard, RunButton, StrategySettings } from './breakout/pages'
@@ -91,14 +92,25 @@ export const STRATEGIES: Strategy[] = [
   },
   {
     id: StrategyId.Crypto,
-    name: 'Crypto 9/21 EMA (Mudrex)',
+    name: 'Crypto trend bot (Mudrex)',
     short: 'CRYPTO',
     icon: LuBitcoin,
     horizon: Horizon.Always,
     badge: 'border-violet-500/40 bg-violet-500/10 text-violet-600 dark:text-violet-400',
-    blurb: '24/7 bot on Mudrex futures: 9/21 EMA crossover with a 200 EMA trend filter and an exchange stop-loss. Dry run by default.',
-    trades: 'BTC / ETH USDT futures · long & short',
+    blurb: '24/7 bot on Mudrex futures. Pick Donchian breakout, Supertrend, time-series momentum or 9/21 EMA; every trade has an exchange stop-loss and the daily kill-switch. Dry run by default.',
+    trades: 'Donchian · Supertrend · Momentum · EMA · BTC / ETH futures',
     pages: pages({ dashboard: CryptoTodayPage, backtest: CryptoBacktestPage, rules: CryptoRulesPage }),
+  },
+  {
+    id: StrategyId.CryptoDca,
+    name: 'Crypto DCA (buy weekly)',
+    short: 'DCA',
+    icon: LuPiggyBank,
+    horizon: Horizon.Always,
+    badge: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    blurb: 'The lowest-risk plan: the same ₹ amount of BTC / ETH every week, whatever the price, tracked at live prices.',
+    trades: 'BTC / ETH · fixed ₹ on a schedule · no leverage',
+    pages: pages({ dashboard: DcaDashboard, backtest: DcaBacktest, rules: DcaRules }),
   },
 ]
 
