@@ -568,3 +568,24 @@ def test_a_bot_saved_before_strategies_existed_keeps_its_ema_rule(repos):
     repos.kv.set(STATE_KEY, _json.dumps({"running": True, "config": {"symbols": ["BTCUSDT"], "timeframe": "1h"}}))
     cfg = CryptoConfig.from_dict(StateStore(repos).load()["config"])
     assert cfg.strategy == "ema" and cfg.timeframe == "1h"
+
+
+def test_backtest_endpoint_works_for_every_strategy_and_caches(client, monkeypatch):
+    """Regression: the cache key held a list, so every crypto backtest was a 500 (the browser says "Failed to fetch")."""
+    from app.services import crypto as svc
+
+    calls = []
+
+    def fake(cfg, days, end):
+        calls.append(cfg.strategy)
+        df = candles(_trend_then_drop())
+        res = backtest(df, cfg, 10_000)
+        res["from"], res["to"] = df["time"].iloc[0].isoformat(), df["time"].iloc[-1].isoformat()
+        return {s: res for s in cfg.symbols}
+    monkeypatch.setattr(svc, "run_backtest", fake)
+    for strat in ("donchian", "supertrend", "momentum", "ema"):
+        r = client.post("/api/crypto/backtest", json={"strategy": strat, "symbols": ["BTCUSDT", "ETHUSDT"], "timeframe": "1h", "days": 365})
+        assert r.status_code == 200, (strat, r.text)
+        assert set(r.json()["symbols"]) == {"BTCUSDT", "ETHUSDT"}
+    client.post("/api/crypto/backtest", json={"strategy": "ema", "symbols": ["BTCUSDT", "ETHUSDT"], "timeframe": "1h", "days": 365})
+    assert calls == ["donchian", "supertrend", "momentum", "ema"], "the repeat was served from the cache"

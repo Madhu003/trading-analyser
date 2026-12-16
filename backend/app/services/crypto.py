@@ -241,7 +241,7 @@ class CryptoService:
             raise Unprocessable("days must be 30 to 1095")
         end = int(time.time()) // cfg.bar_seconds * cfg.bar_seconds   # whole candles → cacheable
         key = (tuple(cfg.symbols), cfg.timeframe, cfg.leverage, cfg.risk_per_trade_pct, cfg.style, days, end,
-               tuple(getattr(cfg, k) for k in cfg.EDITABLE))
+               tuple(tuple(v) if isinstance(v, list) else v for v in (getattr(cfg, k) for k in cfg.EDITABLE)))
         hit = _backtest_cache.get(key)
         if hit and time.time() - hit[0] < 600:
             return hit[1]
