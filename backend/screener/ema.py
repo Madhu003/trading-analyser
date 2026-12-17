@@ -206,7 +206,9 @@ class CandleSource:
         cache_key = ("t", key, timeframe)
         with self._lock:
             hit = self._cache.get(cache_key)
-            if hit and time.time() - hit[0] < self.TODAY_TTL:
+            # a copy fetched BEFORE the latest candle boundary still holds that candle half-formed: never reuse it,
+            # or a crossover on the candle that just closed is judged on a partial close and then never re-checked
+            if hit and time.time() - hit[0] < self.TODAY_TTL and hit[0] >= self._boundary(tf):
                 return hit[1]
         sdk, api = self._client()
         try:
@@ -218,6 +220,18 @@ class CandleSource:
         with self._lock:
             self._cache[cache_key] = (time.time(), df)
         return df
+
+    @staticmethod
+    def _boundary(tf: dict) -> float:
+        """Epoch time of the most recent candle boundary today (candles start at 09:15 IST); 0 when there is none."""
+        if not tf.get("intraday"):
+            return 0.0
+        now = datetime.now(IST)
+        step = tf["interval"] * (60 if tf["unit"] == "hours" else 1)
+        open_ = now.replace(hour=9, minute=15, second=0, microsecond=0)
+        if now < open_:
+            return 0.0
+        return (open_ + timedelta(minutes=step * int((now - open_).total_seconds() // (step * 60)))).timestamp()
 
     @staticmethod
     def _tidy(frames: list[pd.DataFrame]) -> pd.DataFrame:

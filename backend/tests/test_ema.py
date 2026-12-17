@@ -108,3 +108,35 @@ if __name__ == "__main__":
 def test_ema_suite():
     """The original end-to-end checks of this file, run by pytest."""
     main()
+
+
+def test_today_cache_from_before_the_candle_boundary_is_not_reused(monkeypatch):
+    """The 09:15 candle fetched at 09:29:50 is half-formed; at 09:30:08 it must be fetched again, not served from the 30 s cache."""
+    import time as _t
+    from datetime import datetime
+    from screener import ema as m
+    from screener.constants import IST
+
+    calls = []
+
+    class Src(m.CandleSource):
+        def _client(self):
+            calls.append(1)
+            raise RuntimeError("fetched")
+
+    m.CandleSource._cache.clear()
+    fake_now = datetime(2026, 12, 16, 9, 30, 8, tzinfo=IST)
+
+    class FakeDT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fake_now
+    monkeypatch.setattr(m, "datetime", FakeDT)
+    monkeypatch.setattr(m.time, "time", lambda: fake_now.timestamp())
+    stale = fake_now.timestamp() - 18          # 09:29:50
+    m.CandleSource._cache[("t", "K", "15m")] = (stale, m.CandleSource._tidy([]))
+    import pytest
+    with pytest.raises(RuntimeError):
+        Src(None).today("K", "15m")
+    assert calls, "a copy from before 09:30 was reused"
+    m.CandleSource._cache.clear()
