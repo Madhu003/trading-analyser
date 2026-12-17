@@ -414,10 +414,10 @@ function TradesTable({ trades }: { trades: Record<string, unknown>[] }) {
 
 // ────────────────────────────────────────────────────────────── rules
 const SYSTEM_RULES: [string, string][] = [
-  ['US 52-week breakout', 'Buys a stock when it closes at a new 52-week high, with a stop-loss below and a target above, and sells when the stop, target or trailing exit is hit. Holds for days to weeks.'],
-  ['US dual momentum', 'Once a month, ranks the stocks or ETFs by their recent return. It holds the strongest ones only while they beat cash; otherwise it sits in cash. It is a rotation, so it trades rarely.'],
-  ['US opening range breakout', 'Intraday. Marks the high and low of the first minutes after the open, buys if the price breaks above the high, and sells before the close. Nothing is held overnight.'],
-  ['US RSI(2) mean reversion', 'Buys a stock in a long-term uptrend after a very short, sharp dip (RSI over 2 days is very low) and sells when it bounces back. Many small, quick trades.'],
+  ['US 52-week breakout', 'Daily, after the US close. Buys liquid stocks closing within 2% of their 52-week high on above-average volume and above their 200-day average (up to 5 at once, 15% each). Sells when the close falls under a trailing stop (7% below the entry or the 20-day EMA, whichever is higher). Backtest on 5 years of real prices (60 large stocks, fees included): about +51% against +56% for just holding SPY, with roughly half the drawdown (-12% against -25%).'],
+  ['US dual momentum', 'Once a month, ranks SPY, QQQ, TLT and GLD by their 3 and 6 month returns and holds the best two only while they are positive and above their 200-day average; empty slots sit in cash (SGOV). Backtest on 10 years of real prices: about +121% against +218% for SPY, with a smaller drawdown (-20% against -34%). It lowers risk and gives up return.'],
+  ['US opening range breakout', 'Intraday on 5 big tech stocks. Buys when a candle closes above the high of the first 30 minutes (with volume), exits under the range midpoint, at 2x the risk, or at 15:50 ET. Nothing is held overnight. Only 58 days of 5-minute history exist for free: 18 trades, mostly losers (profit factor 0.2). NOT shown to be profitable; use paper only.'],
+  ['US RSI(2) mean reversion', 'Daily on SPY and QQQ. Buys when the 2-day RSI drops under 10 while the price is above its 200-day average, sells when RSI goes over 70, after 10 days, or at a 6% stop. Backtest on 10 years of real prices: it wins 67% of its trades but ends about -2% after the 0.1% brokerage on every order. NOT shown to be profitable at these costs; use paper only.'],
 ]
 const UPSTOX_RULES: [string, string][] = [
   ['No shorting, no leverage', 'Upstox US accounts here are cash accounts: you can only buy what you can pay for and sell what you own. All four systems are long only.'],

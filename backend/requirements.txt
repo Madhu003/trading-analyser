@@ -30,3 +30,4 @@ mudrex-sdk==0.2.0
 # live Upstox WebSocket feeds (verified TLS)
 websocket-client>=1.8
 certifi
+yfinance>=0.2.50

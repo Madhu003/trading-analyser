@@ -35,6 +35,30 @@ class _Retry(DataError):
 
 # --------------------------------------------------------------------------- injectable edges (tests patch these)
 def _get(url: str, params: dict) -> dict:
+    """Yahoo chart JSON for `url` (.../chart/<SYMBOL>). Plain HTTP calls to Yahoo are answered with 429 almost everywhere, so the
+    data comes through the yfinance library (it does Yahoo's cookie handshake) and is rebuilt into the same chart JSON shape."""
+    sym = url.rsplit("/", 1)[-1]
+    try:
+        import yfinance as yf
+    except ImportError:
+        return _get_http(url, params)
+    try:
+        h = yf.Ticker(sym).history(period=params.get("range", "1mo"), interval=params.get("interval", "1d"),
+                                   auto_adjust=False, actions=False, prepost=False, raise_errors=False)
+    except Exception as exc:
+        msg = str(exc)
+        raise (_Retry if ("429" in msg or "Too Many" in msg or "timed out" in msg or "Connection" in msg) else DataError)(
+            f"yfinance: {type(exc).__name__}") from None
+    if h is None or h.empty:
+        raise DataError("no data returned")
+    h = h.dropna(subset=["Close"])
+    ts = [int(t.timestamp()) for t in h.index]
+    quote = {k.lower(): [None if v != v else float(v) for v in h[k]] for k in ("Open", "High", "Low", "Close", "Volume")}
+    return {"chart": {"result": [{"meta": {"regularMarketPrice": float(h["Close"].iloc[-1])}, "timestamp": ts,
+                                  "indicators": {"quote": [quote]}}], "error": None}}
+
+
+def _get_http(url: str, params: dict) -> dict:
     import requests
 
     try:
