@@ -58,6 +58,14 @@ def max_live_capital(settings=None) -> float:
     return LIVE_MAX_CAPITAL
 
 
+SERVICE_KEYS = ("capital_usd", "limits")      # kept with the system's state, not part of the strategy's own settings
+
+
+def _strategy_part(cfg):
+    """The strategy's own settings: the capital and limits the dashboard form puts in the same object are taken out."""
+    return {k: v for k, v in cfg.items() if k not in SERVICE_KEYS} if isinstance(cfg, dict) else cfg
+
+
 def _num(v: Any, name: str, lo: float, hi: float) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float, str)):
         raise Unprocessable(f"{name} must be a number")
@@ -223,9 +231,12 @@ class UsService:
     def preview(self, sid: str, raw: dict[str, Any]) -> dict[str, Any]:
         """Check a setup and issue a one-time confirm token. Nothing starts here."""
         self._check_id(sid)
-        raw = raw or {}
+        raw = dict(raw or {})
+        conf = _strategy_part(raw.get("config"))
+        if raw.get("capital_usd") in (None, "") and isinstance(raw.get("config"), dict):
+            raw["capital_usd"] = raw["config"].get("capital_usd")        # the form sends it inside the config
         try:
-            cfg = S.make_config(sid, raw.get("config"))
+            cfg = S.make_config(sid, conf)
         except (ValueError, TypeError) as exc:
             raise Unprocessable(str(exc))
         want_live = raw.get("live") is True
@@ -381,7 +392,7 @@ class UsService:
         sid = self._check_id(str(raw.get("system") or ""))
         years = int(_num(raw.get("years", 3), "years", 1, 10))
         cash = _num(raw.get("start_cash", 10_000), "start_cash", 100, 1e8)
-        cfg_raw = dict(raw.get("config") or {})
+        cfg_raw = _strategy_part(dict(raw.get("config") or {}))
         syms = raw.get("symbols")
         if syms is not None:
             if not isinstance(syms, list) or not 1 <= len(syms) <= 100:

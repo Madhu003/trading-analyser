@@ -489,3 +489,16 @@ def test_reports_include_open_us_positions(repos):
     r = next(r for r in rows if r["asset"] == "us_equity")
     assert r["system_name"].startswith("US:") and r["status"] == "open" and r["invested"] == 1000
     assert ReportsService(repos).reports(mode="live")["rows"] == []
+
+
+def test_preview_accepts_exactly_what_the_dashboard_form_sends(client):
+    """Regression: the form sends capital_usd inside config ("unknown setting(s): ['capital_usd']")."""
+    systems = client.get("/api/us").json()["systems"]
+    assert len(systems) == 4
+    for s in systems:
+        body = {"config": {**s["defaults"], **s["config"], "capital_usd": 1500}, "live": False, "capital_usd": 1500}
+        r = client.post(f"/api/us/{s['id']}/preview", json=body)
+        assert r.status_code == 200, (s["id"], r.text)
+        r2 = client.post(f"/api/us/{s['id']}/preview", json={"config": {**s["config"], "capital_usd": 1500}})
+        assert r2.status_code == 200, (s["id"], r2.text)
+        assert r2.json()["plan"]["capital_usd"] == 1500
