@@ -67,6 +67,8 @@ export const keys = {
   wealth: ['wealth'],
   crypto: ['crypto'],
   mudrex: (check: boolean) => ['crypto', 'connection', check],
+  us: ['us'],
+  usSystem: (id: string) => ['us', 'system', id],
 } satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /** What each kind of change makes out of date. */
@@ -253,6 +255,22 @@ export function useDcaActions() {
     reset: useMutation({ mutationFn: api.crypto.dca.reset, onSuccess: done }),
   }
 }
+// ── US stocks (Upstox): prices, positions and P&L are always live, never cached offline ──
+export const useUs = () => useQuery({ queryKey: keys.us, queryFn: api.us.overview, ...LIVE(30_000) })
+export const useUsSystem = (id: string | null | undefined) =>
+  useQuery({ queryKey: keys.usSystem(id || ''), queryFn: () => api.us.detail(id as string), enabled: !!id, ...LIVE(30_000) })
+export function useUsActions() {
+  const qc = useQueryClient()
+  const changed = () => { qc.invalidateQueries({ queryKey: keys.us }); qc.invalidateQueries({ queryKey: ['reports'] }) }
+  return {
+    scan: useMutation({ mutationFn: (id: string) => api.us.scan(id) }),
+    preview: useMutation({ mutationFn: ({ id, body }: { id: string; body: import('@/types/api').UsPreviewRequest }) => api.us.preview(id, body) }),
+    start: useMutation({ mutationFn: ({ id, token }: { id: string; token: string }) => api.us.start(id, token), onSuccess: changed }),
+    stop: useMutation({ mutationFn: ({ id, closeAll }: { id: string; closeAll: boolean }) => api.us.stop(id, closeAll), onSuccess: changed }),
+    backtest: useMutation({ mutationFn: api.us.backtest }),
+  }
+}
+
 // ── crypto: one bot per strategy, side by side. The page shows the one picked here. ──
 const BOT_STORE = 'crypto-bot'
 let selectedBot = (() => { try { return localStorage.getItem(BOT_STORE) || 'donchian' } catch { return 'donchian' } })()

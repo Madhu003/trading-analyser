@@ -9,7 +9,7 @@ export const TradingMode = { Live: 'live', Paper: 'paper' } as const
 export type TradingMode = (typeof TradingMode)[keyof typeof TradingMode]
 
 /** The trading systems (see src/strategies/index.tsx). */
-export const StrategyId = { Breakout52w: '52w', Ema: 'ema', Crypto: 'crypto', CryptoDca: 'crypto_dca' } as const
+export const StrategyId = { Breakout52w: '52w', Ema: 'ema', Crypto: 'crypto', CryptoDca: 'crypto_dca', Us: 'us' } as const
 export type StrategyId = (typeof StrategyId)[keyof typeof StrategyId]
 
 export const OrderAction = { Buy: 'BUY', Sell: 'SELL' } as const

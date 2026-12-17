@@ -15,11 +15,15 @@ from crypto.config import CryptoConfig
 from screener.constants import IST, ToolStatus
 from screener.repositories import Repositories
 from screener.weekly_pilot import PLAN_KEY
+from us.engine import UsStateStore
+from us.strategies import US_SYSTEMS
 
 from ..errors import Unprocessable
 
-SYSTEMS = {"52w": "52-week breakout", "ema": "9/21 EMA", "orb": "Opening range breakout", "crypto": "Crypto 9/21 EMA"}
-ASSETS = {"equity": "Equity shares", "equity_option": "Equity option", "equity_future": "Equity future", "crypto_future": "Crypto futures"}
+SYSTEMS = {"52w": "52-week breakout", "ema": "9/21 EMA", "orb": "Opening range breakout", "crypto": "Crypto 9/21 EMA",
+           **{i: f"US: {m['label']}" for i, m in US_SYSTEMS.items()}}
+ASSETS = {"equity": "Equity shares", "equity_option": "Equity option", "equity_future": "Equity future", "crypto_future": "Crypto futures",
+          "us_equity": "US equities (USD)"}
 LEDGER_KINDS = {"buy": "Buy", "sell": "Sell", "open": "Opened", "close": "Closed", "charge": "Charges", "income": "Income",
                 "deposit": "Money added", "withdrawal": "Money taken out"}
 _INACTIVE = ("CANCELLED", "FAILED")
@@ -142,8 +146,28 @@ class ReportsService:
                                 "Currency": p.get("trade_currency")}))
         return out
 
+    def _us(self, mode: str) -> list[dict]:
+        """US systems (amounts in USD): open positions and closed trades of this mode, from each system's own state."""
+        out = []
+        for sid in US_SYSTEMS:
+            st = UsStateStore(self.repos, sid).load()
+            for sym, p in st["positions"].items():
+                if p.get("mode", st.get("mode")) != mode:
+                    continue
+                out.append(_row(id=f"u-{sid}-{sym}", system=sid, asset="us_equity", source="Auto", mode=mode, symbol=sym, side="LONG",
+                                qty=p["qty"], entry_price=p["entry"], invested=round(p["qty"] * p["entry"], 2), opened_at=p.get("opened_at"),
+                                closed_at=None, status="open", reason=p.get("reason"), detail={"Currency": "USD", "Stop": p.get("stop"), "Target": p.get("target")}))
+            for i, t in enumerate(st["closed"]):
+                if t.get("mode") != mode:
+                    continue
+                out.append(_row(id=f"u-{sid}-{t['symbol']}-{t.get('closed_at')}-{i}", system=sid, asset="us_equity", source="Auto", mode=mode,
+                                symbol=t["symbol"], side="LONG", qty=t["qty"], entry_price=t["entry"], exit_price=t["exit"],
+                                invested=round(t["qty"] * t["entry"], 2), opened_at=t.get("opened_at"), closed_at=t.get("closed_at"),
+                                status="closed", pnl=t["pnl"], charges=t.get("fees"), reason=t.get("reason"), detail={"Currency": "USD"}))
+        return out
+
     def records(self, mode: str) -> list[dict]:
-        rows = self._stocks(mode) + self._options(mode) + self._crypto(mode)
+        rows = self._stocks(mode) + self._options(mode) + self._crypto(mode) + self._us(mode)
         return sorted(rows, key=lambda r: r["closed_at"] or r["opened_at"] or "", reverse=True)
 
     # ---------------------------------------------------------------- ledger

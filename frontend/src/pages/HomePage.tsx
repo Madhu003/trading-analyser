@@ -1,6 +1,7 @@
 import { LuArrowRight, LuArrowDownRight, LuArrowUpRight, LuBell, LuCircleCheck, LuCircleDashed, LuListChecks, LuPlugZap } from 'react-icons/lu'
 import { CryptoSummary } from './CryptoPages'
 import { DcaSummary } from './DcaPages'
+import { UsSummary } from './UsPages'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -124,7 +125,7 @@ function EmaSummary() {
 }
 
 /** The status block of each system's Home card (a new system adds its own here). */
-const SUMMARY: Record<string, ComponentType> = { '52w': BreakoutSummary, ema: EmaSummary, crypto: CryptoSummary, crypto_dca: DcaSummary }
+const SUMMARY: Record<string, ComponentType> = { '52w': BreakoutSummary, ema: EmaSummary, crypto: CryptoSummary, crypto_dca: DcaSummary, us: UsSummary }
 
 function SystemCard({ s }: { s: Strategy }) {
   const Icon = s.icon

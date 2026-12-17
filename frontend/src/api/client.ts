@@ -9,7 +9,7 @@ import type { CoinCheck, CryptoManualPreview, CryptoManualStatus, WeeklyPlanConf
   EmaSettings, EmaSettingsForm, EmaSignal, EmaSignalRequest, GttOrder, Holding, LoginUrl, Me, NewBookEntry,
   OptionBuyRequest, OptionOrderPreview, AutoPilotPreview, AutoPilotStatus, EquityBuyRequest, IndexCatalogue, IndexMembers, PlanConfig, PlanForm, PlanEvent, OptionPosition, OptionPositions, OrderLog, OrderPreview, OrderPreviewRequest, PlacedOrder,
   Position, PushInfo, PushSendResult, Quotes, RunListItem, RunResult, StockChart, StorageResult, StorageStatus,
-  StorageUsage, SyncResult, CryptoBacktest, CryptoForm, CryptoPreview, CryptoStatus, MudrexConnection, Tally, Tracker, Trade, TradingState, ToolPositions, UpstoxStatus,
+  StorageUsage, SyncResult, UsBacktestRequest, UsBacktestResult, UsDetail, UsOverview, UsPreview, UsPreviewRequest, UsScan, CryptoBacktest, CryptoForm, CryptoPreview, CryptoStatus, MudrexConnection, Tally, Tracker, Trade, TradingState, ToolPositions, UpstoxStatus,
 } from '@/types/api'
 
 /** VITE_API_BASE lets a deployed frontend call a backend on another origin (default: same origin /api). */
@@ -99,6 +99,17 @@ export const api = {
     optionExitPreview: (positionId: number) => post<OptionOrderPreview>(`/ema/options/${positionId}/exit/preview`),
     optionPlace: (confirmToken: string) => post<PlacedOrder>('/ema/options/place', { confirm_token: confirmToken }),
     equityPreview: (body: EquityBuyRequest) => post<OptionOrderPreview>('/ema/equity/preview', body),
+  },
+
+  // US stocks via Upstox (paper by default)
+  us: {
+    overview: () => get<UsOverview>('/us'),
+    detail: (id: string) => get<UsDetail>(`/us/${id}`),
+    scan: (id: string) => post<UsScan>(`/us/${id}/scan`),
+    preview: (id: string, body: UsPreviewRequest) => post<UsPreview>(`/us/${id}/preview`, body),
+    start: (id: string, confirmToken: string) => post<UsDetail>(`/us/${id}/start`, { confirm_token: confirmToken }),
+    stop: (id: string, closeAll: boolean) => post<UsDetail>(`/us/${id}/stop`, { close_all: closeAll }),
+    backtest: (body: UsBacktestRequest) => post<UsBacktestResult>('/us/backtest', body),
   },
 
   // crypto futures on Mudrex (24/7 bot)

@@ -5,12 +5,17 @@ import { inrPrice, useChart } from './useChart'
 import { inr, pct } from '../format'
 
 /** Strategy equity vs buy & hold (top pane) and drawdown % (bottom pane). */
-export default function EquityChart({ curve, height = 'h-[420px]' }: { curve: EquityPoint[]; height?: string }) {
+const usdPrice = (v: number): string => `$${Math.round(v).toLocaleString('en-US')}`
+const usd = (v: number | null | undefined): string => (v == null ? '—' : `$${Math.round(v).toLocaleString('en-US')}`)
+
+export default function EquityChart({ curve, height = 'h-[420px]', currency = 'INR' }: { curve: EquityPoint[]; height?: string; currency?: 'INR' | 'USD' }) {
+  const fmtPrice = currency === 'USD' ? usdPrice : inrPrice
+  const fmtMoney = currency === 'USD' ? usd : inr
   const ref = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<EquityPoint | null>(null)
 
   useChart(ref, (chart, c) => {
-    const money: PriceFormatCustom = { type: 'custom', minMove: 1, formatter: inrPrice }
+    const money: PriceFormatCustom = { type: 'custom', minMove: 1, formatter: fmtPrice }
     const percent: PriceFormatCustom = { type: 'custom', minMove: 0.01, formatter: (v: number) => `${v.toFixed(1)}%` }
     const eq = chart.addSeries(AreaSeries, {
       lineColor: c.accent, topColor: `${c.accent}55`, bottomColor: `${c.accent}05`, lineWidth: 2, priceFormat: money, title: 'Strategy',
@@ -38,14 +43,14 @@ export default function EquityChart({ curve, height = 'h-[420px]' }: { curve: Eq
     }
     chart.subscribeCrosshairMove(onMove)
     return () => chart.unsubscribeCrosshairMove(onMove)
-  }, [curve])
+  }, [curve, fmtPrice])
 
   const p = hover || curve[curve.length - 1]
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        <span className="flex items-center gap-1.5"><i className="h-0.5 w-3 bg-blue-400" /> Strategy {p && inr(p.equity)}</span>
-        <span className="flex items-center gap-1.5"><i className="h-0.5 w-3 bg-violet-400" /> Buy &amp; hold {p && inr(p.benchmark)}</span>
+        <span className="flex items-center gap-1.5"><i className="h-0.5 w-3 bg-blue-400" /> Strategy {p && fmtMoney(p.equity)}</span>
+        <span className="flex items-center gap-1.5"><i className="h-0.5 w-3 bg-violet-400" /> Buy &amp; hold {p && fmtMoney(p.benchmark)}</span>
         <span className="text-destructive">Drawdown {p && pct(p.drawdown_pct)}</span>
         {p && <span className="text-muted-foreground">{p.date} · {p.open_positions ?? 0} open · {Math.round(p.invested_pct ?? 0)}% invested</span>}
       </div>

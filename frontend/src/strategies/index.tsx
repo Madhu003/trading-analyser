@@ -12,9 +12,10 @@
 import type { ComponentType } from 'react'
 import type { IconType } from 'react-icons'
 import { Horizon, StrategyId } from '@/constants'
-import { LuActivity, LuBitcoin, LuChartSpline, LuLayoutDashboard, LuPiggyBank, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
+import { LuActivity, LuBitcoin, LuChartSpline, LuGlobe, LuLayoutDashboard, LuPiggyBank, LuSlidersHorizontal, LuTrendingUp } from 'react-icons/lu'
 import { CryptoBacktestPage, CryptoRulesPage, CryptoTodayPage } from '../pages/CryptoPages'
 import { DcaBacktest, DcaDashboard, DcaRules } from '../pages/DcaPages'
+import { UsBacktestPage, UsDashboard, UsRulesPage } from '../pages/UsPages'
 import EmaBacktestPage from '../pages/EmaBacktestPage'
 import EmaRulesPage from '../pages/EmaRulesPage'
 import { Backtest, Dashboard as BreakoutDashboard, RunButton, StrategySettings } from './breakout/pages'
@@ -111,6 +112,17 @@ export const STRATEGIES: Strategy[] = [
     blurb: 'The lowest-risk plan: the same ₹ amount of BTC / ETH every week, whatever the price, tracked at live prices.',
     trades: 'BTC / ETH · fixed ₹ on a schedule · no leverage',
     pages: pages({ dashboard: DcaDashboard, backtest: DcaBacktest, rules: DcaRules }),
+  },
+  {
+    id: StrategyId.Us,
+    name: 'US stocks (Upstox)',
+    short: 'US',
+    icon: LuGlobe,
+    horizon: Horizon.Positional,
+    badge: 'border-indigo-500/40 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
+    blurb: 'Four long-only US stock systems on Upstox: 52-week breakout, dual momentum, opening range and RSI(2). Paper money by default.',
+    trades: 'US stocks and ETFs · long only · no leverage · paper by default',
+    pages: pages({ dashboard: UsDashboard, backtest: UsBacktestPage, rules: UsRulesPage }),
   },
 ]
 

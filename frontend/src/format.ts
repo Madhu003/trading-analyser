@@ -64,3 +64,15 @@ export const price = (v: Num | string): string => {
   const d = a >= 100 ? 2 : a >= 1 ? 3 : a >= 0.01 ? 4 : a >= 0.0001 ? 6 : 8
   return n.toLocaleString('en-IN', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })
 }
+
+/** US market time is always shown as Eastern Time with an explicit "ET" (never the browser's zone). */
+const ET = 'America/New_York'
+export const etStamp = (v: string | null | undefined): string => {
+  if (!v) return '—'
+  const s = String(v)
+  const d = new Date(HAS_ZONE.test(s) || s.length <= 10 ? s : `${s}+05:30`)
+  return Number.isNaN(d.getTime()) ? s : `${d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: ET })} ET`
+}
+const usdFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
+export const usd = (v: Num): string => (v == null ? '—' : usdFmt.format(v))
+export const pnlUsd = (v: Num): string => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '-' : ''}${usdFmt.format(Math.abs(v))}`)

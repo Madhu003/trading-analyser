@@ -1083,3 +1083,71 @@ export interface DcaBacktest {
   days: number; amount_inr: number; frequency: string
   symbols: Record<string, { buys: number; invested: number; value: number; pnl: number; pnl_pct: number; lump_sum_pct: number; worst_pct: number; from: string | null }>
 }
+
+// ── US stocks (Upstox) ──────────────────────────────────────────────────────
+export type UsSystemId = 'us_52w' | 'us_dual' | 'us_orb' | 'us_rsi2'
+export interface UsSummary { positions: number; value_usd: number; pnl_usd: number }
+export interface UsSystem {
+  id: UsSystemId | string
+  label: string
+  about: string
+  kind: 'swing' | 'rotation' | 'intraday' | 'meanrev'
+  defaults: Record<string, unknown>
+  config: Record<string, unknown>
+  running: boolean
+  mode: 'paper' | 'live' | null
+  started_at: string | null
+  last_run: string | null
+  next_run: string | null
+  summary: UsSummary
+}
+export interface UsHolding { symbol: string; qty: number; avg: number; last: number | null; value: number | null; pnl: number | null }
+export interface UsOverview {
+  app_mode: 'paper' | 'live'
+  connection: { upstox: boolean; us_activated: boolean | null; data: { ok: boolean; last_error: string | null; last_ok: string | null } }
+  market: { open: boolean; holiday: boolean | null; checked_at: string }
+  systems: UsSystem[]
+  paper: { cash: number; equity: number; holdings: UsHolding[] }
+  live: { funds: Record<string, unknown> | null; holdings: UsHolding[] | null }
+}
+export interface UsEvent { time: string; level: 'info' | 'trade' | 'warn' | 'error'; symbol?: string | null; message: string }
+export interface UsPosition { symbol: string; qty: number; entry: number; last: number | null; pnl: number | null; opened_at: string | null; stop?: number | null; target?: number | null }
+export interface UsOrder { time: string; symbol: string; side: 'BUY' | 'SELL'; qty: number; price: number | null; status: string; mode: 'paper' | 'live' }
+export interface UsDetail {
+  system: UsSystem
+  events: UsEvent[]
+  positions: UsPosition[]
+  orders: UsOrder[]
+  watch: Record<string, unknown>[]
+  last_decision: Record<string, unknown> | null
+}
+export interface UsScan {
+  as_of: string
+  buys: { symbol: string; ref_price: number; usd: number; reason: string }[]
+  sells: { symbol: string; reason: string }[]
+  watch: { symbol: string; dist_pct: number; candidate: boolean }[]
+}
+export interface UsPreviewRequest { config: Record<string, unknown>; live: boolean; capital_usd: number }
+export interface UsPreview {
+  mode: 'paper' | 'live'
+  checks: { check: string; ok: boolean; blocking: boolean; detail: string }[]
+  steps: string[]
+  blocked_by: string[]
+  confirm_token?: string
+  expires_in?: number
+}
+export interface UsBacktestRequest { system: string; config: Record<string, unknown>; symbols: string[]; years: number; start_cash: number }
+export interface UsBacktestResult {
+  system: string
+  from: string
+  to: string
+  symbols: string[]
+  trades: Record<string, unknown>[]
+  equity: { t: string; v: number }[]
+  metrics: {
+    return_pct: number | null; cagr_pct: number | null; max_drawdown_pct: number | null; trades: number; win_rate_pct: number | null
+    profit_factor: number | null; avg_hold_days: number | null; fees_paid: number | null; exposure_pct: number | null
+    final_equity: number | null; buy_hold: number | null
+  }
+  cfg: Record<string, unknown>
+}

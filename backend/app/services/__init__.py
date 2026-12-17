@@ -15,3 +15,4 @@ from .trading import TradingService  # noqa: F401
 from .autopilot import AutoPilotService, IndexService  # noqa: F401
 from .wealth import WealthService  # noqa: F401
 from .crypto import CryptoService  # noqa: F401
+from .us import UsService  # noqa: F401
