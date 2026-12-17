@@ -38,5 +38,5 @@ def test_expired_or_old_intraday_position_is_closed_but_a_live_carry_forward_one
     kept = repos.options.add(_row(expiry="2999-01-01", product="D", trading_symbol="NIFTY FUTURE-DATED"))
     assert svc.sync() == 1
     p = repos.options.get(stale)
-    assert p["status"] == "CLOSED" and "No longer in Upstox" in p["note"]
+    assert p["status"] == "CLOSED" and ("No longer in Upstox" in p["note"] or "expired" in p["note"])
     assert repos.options.get(kept)["status"] == "OPEN"

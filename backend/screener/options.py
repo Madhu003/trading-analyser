@@ -159,9 +159,18 @@ class OptionOrderService:
         todo = self.active()
         if not todo:
             return 0
-        broker = Broker(self.s)
         now = now_ist().isoformat(timespec="seconds")
         changed = 0
+        today = now_ist().date().isoformat()
+        for p in list(todo):        # an expired contract is gone whatever Upstox says (and needs no Upstox login to know)
+            if p["status"] == OptStatus.OPEN and p.get("expiry") and str(p["expiry"])[:10] < today:
+                self.repos.options.update(p["id"], status=OptStatus.CLOSED, closed_at=now, updated_at=now,
+                                          note="Contract expired — exit price unknown, check Upstox Reports")
+                todo.remove(p)
+                changed += 1
+        if not todo:
+            return changed
+        broker = Broker(self.s)
         positions = None
         for p in todo:
             if p["status"] == OptStatus.PENDING and p["entry_order_id"]:
