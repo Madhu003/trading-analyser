@@ -195,7 +195,22 @@ class OptionOrderService:
                     price = (sum(t["qty"] * t["price"] for t in sells) / qty) if qty else (mine.get("last_price") or 0)
                     self._close(p, float(price), "Closed outside the app (or Upstox auto square-off)", now)
                     changed += 1
+                elif mine is None and self._gone_from_broker(p):
+                    # not in Upstox any more: an intraday buy from an earlier day was squared off, or the contract expired
+                    self.repos.options.update(p["id"], status=OptStatus.CLOSED, closed_at=now, updated_at=now,
+                                              note="No longer in Upstox (expired or squared off) — exit price unknown, check Upstox Reports")
+                    changed += 1
         return changed
+
+    @staticmethod
+    def _gone_from_broker(p: dict) -> bool:
+        """An OPEN position Upstox no longer lists can't still be open: its contract expired, or it was an intraday
+        buy from an earlier day (Upstox squares those off). Carry-forward (NRML) positions that haven't expired are kept."""
+        today = now_ist().date().isoformat()
+        if p.get("expiry") and str(p["expiry"])[:10] < today:
+            return True
+        opened = str(p.get("opened_at") or p.get("created_at") or "")[:10]
+        return p.get("product") == Upstox.PRODUCT_INTRADAY and bool(opened) and opened < today
 
     def _close(self, p: dict, exit_price: float, reason: str, now: str) -> None:
         from .autopilot import charges_for
