@@ -16,9 +16,9 @@ export const GLOSSARY: Record<string, string> = {
   // sizing
   sizing: 'Fixed ₹ per stock: same rupee amount in every stock (the LearnApp way: ₹5,000 each from ₹1,00,000). % risk: size so that hitting the stop loses a fixed % of capital.',
   capital_per_stock: 'Money put into each stock. Quantity = this amount ÷ share price, rounded down.',
-  qty: 'Number of shares to buy = capital per stock ÷ price (rounded down). 0 means one share costs more than the per-stock budget.',
+  qty: 'Number of shares to buy = capital per stock ÷ price (rounded down). 0 means one share costs more than the per-stock budget (you can still buy it by hand: 1 share, editable).',
   investment: 'Quantity × price: the money this trade needs.',
-  price_gt_budget: 'One share costs more than your capital per stock, so the system can’t buy it. Raise capital per stock to include it.',
+  price_gt_budget: 'One share costs more than your capital per stock, so the system won’t buy it. You can still buy it by hand from Manual trade (1 share by default, editable); raise capital per stock to include it automatically.',
   max_positions: 'Most stocks held at once (20 in the LearnApp system). New signals are skipped while the portfolio is full.',
   risk_pct: 'Only for % risk sizing: the % of capital you lose if the stop-loss is hit.',
   cost: 'Brokerage + STT + exchange charges + slippage, charged on every buy and every sell.',

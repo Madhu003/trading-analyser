@@ -14,6 +14,10 @@ import { ToneBadge } from './badges'
 import StockChart from '../charts/StockChart'
 import { inr, istToday, num, pct } from '../format'
 
+/** One share costs more than the per-stock budget: still buyable by hand, at 1 share, with a warning. */
+const overBudget = (r: Signal) => r.qty <= 0
+const buyQty = (r: Signal) => (overBudget(r) ? 1 : r.qty)
+
 const fmtDate = (d: string) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 
 /** `canBuy` adds the by-hand buy buttons (only the Manual trade page sets it; the system pages just show the scan). */
@@ -47,13 +51,14 @@ export default function SignalsTable({ result, canBuy = false }: { result: RunRe
     {
       key: 'action', label: <Term term="gtt">Order</Term>, sortable: false, align: 'left',
       render: (r) => (
-        <div className="flex gap-1.5">
-          <Button size="xs" variant="outline" disabled={r.qty <= 0} title="What to enter in Upstox (copy each value)"
-            onClick={(e) => { e.stopPropagation(); setPreview(r) }}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {overBudget(r) && <ToneBadge tone="warning">over budget · 1 share</ToneBadge>}
+          <Button size="xs" variant="outline" title="What to enter in Upstox (copy each value)"
+            onClick={(e) => { e.stopPropagation(); setPreview(overBudget(r) ? { ...r, qty: 1 } : r) }}>
             <LuClipboardList /> Buy preview
           </Button>
-          <Button size="xs" disabled={r.qty <= 0}
-            onClick={(e) => { e.stopPropagation(); setOrder({ action: 'BUY', symbol: r.symbol, qty: r.qty, price: r.price, stop_loss: r.stop_loss, target: r.target }) }}>
+          <Button size="xs"
+            onClick={(e) => { e.stopPropagation(); setOrder({ action: 'BUY', symbol: r.symbol, qty: buyQty(r), price: r.price, stop_loss: r.stop_loss, target: r.target }) }}>
             <LuShoppingCart /> Buy + GTT
           </Button>
         </div>
@@ -67,7 +72,7 @@ export default function SignalsTable({ result, canBuy = false }: { result: RunRe
     {
       key: 'qty', label: <Term term="qty">Qty</Term>,
       render: (r) => (r.qty > 0 ? <span className="font-semibold">{r.qty}</span>
-        : <ToneBadge tone="warning">price &gt; budget<Info term="price_gt_budget" /></ToneBadge>),
+        : <ToneBadge tone="warning">price &gt; budget ({inr(r.price)})<Info term="price_gt_budget" /></ToneBadge>),
     },
     { key: 'investment', label: <Term term="investment">Investment</Term>, render: (r) => inr(r.investment) },
     { key: 'initial_sl', label: <Term term="initial_sl">{`Initial SL ${s.stop_loss_pct}%`}</Term>, render: (r) => num(r.initial_sl) },
