@@ -57,6 +57,22 @@ class Check:
         return {"check": self.name, "ok": bool(self.ok), "blocking": bool(self.blocking), "detail": self.detail}
 
 
+# NSE equity tick sizes by price band (rupees). Each one divides the next, so a price on a coarser tick is
+# always valid on a finer one: ticks are picked for 25% above the price, in case the stock's band (set from
+# an earlier closing price) is higher than today's price suggests.
+EQUITY_TICKS = ((250, 0.01), (1_000, 0.05), (5_000, 0.10), (10_000, 0.50), (20_000, 1.00))
+
+
+def equity_tick(price: float) -> float:
+    ref = price * 1.25
+    return next((t for limit, t in EQUITY_TICKS if ref < limit), 5.00)
+
+
+def to_tick(price: float, tick: float) -> float:
+    """Nearest multiple of the tick (Upstox rejects any other price)."""
+    return round(round(price / tick) * tick, 2)
+
+
 class ConfirmationTokens:
     """One-time tokens binding a confirmation popup to exactly one previewed order."""
 
@@ -290,9 +306,11 @@ class OrderService:
             return None
 
     def _buy_plan(self, stock: Stock, qty: int, price: float, stop_loss, target, held: dict[str, int]):
+        tick = equity_tick(price)        # every GTT trigger must be a multiple of the stock's tick size
+        price = to_tick(price, tick)
         value = round(qty * price, 2)
-        stop_loss = round(float(stop_loss), 2) if stop_loss else round(price * (1 - self.s.stop_loss_pct / 100), 2)
-        target = round(float(target), 2) if target else round(price * (1 + self.s.target_pct / 100), 2)
+        stop_loss = to_tick(float(stop_loss) if stop_loss else price * (1 - self.s.stop_loss_pct / 100), tick)
+        target = to_tick(float(target) if target else price * (1 + self.s.target_pct / 100), tick)
         checks = self.guardrails.buy_checks(stock.symbol, qty, price, value, stop_loss, target, self.tool.active(), held)
         plan = {"qty": qty, "price": round(price, 2), "stop_loss": stop_loss, "target": target, "value": value,
                 "max_loss": round(qty * (stop_loss - price), 2), "potential_gain": round(qty * (target - price), 2),

@@ -189,3 +189,24 @@ def test_paper_intraday_shares_buy_and_exit(paper):
     svc.place(svc.preview_exit(pos["id"])["confirm_token"])
     done = paper.options.get(pos["id"])
     assert done["status"] == "CLOSED" and done["pnl"] == 50.0 and 0 < done["charges"] < 20, "equity charges, not option ones"
+
+
+def test_gtt_prices_are_on_the_stock_tick():
+    from screener.orders import equity_tick, to_tick
+    assert equity_tick(150) == 0.01 and equity_tick(700) == 0.05 and equity_tick(3000) == 0.10
+    assert equity_tick(7000) == 0.50 and equity_tick(15000) == 1.00 and equity_tick(38250) == 5.00
+    assert equity_tick(4500) == 0.50, "near a band edge the coarser tick is used (still a valid multiple)"
+    for price, stop, target in [(8343.0, 6911.0, 13363.2), (1800.55, 1260.385, 2880.88), (38250.0, 26775.0, 61200.0)]:
+        tick = equity_tick(price)
+        for v in (price, stop, target):
+            r = to_tick(v, tick)
+            assert abs(r / tick - round(r / tick)) < 1e-6, (v, tick, r)
+
+
+def test_buy_plan_sends_tick_multiples(paper):
+    svc = stock_service(8343.0)            # EICHERMOT-like price: Upstox wants multiples of 0.5
+    pv = svc.preview("BUY", "TCS", qty=1, price=8352.0, stop_loss=6911.0, target=13363.2, manual=True)
+    plan = pv["plan"]
+    for k in ("price", "stop_loss", "target"):
+        assert (plan[k] / 0.5) == int(plan[k] / 0.5), (k, plan[k])
+    assert plan["target"] == 13363.0 and plan["stop_loss"] == 6911.0
