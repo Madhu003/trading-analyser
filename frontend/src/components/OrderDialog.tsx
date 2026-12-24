@@ -140,6 +140,10 @@ export default function OrderDialog({ order, onClose }: { order: OrderRequest; o
 
             {preview.isPending && !pv && <p className="flex items-center gap-2 text-sm text-muted-foreground"><LuLoaderCircle className="animate-spin" /> Checking with Upstox…</p>}
             {(preview.error || place.error) && <Alert variant="destructive"><AlertDescription>{(preview.error || place.error)?.message}</AlertDescription></Alert>}
+            {pv && !pv.blocked_by?.length && pv.checks.some((c) => !c.ok && !c.blocking) && (
+              <Alert className="border-warning/50"><AlertTitle className="text-warning">Warnings</AlertTitle>
+                <AlertDescription>{pv.checks.filter((c) => !c.ok && !c.blocking).map((c) => c.check).join(', ')} — over your own limits. You can still place this order.</AlertDescription></Alert>
+            )}
             {!!pv?.blocked_by?.length && (
               <Alert variant="destructive"><AlertTitle>Blocked</AlertTitle><AlertDescription>{pv.blocked_by.join(', ')} — fix these to continue.</AlertDescription></Alert>
             )}

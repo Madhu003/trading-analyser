@@ -213,6 +213,10 @@ class UpstoxOrderExecutor:
 class OrderService:
     """Preview -> confirm -> place, plus the order log and current positions."""
 
+    # Your own limits, not technical problems: on a manual order (you confirm it yourself) a failed one is a
+    # warning and the order may still be placed. The autopilots keep them as hard stops.
+    SOFT_ON_MANUAL = frozenset({"Order value cap", "Orders today", "No duplicate", "Price unchanged", "Tool portfolio size"})
+
     def __init__(self, settings: Settings):
         from .paper import PaperAccount, PaperExecutor, TradingMode
 
@@ -244,7 +248,7 @@ class OrderService:
 
     # ------------------------------------------------------------ preview
     def preview(self, action: str, symbol: str, qty: int | None = None, price: float | None = None,
-                stop_loss: float | None = None, target: float | None = None) -> dict:
+                stop_loss: float | None = None, target: float | None = None, manual: bool = False) -> dict:
         action, symbol = action.upper(), symbol.upper()
         if action not in (Side.BUY, Side.SELL):
             raise OrderError("action must be BUY or SELL")
@@ -271,6 +275,9 @@ class OrderService:
         else:
             plan, more = self._sell_plan(stock, qty, live_price, held)
         checks += more + self.guardrails.common(symbol, action)
+        if manual:
+            checks = [Check(c.name, c.ok, False, f"{c.detail} — warning only, you can still place it")
+                      if c.name in self.SOFT_ON_MANUAL and c.blocking and not c.ok else c for c in checks]
         return self._finish(action, symbol, plan, checks)
 
     def _ltp(self, stock: Stock) -> float | None:

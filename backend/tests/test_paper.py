@@ -85,6 +85,20 @@ def test_paper_funds_are_enforced(paper):
     assert "Funds available" in pv["blocked_by"] and "confirm_token" not in pv
 
 
+def test_manual_order_value_cap_is_a_warning_but_autopilot_keeps_it(paper):
+    svc = stock_service(1000.0)
+    svc.s.max_order_value = 6_000
+    auto = svc.preview("BUY", "TCS", qty=8, price=1000.0, stop_loss=900.0, target=1200.0)    # ₹8,000 > ₹6,000 cap
+    assert "Order value cap" in auto["blocked_by"] and "confirm_token" not in auto, "autopilot callers stay strict"
+    pv = svc.preview("BUY", "TCS", qty=8, price=1000.0, stop_loss=900.0, target=1200.0, manual=True)
+    cap = next(c for c in pv["checks"] if c["check"] == "Order value cap")
+    assert not cap["ok"] and not cap["blocking"] and "warning" in cap["detail"]
+    assert pv["blocked_by"] == [] and pv["confirm_token"]
+    # a technical problem still blocks a manual order: not enough money
+    big = svc.preview("BUY", "TCS", qty=200, price=1000.0, stop_loss=900.0, target=1200.0, manual=True)
+    assert big["blocked_by"] == ["Funds available"]
+
+
 def test_preview_from_other_mode_is_refused(repos, universe):
     svc = stock_service(1000.0)       # live
     svc.guardrails.funds = lambda v: Check("Funds available", True, True, "fake")

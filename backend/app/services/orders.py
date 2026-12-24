@@ -22,7 +22,7 @@ class OrdersAppService:
 
     def preview(self, action: str, symbol: str, qty, price, stop_loss, target) -> dict:
         try:
-            return self.orders.preview(action, symbol, qty, price, stop_loss, target)
+            return self.orders.preview(action, symbol, qty, price, stop_loss, target, manual=True)
         except (OrderError, RuntimeError) as exc:
             raise BadRequest(str(exc))
 
