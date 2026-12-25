@@ -172,6 +172,8 @@ class ToolPosition(Base):
     updated_at: Mapped[str | None] = mapped_column(String)
     strategy: Mapped[str | None] = mapped_column(String, default="52w")
     mode: Mapped[str | None] = mapped_column(String, default="live")       # live | paper
+    trail_gap: Mapped[float | None] = mapped_column(Float)                 # trailing stop-loss gap (₹ below the peak)
+    peak: Mapped[float | None] = mapped_column(Float)                      # highest price since the buy (paper trailing)
 
 
 class OptionPosition(Base):
@@ -209,6 +211,7 @@ class OptionPosition(Base):
     segment: Mapped[str | None] = mapped_column(String, default="option")  # option | equity (intraday shares)
     plan_id: Mapped[int | None] = mapped_column(Integer, index=True)        # set when the day-plan autopilot traded it
     exit_wanted: Mapped[str | None] = mapped_column(String)                 # autopilot: why it should be sold (retried)
+    peak: Mapped[float | None] = mapped_column(Float)                       # highest price since the buy (trailing stop)
 
 
 class DayPlan(Base):

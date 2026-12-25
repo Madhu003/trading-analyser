@@ -115,6 +115,14 @@ def orb_signal(df, cfg: "PlanConfig", inst: dict, now: datetime) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────── the plan
+def trailing_stop(entry: float, peak: float, stop_pct: float, trail_pct: float) -> tuple[float, bool]:
+    """The stop now: the fixed stop below the entry, raised to trail_pct below the highest price since the buy
+    once that is higher. Returns (stop, whether the trailing part is the one in force)."""
+    fixed = entry * (1 - stop_pct / 100)
+    trailed = peak * (1 - trail_pct / 100) if trail_pct > 0 else 0.0
+    return (trailed, True) if trailed > fixed else (fixed, False)
+
+
 @dataclass
 class PlanConfig:
     system: str = "ema"               # ema = 9/21 EMA crossover, orb = opening range breakout (plans of different systems run side by side)
@@ -131,6 +139,8 @@ class PlanConfig:
     target_pct: float = 2.0           # shares: % above the buy price (0 = off, exit on the opposite signal)
     option_stop_pct: float = 25.0     # options: % of the premium
     option_target_pct: float = 50.0
+    trail_pct: float = 1.0            # shares: trailing stop, % below the highest price since the buy (0 = off)
+    option_trail_pct: float = 25.0    # options: trailing stop, % below the highest premium since the buy (0 = off)
     option_offset: int = 0            # 0 = ATM, 1 = one strike out of the money ...
     option_expiry: str = "nearest"
     start_time: str = "09:30"         # first entry (skip the opening volatility)
@@ -153,7 +163,8 @@ class PlanConfig:
         try:
             self.fast, self.slow, self.max_positions, self.max_trades, self.option_offset, self.orb_minutes = (
                 int(self.fast), int(self.slow), int(self.max_positions), int(self.max_trades), int(self.option_offset), int(self.orb_minutes))
-            for name in ("budget", "max_loss", "stop_loss_pct", "target_pct", "option_stop_pct", "option_target_pct"):
+            for name in ("budget", "max_loss", "stop_loss_pct", "target_pct", "option_stop_pct", "option_target_pct",
+                         "trail_pct", "option_trail_pct"):
                 setattr(self, name, float(getattr(self, name)))
         except (TypeError, ValueError):
             raise ValueError("numbers in the plan must be numbers")
@@ -191,6 +202,10 @@ class PlanConfig:
             errs.append("stop-loss for shares must be between 0 and 10 %")
         if not 0 < self.option_stop_pct <= 80:
             errs.append("stop-loss for options must be between 0 and 80 %")
+        if not 0 <= self.trail_pct <= 10:
+            errs.append("trailing stop for shares must be 0 (off) to 10 %")
+        if not 0 <= self.option_trail_pct <= 80:
+            errs.append("trailing stop for options must be 0 (off) to 80 %")
         if self.target_pct < 0 or self.option_target_pct < 0:
             errs.append("targets can't be negative")
         if self.option_expiry not in ("nearest", "next"):
@@ -447,6 +462,10 @@ class AutoPilot:
         steps += [
             f"Up to {cfg.max_positions} positions at once, about ₹{cfg.per_trade:,.0f} each (budget ₹{cfg.budget:,.0f}); at most {cfg.max_trades} trades today",
             f"Stop-loss {cfg.stop_loss_pct:g}% / target {cfg.target_pct:g}% on shares, {cfg.option_stop_pct:g}% / {cfg.option_target_pct:g}% on option premium",
+            "Trailing stop: " + ", ".join(x for x in (
+                f"shares {cfg.trail_pct:g}% below their high" if cfg.trail_pct else "",
+                f"options {cfg.option_trail_pct:g}% below their high" if cfg.option_trail_pct else "") if x) if (cfg.trail_pct or cfg.option_trail_pct)
+            else "Trailing stop: off",
             f"No new trades after {cfg.last_entry_time}; everything is sold at {cfg.squareoff_time}",
             f"If today's loss reaches ₹{cfg.max_loss:,.0f}, it sells everything and stops",
             "You can pause it or stop it (sell everything) at any time",
@@ -560,10 +579,16 @@ class AutoPilot:
             price, entry = ltp.get(p["instrument_key"]), float(p.get("entry_price") or 0)
             if not price or not entry:
                 continue
-            sl, tgt = (cfg.stop_loss_pct, cfg.target_pct) if p["segment"] == SEG_EQUITY else (cfg.option_stop_pct, cfg.option_target_pct)
+            equity = p["segment"] == SEG_EQUITY
+            sl, tgt = (cfg.stop_loss_pct, cfg.target_pct) if equity else (cfg.option_stop_pct, cfg.option_target_pct)
+            trail = cfg.trail_pct if equity else cfg.option_trail_pct
+            peak = max(float(p.get("peak") or entry), price)
+            if peak != p.get("peak"):
+                self.repos.options.update(p["id"], peak=peak)
+            stop, trailing = trailing_stop(entry, peak, sl, trail)
             reason = p.get("exit_wanted")
-            if not reason and price <= entry * (1 - sl / 100):
-                reason = f"Stop-loss ({sl:g}%)"
+            if not reason and price <= stop:
+                reason = (f"Trailing stop ({trail:g}% below the high {peak:,.2f})" if trailing else f"Stop-loss ({sl:g}%)")
             elif not reason and tgt and price >= entry * (1 + tgt / 100):
                 reason = f"Target ({tgt:g}%)"
             if reason:

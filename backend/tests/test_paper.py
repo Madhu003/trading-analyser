@@ -210,3 +210,59 @@ def test_buy_plan_sends_tick_multiples(paper):
     for k in ("price", "stop_loss", "target"):
         assert (plan[k] / 0.5) == int(plan[k] / 0.5), (k, plan[k])
     assert plan["target"] == 13363.0 and plan["stop_loss"] == 6911.0
+
+
+def test_buy_plan_trailing_gap_defaults_and_limits(paper):
+    svc = stock_service(1000.0)
+    pv = svc.preview("BUY", "TCS", qty=2, price=1000.0, stop_loss=700.0, target=1600.0, manual=True)
+    assert pv["plan"]["trailing_gap"] == 300.0, "default: the stop trails at its own starting distance"
+    assert "trailing" in " ".join(pv["steps"]).lower() or pv["mode"] == "paper"
+    off = svc.preview("BUY", "TCS", qty=2, price=1000.0, stop_loss=700.0, target=1600.0, manual=True, trail_pct=0)
+    assert off["plan"]["trailing_gap"] == 0
+    tight = svc.preview("BUY", "TCS", qty=2, price=1000.0, stop_loss=700.0, target=1600.0, manual=True, trail_pct=1)
+    assert "Trailing stop-loss" in tight["blocked_by"], "₹10 < 10% of ₹300 (Upstox minimum)"
+    ok = svc.preview("BUY", "TCS", qty=2, price=1000.0, stop_loss=700.0, target=1600.0, manual=True, trail_pct=10)
+    assert ok["plan"]["trailing_gap"] == 100.0 and not ok["blocked_by"]
+
+
+def test_paper_trailing_stop_exit(paper):
+    from screener.paper import PaperBook
+    svc = stock_service(1000.0)
+    pv = svc.preview("BUY", "TCS", qty=2, price=1000.0, stop_loss=700.0, target=1600.0, manual=True, trail_pct=10)
+    svc.place(pv["confirm_token"])
+    assert PaperBook(paper).check_exits({"TCS": 1200.0}) == []        # new high: stop now 1,100
+    out = PaperBook(paper).check_exits({"TCS": 1090.0})
+    assert out and out[0]["reason"] == "TSL Hit" and out[0]["pnl"] == 200.0, out
+
+
+def test_gtt_carries_trailing_gap():
+    from screener.orders import UpstoxOrderExecutor
+    sent = {}
+
+    class Rule:
+        def __init__(self, **kw):
+            self.kw = kw
+
+    class Sdk:
+        GttRule = Rule
+
+        @staticmethod
+        def GttPlaceOrderRequest(**kw):
+            sent.update(kw)
+            return kw
+
+        class OrderApiV3:
+            def __init__(self, api):
+                pass
+
+            def place_gtt_order(self, body):
+                return None
+
+    class Client:
+        def connect(self):
+            return Sdk, None
+
+    UpstoxOrderExecutor(Client()).buy_with_gtt({"qty": 1, "instrument_key": "NSE_EQ|X", "price": 1000.0, "target": 1600.0,
+                                                "stop_loss": 700.0, "trailing_gap": 300.0})
+    legs = {r.kw["strategy"]: r.kw for r in sent["rules"]}
+    assert legs["STOPLOSS"]["trailing_gap"] == 300.0 and legs["TARGET"].get("trailing_gap") is None

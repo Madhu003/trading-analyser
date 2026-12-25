@@ -255,6 +255,8 @@ class Trade:
     reason: str = ""
     pnl: float = 0.0
     fees: float = 0.0
+    initial_stop: float = 0.0         # the stop at entry (a stop above it, for a LONG, is the trailing stop)
+    best: float = 0.0                 # best price since entry (highest high / lowest low)
 
     def to_dict(self) -> dict:
         f = lambda x, n: round(float(x), n)  # noqa: E731 — plain floats (JSON), not numpy
@@ -316,16 +318,26 @@ def backtest(df: pd.DataFrame, cfg: CryptoConfig, capital: float = 10_000.0, tra
             qty = min(qty, equity * cfg.leverage / px)
             if qty > 0:
                 stop = px - stop_dist if side == "LONG" else px + stop_dist
-                pos = Trade(side, times[i], px, qty, stop, fees=px * qty * fee)
+                pos = Trade(side, times[i], px, qty, stop, fees=px * qty * fee, initial_stop=stop, best=px)
                 cash -= pos.fees
         pending_entry = None
 
         # 2. during the bar: the exchange-side stop-loss
         if pos is not None:
+            kind = "Stop-loss" if pos.stop == pos.initial_stop else "Trailing stop"
             if pos.side == "LONG" and lo[i] <= pos.stop:
-                close(i, min(o[i], pos.stop), "Stop-loss" + (" (gap)" if o[i] < pos.stop else ""))
+                close(i, min(o[i], pos.stop), kind + (" (gap)" if o[i] < pos.stop else ""))
             elif pos.side == "SHORT" and h[i] >= pos.stop:
-                close(i, max(o[i], pos.stop), "Stop-loss" + (" (gap)" if o[i] > pos.stop else ""))
+                close(i, max(o[i], pos.stop), kind + (" (gap)" if o[i] > pos.stop else ""))
+        # trailing stop: this bar's extreme moves the stop for the NEXT bars (never for the bar itself — no look-ahead)
+        if pos is not None and cfg.trail_mult > 0:
+            gap = cfg.trail_mult * abs(pos.entry - pos.initial_stop)
+            if pos.side == "LONG":
+                pos.best = max(pos.best, h[i])
+                pos.stop = max(pos.stop, pos.best - gap)
+            else:
+                pos.best = min(pos.best, lo[i])
+                pos.stop = min(pos.stop, pos.best + gap)
 
         # 3. at the close: signals (they act at the next open)
         if pos is not None and ((pos.side == "LONG" and down[i]) or (pos.side == "SHORT" and up[i])):
@@ -367,6 +379,7 @@ def metrics(trades: list[Trade], curve: np.ndarray, capital: float) -> dict:
         "total_trades": int(len(pnl)),
         "longs": sum(t.side == "LONG" for t in trades), "shorts": sum(t.side == "SHORT" for t in trades),
         "stop_losses": sum(t.reason.startswith("Stop") for t in trades),
+        "trailing_stops": sum(t.reason.startswith("Trailing") for t in trades),
         "fees_pct_of_capital": round(float(sum(t.fees for t in trades)) / capital * 100, 2),
     }
 

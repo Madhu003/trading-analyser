@@ -43,16 +43,18 @@ export interface OrderRequest {
 
 export default function OrderDialog({ order, onClose }: { order: OrderRequest; onClose: () => void }) {
   const [qty, setQty] = useState<number | ''>(order.qty ?? '')
+  const [trail, setTrail] = useState<number | ''>('')        // '' = trail at the stop's own distance
   const [ack, setAck] = useState(false)
   const [typed, setTyped] = useState('')
   const [secondsLeft, setSecondsLeft] = useState(0)
   const preview = usePreviewOrder()
   const place = usePlaceOrder()
 
-  const check = (q: number | '') => {
+  const check = (q: number | '', t: number | '' = trail) => {
     setAck(false)
     setTyped('')
-    preview.mutate({ ...order, qty: q === '' ? null : Number(q) }, { onSuccess: (p) => setSecondsLeft(p.expires_in || 0) })
+    preview.mutate({ ...order, qty: q === '' ? null : Number(q), trail_pct: t === '' ? null : Number(t) },
+      { onSuccess: (p) => setSecondsLeft(p.expires_in || 0) })
   }
   useEffect(() => { check(qty) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -108,6 +110,19 @@ export default function OrderDialog({ order, onClose }: { order: OrderRequest; o
                 <Field label="Target" term="target" className="text-success">{num(p.target)}</Field>
                 <Field label="Max loss" term="max_loss" className="text-destructive">{inr(p.max_loss)}</Field>
                 <Field label="If target hit" term="potential_gain" className="text-success">{inr(p.potential_gain)}</Field>
+                <div className="col-span-2 space-y-1 rounded-lg border bg-muted/30 px-3 py-2 sm:col-span-3">
+                  <Label htmlFor="trail" className="text-xs text-muted-foreground">Trailing stop-loss % (blank = same as the stop, 0 = off)</Label>
+                  <div className="flex items-center gap-1.5">
+                    <Input id="trail" type="number" min="0" step="1" inputMode="decimal" value={trail} placeholder={p.trail_pct ? String(p.trail_pct) : ''}
+                      onChange={(e) => setTrail(e.target.value === '' ? '' : Number(e.target.value))} className="h-8 w-24" />
+                    <Button variant="outline" size="icon-sm" onClick={() => check(qty, trail)} disabled={preview.isPending} aria-label="Re-check trailing stop">
+                      <LuRefreshCw className={preview.isPending ? 'animate-spin' : ''} />
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      {p.trailing_gap ? `stop moves up with the price, ${inr(p.trailing_gap)} below its high (Upstox GTT)` : 'stop stays fixed'}
+                    </span>
+                  </div>
+                </div>
               </>}
               {!buy && p.avg_price != null && <>
                 <Field label="Avg buy price">{num(p.avg_price)}</Field>

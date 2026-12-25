@@ -74,10 +74,32 @@ def test_stop_loss_and_gap_fill():
     crash = candles(np.r_[df["close"].to_numpy(), last * 1.001, last * 0.80, last * 0.79])
     i = len(df) + 1                                       # the candle after the entry candle OPENS far below the stop
     crash.loc[i, ["open", "high"]] = last * 0.81, last * 0.815
-    r = backtest(crash, CryptoConfig(strategy="ema", timeframe="1h"), 10_000)
+    r = backtest(crash, CryptoConfig(strategy="ema", timeframe="1h", trail_mult=0), 10_000)
     t = next(t for t in r["trades"] if t["entry_time"] == crash["time"].iloc[len(df)].isoformat())
     assert t["reason"].startswith("Stop-loss") and "gap" in t["reason"]
     assert t["exit"] < t["stop"]
+
+
+def test_trailing_stop_locks_in_a_rise():
+    c = np.r_[uptrend_with_pullbacks(700)]
+    df = cut_at_last(candles(c), "long_entry")
+    last = df["close"].iloc[-1]
+    path = [last * (1 + 0.01 * k) for k in range(1, 16)] + [last * 1.15 * 0.9]   # +15 %, then a 10 % drop
+    run = lambda m: backtest(candles(np.r_[df["close"].to_numpy(), path]), CryptoConfig(strategy="ema", timeframe="1h", trail_mult=m), 10_000)
+    entry_t = candles(np.r_[df["close"].to_numpy(), path])["time"].iloc[len(df)].isoformat()
+    trailed = next(t for t in run(1.0)["trades"] if t["entry_time"] == entry_t)
+    assert trailed["reason"].startswith("Trailing stop") and trailed["exit"] > trailed["entry"], trailed
+    fixed = next(t for t in run(0)["trades"] if t["entry_time"] == entry_t)
+    assert not fixed["reason"].startswith("Trailing"), "trail_mult 0 = the old fixed stop"
+
+
+def test_trailing_stop_only_tightens():
+    from crypto.risk import trailing_stop
+    assert trailing_stop("LONG", best=110, gap=5, cur=100, pstep=0.01) == 105
+    assert trailing_stop("LONG", best=104, gap=5, cur=100, pstep=0.01) is None, "99 would loosen it"
+    assert trailing_stop("LONG", best=105.05, gap=5, cur=100, pstep=0.01) is None, "too small a move to bother the exchange"
+    assert trailing_stop("SHORT", best=90, gap=5, cur=100, pstep=0.01) == 95
+    assert trailing_stop("SHORT", best=96, gap=5, cur=100, pstep=0.01) is None
 
 
 # ─────────────────────────────────────────────────────────────── the bot

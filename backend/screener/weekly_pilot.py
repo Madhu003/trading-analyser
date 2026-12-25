@@ -137,7 +137,8 @@ class WeeklyPilot:
         summary = [
             f"Every week (first market tick from 09:30 IST) it scans NIFTY 100 and buys fresh 52-week breakouts — {money}",
             f"₹{cfg.per_stock:,.0f} per stock, at most {cfg.max_stocks} stocks and ₹{cfg.budget:,.0f} invested at once",
-            f"Each buy gets a stop-loss −{self.s.stop_loss_pct:g}% and target +{self.s.target_pct:g}%"
+            f"Each buy gets a stop-loss −{self.s.stop_loss_pct:g}% that trails (it moves up with the price, staying the same distance "
+            f"below its high) and a target +{self.s.target_pct:g}%"
             + ("" if paper else " as an Upstox GTT"),
             f"Stops buying if the plan's loss reaches ₹{cfg.max_loss:,.0f}; first scan runs on the next market tick",
             "Pause, or stop & sell everything it bought, any time",

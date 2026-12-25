@@ -127,9 +127,17 @@ class PaperBook:
             if p["status"] != ToolStatus.OPEN or not ltp:
                 continue
             entry = float(p.get("fill_price") or p.get("plan_price") or 0)
+            stop, reason_sl = float(p.get("stop_loss") or 0), ExitReason.SL_HIT
+            if p.get("trail_gap"):                      # trailing stop-loss: follows the highest price, never moves down
+                peak = max(float(p.get("peak") or entry), ltp)
+                if peak != p.get("peak"):
+                    self.repos.tool_positions.update(p["id"], peak=peak)
+                trailed = round(peak - float(p["trail_gap"]), 2)
+                if trailed > stop:
+                    stop, reason_sl = trailed, ExitReason.TSL_HIT
             hit = None
-            if p.get("stop_loss") and ltp <= float(p["stop_loss"]):
-                hit = (ExitReason.SL_HIT, float(p["stop_loss"]) if ltp >= float(p["stop_loss"]) * 0.98 else ltp)
+            if stop and ltp <= stop:
+                hit = (reason_sl, stop if ltp >= stop * 0.98 else ltp)
             elif p.get("target") and ltp >= float(p["target"]):
                 hit = (ExitReason.TGT_HIT, float(p["target"]))
             if hit:

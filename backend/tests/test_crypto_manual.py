@@ -88,3 +88,19 @@ def test_api_routes(client, monkeypatch):
     r = client.post("/api/crypto/manual/preview", json={"symbol": "BTCUSDT", "side": "LONG", "margin": 3000, "leverage": 2, "stop_loss_pct": 2})
     assert r.status_code == 200, r.text
     assert client.post("/api/crypto/manual/place", json={"confirm_token": "bad"}).status_code == 422
+
+
+def test_paper_trailing_stop_follows_the_price_and_closes(repos):
+    """A LONG opened by hand with a 2% trailing stop: the stop follows the best price, then the drop closes it."""
+    prices = {"BTCUSDT": 100.0}
+    m = ManualCrypto(repos, ORDER_MODE_PAPER, StateStore(repos), price=lambda s: prices[s])
+    pv = m.preview_open({"symbol": "BTCUSDT", "side": "LONG", "margin": 5000, "leverage": 1, "stop_loss_pct": 3, "trail_pct": 2})
+    assert not pv["blocked_by"], pv["checks"]
+    m.place_open(pv["confirm_token"])
+    prices["BTCUSDT"] = 110.0
+    assert m.trail_stops() == ["BTCUSDT"]
+    pos = m.positions()["positions"][0]
+    assert float(pos["stop_loss"]) == 107.8, pos            # 2 % below 110
+    prices["BTCUSDT"] = 107.0
+    assert m.check_paper_stops() == ["BTCUSDT"]
+    assert m.positions()["positions"] == []

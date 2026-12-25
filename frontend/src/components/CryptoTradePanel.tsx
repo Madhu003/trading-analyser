@@ -59,11 +59,12 @@ export default function CryptoTradePanel({ ticket = true }: { ticket?: boolean }
 }
 
 function Ticket({ balance, mode }: { balance?: number; mode?: string }) {
-  const [form, setForm] = useState({ symbol: 'BTCUSDT', margin: 3000, leverage: 2, stop_loss_pct: 2 })
+  const [form, setForm] = useState<{ symbol: string; margin: number; leverage: number; stop_loss_pct: number; trail_pct: number | '' }>(
+    { symbol: 'BTCUSDT', margin: 3000, leverage: 2, stop_loss_pct: 2, trail_pct: '' })
   const [coins, setCoins] = useState(true)   // coin-style (buy only, 1x) or futures (long / short, leverage)
   const [pv, setPv] = useState<CryptoManualPreview | null>(null)
   const preview = useMutation({ mutationFn: api.crypto.manual.preview, onSuccess: setPv })
-  const go = (side: 'LONG' | 'SHORT') => preview.mutate({ ...form, ...(coins ? { leverage: 1 } : {}), side })
+  const go = (side: 'LONG' | 'SHORT') => preview.mutate({ ...form, trail_pct: form.trail_pct === '' ? null : form.trail_pct, ...(coins ? { leverage: 1 } : {}), side })
   return (
     <div className="space-y-3">
       <div className="inline-flex rounded-lg border p-0.5 text-sm">
@@ -80,13 +81,16 @@ function Ticket({ balance, mode }: { balance?: number; mode?: string }) {
           </button>
         ))}
       </div>
-      <div className={cn('grid gap-2', coins ? 'grid-cols-2' : 'grid-cols-3')}>
+      <div className={cn('grid gap-2', coins ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4')}>
         <div className="grid gap-1"><Label htmlFor="cm-margin">{coins ? 'Amount ₹' : 'Margin ₹'}</Label>
           <Input id="cm-margin" type="number" inputMode="numeric" min={0} step={500} value={form.margin} onChange={(e) => setForm({ ...form, margin: Number(e.target.value) })} /></div>
         {!coins && <div className="grid gap-1"><Label htmlFor="cm-lev">Leverage</Label>
           <Input id="cm-lev" type="number" inputMode="numeric" min={1} max={10} value={form.leverage} onChange={(e) => setForm({ ...form, leverage: Number(e.target.value) })} /></div>}
         <div className="grid gap-1"><Label htmlFor="cm-sl">Stop-loss %</Label>
           <Input id="cm-sl" type="number" inputMode="decimal" min={0.2} step={0.5} value={form.stop_loss_pct} onChange={(e) => setForm({ ...form, stop_loss_pct: Number(e.target.value) })} /></div>
+        <div className="grid gap-1"><Label htmlFor="cm-tsl">Trailing %</Label>
+          <Input id="cm-tsl" type="number" inputMode="decimal" min={0} step={0.5} placeholder={`${form.stop_loss_pct}`} value={form.trail_pct}
+            onChange={(e) => setForm({ ...form, trail_pct: e.target.value === '' ? '' : Number(e.target.value) })} /></div>
       </div>
       <p className="text-xs text-muted-foreground">
         {balance != null ? <>Available {inr(balance)} in the {mode === 'paper' ? 'paper' : 'Futures'} wallet · </> : null}
@@ -148,6 +152,7 @@ function ConfirmOrder({ pv, onClose }: { pv: CryptoManualPreview | null; onClose
               <dt className="text-muted-foreground">Quantity</dt><dd>{p.quantity} {pv.symbol.replace('USDT', '')} at market (~{p.price?.toLocaleString()} USDT)</dd>
               <dt className="text-muted-foreground">Margin</dt><dd>{inr(p.margin ?? 0)} · {p.leverage}x isolated</dd>
               <dt className="text-muted-foreground">Stop-loss</dt><dd>{p.stop_loss ?? '—'} ({p.stop_loss_pct}%) · max loss ≈ {inr(p.max_loss_inr ?? 0)}</dd>
+              <dt className="text-muted-foreground">Trailing</dt><dd>{p.trail_pct ? `${p.trail_pct}% behind the best price, only tightens` : 'off'}</dd>
             </dl>
           )}
           <Checks pv={pv} />

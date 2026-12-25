@@ -441,6 +441,8 @@ class CryptoBot:
                 self._protect(st, cfg, ex, held)
             if cfg.break_even_r > 0:
                 self._break_even(st, cfg, ex, held, now)
+            if cfg.trail_mult > 0:
+                self._trail(st, cfg, ex, held, now)
             self._breaker(st, cfg, ex, held, now)
 
         self.store.update(run)
@@ -491,6 +493,36 @@ class CryptoBot:
             except Exception as exc:
                 rec["be"] = True        # try once; never loop on an error
                 self.event(st, f"Couldn't move the stop to break-even: {exc}", "warn", sym)
+
+    def _trail(self, st: dict, cfg: CryptoConfig, ex, held: list[dict], now: float) -> None:
+        """Trailing stop-loss: the exchange-side stop follows the best price since entry, trail_mult × the starting stop
+        distance behind it, and only ever tightens. Checked every 30 s on 1-minute candles."""
+        for pos in held:
+            sym = str(pos["symbol"]).upper()
+            rec = (st.get("stops") or {}).get(sym)
+            if not rec or str(rec.get("side")) != str(pos.get("order_type")) or rec.get("trail_err"):
+                continue
+            try:
+                entry = float(pos.get("entry_price") or 0)
+                gap = cfg.trail_mult * abs(entry - float(rec["initial"]))
+                if entry <= 0 or gap <= 0:
+                    continue
+                c = self.fetch(sym, "1m", 60, int(now) - 300, int(now))
+                long = rec["side"] == "LONG"
+                seen = float(c["high"].max() if long else c["low"].min())
+                best = max(float(rec.get("best") or entry), seen) if long else min(float(rec.get("best") or entry), seen)
+                rec["best"] = best
+                pstep = float(ex.asset(sym).get("price_step") or 0.01)
+                new = risk.trailing_stop(rec["side"], best, gap, risk.stop_price(pos), pstep)
+                if new is None:
+                    continue
+                ex.move_stop(pos, new, pstep)
+                rec["price"] = new
+                self.event(st, f"Trailing stop moved to {_fmt(new, pstep)} (best {best:,} since entry)", "trade", sym)
+            except Exception as exc:
+                rec["trail_err"] = True     # stop trying for this position; the stop that is there stays
+                self.event(st, f"Couldn't move the trailing stop: {exc} — the current stop stays", "warn", sym)
+                self.notify(f"Crypto: trailing stop failed {sym}", f"{exc}. The current stop-loss stays in place.")
 
     def _breaker(self, st: dict, cfg: CryptoConfig, ex, held: list[dict], now: float) -> None:
         """Daily circuit breaker: realised + unrealised loss ≥ max_daily_loss_pct of the day's starting equity →

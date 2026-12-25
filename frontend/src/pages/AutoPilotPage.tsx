@@ -82,6 +82,8 @@ function ExitFields({ form, update }: FormProps) {
       <Field label="Shares: target % (0 = off)"><Num value={form.target_pct} onChange={set('target_pct')} step={0.1} /></Field>
       <Field label="Options: stop-loss % of premium"><Num value={form.option_stop_pct} onChange={set('option_stop_pct')} step={5} /></Field>
       <Field label="Options: target % of premium"><Num value={form.option_target_pct} onChange={set('option_target_pct')} step={5} /></Field>
+      <Field label="Shares: trailing stop % (0 = off)" hint="below the high since the buy"><Num value={form.trail_pct ?? 0} onChange={set('trail_pct')} step={0.1} min={0} /></Field>
+      <Field label="Options: trailing stop % (0 = off)" hint="below the premium's high"><Num value={form.option_trail_pct ?? 0} onChange={set('option_trail_pct')} step={5} min={0} /></Field>
     </div>
   )
 }
@@ -215,7 +217,7 @@ export function MobilePlanWizard({ st, form, update, reset, review, pending }: F
             <SummaryRow label="Stocks" value={picked.length > 6 ? `${picked.length} picked` : picked.map((x) => x.symbol).join(', ')} />
             <SummaryRow label="Budget" value={`${inr(Number(form.budget))} · ${form.max_positions} at once${per ? ` (≈ ${inr(per)} each)` : ''}`} />
             <SummaryRow label="Stops for the day at" value={`− ${inr(Number(form.max_loss))} loss · ${form.max_trades} trades`} />
-            <SummaryRow label="Shares exit" value={`stop ${form.stop_loss_pct}% · target ${Number(form.target_pct) ? `${form.target_pct}%` : 'off'}`} />
+            <SummaryRow label="Shares exit" value={`stop ${form.stop_loss_pct}% · trailing ${Number(form.trail_pct) ? `${form.trail_pct}%` : 'off'} · target ${Number(form.target_pct) ? `${form.target_pct}%` : 'off'}`} />
             <SummaryRow label="Signal" value={`${form.system === 'orb' ? `${form.orb_minutes} min opening range breakout` : `${form.fast}/${form.slow} EMA`} on ${String(form.timeframe).replace('m', ' min')} candles`} />
             <SummaryRow label="Time" value={`${form.start_time} – ${form.squareoff_time} (last new trade ${form.last_entry_time})`} />
           </div>

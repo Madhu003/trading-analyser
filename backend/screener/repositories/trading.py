@@ -56,7 +56,8 @@ class ToolPositionRepository(_Table):
     MODEL = ToolPosition
     COLUMNS = ["symbol", "qty", "plan_price", "fill_price", "stop_loss", "target", "gtt_id", "entry_order_id",
                "exit_order_id", "buy_order_row", "sell_order_row", "status", "exit_price", "exit_reason", "pnl",
-               "note", "outside_qty", "created_at", "opened_at", "closed_at", "updated_at", "strategy", "mode"]
+               "note", "outside_qty", "created_at", "opened_at", "closed_at", "updated_at", "strategy", "mode",
+               "trail_gap", "peak"]
 
     def all(self, mode: str | None = None) -> list[dict]:
         """Newest first. mode = live | paper (None = both; rows from before paper trading count as live)."""
@@ -84,7 +85,7 @@ class OptionPositionRepository(_Table):
     COLUMNS = ["strategy", "underlying", "instrument_key", "trading_symbol", "option_type", "strike", "expiry", "lot_size",
                "lots", "qty", "product", "signal", "signal_time", "limit_price", "entry_price", "exit_price",
                "entry_order_id", "exit_order_id", "entry_order_row", "exit_order_row", "status", "pnl", "charges", "note",
-               "created_at", "opened_at", "closed_at", "updated_at", "mode", "segment", "plan_id", "exit_wanted"]
+               "created_at", "opened_at", "closed_at", "updated_at", "mode", "segment", "plan_id", "exit_wanted", "peak"]
 
     def get(self, position_id: int) -> dict | None:
         with self.db.conn() as c:

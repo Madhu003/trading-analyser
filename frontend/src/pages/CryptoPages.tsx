@@ -43,6 +43,7 @@ const pickForm = (c: CryptoStatus['config']): CryptoForm => ({
   dry_run: c.dry_run, max_margin_inr: c.max_margin_inr, style: c.style || 'futures', max_open_positions: c.max_open_positions ?? 5,
   strategy: c.strategy || 'donchian', channel_entry: c.channel_entry ?? 40, channel_exit: c.channel_exit ?? 20, adx_min: c.adx_min ?? 20,
   st_period: c.st_period ?? 10, st_mult: c.st_mult ?? 4, mom_lookback: c.mom_lookback ?? 90, mom_enter_pct: c.mom_enter_pct ?? 3,
+  trail_mult: c.trail_mult ?? 1,
 })
 
 function Loading() {
@@ -238,6 +239,9 @@ function SettingsFields({ form, set, st, showDryRun = true, showStrategy = true 
           {form.style === 'spot' ? <Input value="1x" disabled className="h-9" /> : numIn(form.leverage, (leverage) => set({ leverage }), 1, 1, caps.max_leverage)}
         </Field>
         <Field label="Risk % per trade" info="crypto_risk">{numIn(form.risk_per_trade_pct, (risk_per_trade_pct) => set({ risk_per_trade_pct }), 0.25, 0.1, 5)}</Field>
+        <Field label="Trailing stop (× stop distance, 0 = off)">
+          {numIn(form.trail_mult ?? 1, (trail_mult) => set({ trail_mult }), 0.25, 0, 5)}
+        </Field>
         <Field label="Max open positions">
           {numIn(form.max_open_positions ?? 5, (max_open_positions) => set({ max_open_positions }), 1, 1, 50)}
         </Field>
@@ -590,7 +594,7 @@ function BacktestResult({ res }: { res: CryptoBacktest }) {
       {Object.entries(res.symbols).map(([sym, r]) => {
         const m = r.metrics
         return (
-          <Section key={sym} title={sym} description={`${dateTime(r.from).slice(0, 10)} → ${dateTime(r.to).slice(0, 10)} · ${r.bars} candles · ${m.longs} long / ${m.shorts} short · ${m.stop_losses} stop-losses`}>
+          <Section key={sym} title={sym} description={`${dateTime(r.from).slice(0, 10)} → ${dateTime(r.to).slice(0, 10)} · ${r.bars} candles · ${m.longs} long / ${m.shorts} short · ${m.stop_losses} stop-losses${m.trailing_stops ? ` · ${m.trailing_stops} trailing stops` : ''}`}>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <Stat label="Net return" value={pct(m.net_return_pct)} valueClass={tone(m.net_return_pct)} />
               <Stat label="Win rate" value={`${num(m.win_rate_pct)}%`} />

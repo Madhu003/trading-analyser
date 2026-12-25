@@ -507,6 +507,13 @@ class CryptoScheduler:
 
                         for sym in ManualCrypto(repos, ORDER_MODE_PAPER, main).check_paper_stops():
                             notify(f"Crypto (paper): stop-loss {sym}", "closed at the live price")
+                    if ((st.get("manual_trails") or {}).get("live")):      # trailing stops of live positions opened by hand
+                        from crypto.manual import ManualCrypto
+
+                        try:
+                            ManualCrypto(repos, "live", main).trail_stops()
+                        except Exception as exc:
+                            log.info("[CRYPTO] manual trailing stop: %s", exc)
                     from crypto.dca import Dca
 
                     Dca(repos).tick(notify)               # scheduled DCA buys (tracked, nothing is sent to Mudrex)

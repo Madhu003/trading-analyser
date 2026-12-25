@@ -110,6 +110,8 @@ class ManualCrypto:
             margin = float(raw.get("margin") or 0)
             lev = int(raw.get("leverage") or 1)
             sl_pct = float(raw.get("stop_loss_pct") or 0)
+            # trailing stop, % behind the best price since entry: blank = the stop-loss %, 0 = off
+            trail_pct = sl_pct if raw.get("trail_pct") in (None, "") else float(raw.get("trail_pct"))
         except (TypeError, ValueError):
             raise OrderError("Margin, leverage and stop-loss must be numbers")
         if not sym.endswith("USDT") or not sym[:-4].isalnum():
@@ -142,6 +144,9 @@ class ManualCrypto:
             Check("Funds", margin <= balance, True, f"₹{margin:,.0f} vs ₹{balance:,.2f} in the {'paper' if self.paper else 'Futures'} wallet"),
             Check("Stop-loss", 0.2 <= sl_pct <= 50, True, f"{sl_pct:g}% → {_fmt(stop, pstep) if stop else '—'} (placed on the exchange)"
                   if not self.paper else f"{sl_pct:g}% → {_fmt(stop, pstep) if stop else '—'} (watched against the live price)"),
+            Check("Trailing stop", 0 <= trail_pct <= 50, True,
+                  f"stop follows the price, {trail_pct:g}% behind the best price since entry (only ever tightens)"
+                  if trail_pct > 0 else "off — the stop stays where it is"),
             Check("Size", qty >= num("min_contract") and qty > 0 and qty * price >= num("min_notional_value"), True,
                   f"{_fmt(qty, qstep) if qty else 0} {sym[:-4]} ≈ {qty * price:,.2f} USDT (min {asset.get('min_contract')} / "
                   f"{asset.get('min_notional_value')} USDT)"),
@@ -152,6 +157,7 @@ class ManualCrypto:
             checks.append(Check("Crypto bot", False, False, f"the bot also trades {sym}: it may close this position on an opposite 9/21 crossover"))
         plan = {"symbol": sym, "side": side, "quantity": _fmt(qty, qstep) if qty else "0", "price": price, "leverage": lev,
                 "margin": round(margin, 2), "stop_loss": _fmt(stop, pstep) if stop else None, "stop_loss_pct": sl_pct,
+                "trail_pct": trail_pct,
                 "max_loss_inr": round(qty * abs(price - (stop or price)) * fx, 2)}
         return self._finish(KIND_OPEN, f"{'BUY / LONG' if side == 'LONG' else 'SELL / SHORT'}", sym, plan, checks)
 
@@ -189,6 +195,7 @@ class ManualCrypto:
                 ex.set_leverage(sym, p["leverage"], "ISOLATED")
                 res = ex.place_order(sym, {**payload, "_price": price, "_candle_time": utc_now().isoformat()})
                 st["manual_paper"]["positions"][sym]["manual"] = True
+                self._remember_trail(st, p, price)
                 self._log(st, f"{side} {p['quantity']} {sym} at ~{price:,}", "trade", sym, res)
             self.store.update(run)
             return {"ok": True, "mode": self.mode, **self.positions()}
@@ -205,8 +212,67 @@ class ManualCrypto:
         except Exception as exc:
             self.store.update(lambda st: self._log(st, f"{side} {sym} rejected: {exc}", "error", sym))
             raise OrderError(f"Mudrex rejected the order: {exc}") from exc
-        self.store.update(lambda st: self._log(st, f"{side} {p['quantity']} {sym} placed, stop {p['stop_loss']}", "trade", sym, res))
+        def done(st: dict) -> None:
+            self._remember_trail(st, p, p["price"])
+            self._log(st, f"{side} {p['quantity']} {sym} placed, stop {p['stop_loss']}"
+                          + (f", trailing {p['trail_pct']:g}%" if p.get("trail_pct") else ""), "trade", sym, res)
+        self.store.update(done)
         return {"ok": True, "mode": self.mode, "order": res}
+
+    # ------------------------------------------------------------ trailing stop-loss
+    def _remember_trail(self, st: dict, p: dict, price: float) -> None:
+        trails = st.setdefault("manual_trails", {}).setdefault(self.mode, {})
+        if p.get("trail_pct") and p.get("stop_loss"):
+            trails[p["symbol"]] = {"side": p["side"], "trail_pct": float(p["trail_pct"]), "best": float(price),
+                                   "initial": float(p["stop_loss"])}
+        else:
+            trails.pop(p["symbol"], None)
+
+    def trail_stops(self) -> list[str]:
+        """Move the stops of positions opened by hand with a trailing stop: trail_pct behind the best price since entry,
+        only ever tighter. Paper: the recorded stop; live: the Mudrex stop-loss order. Returns the symbols moved."""
+        from . import risk
+
+        st0 = self.store.load()
+        trails = ((st0.get("manual_trails") or {}).get(self.mode) or {})
+        if not self.paper:          # live: the Mudrex account is read at most every 30 s
+            if time.time() - float((st0.get("manual_trails") or {}).get("live_at") or 0) < 30:
+                return []
+            self.store.update(lambda st: st.setdefault("manual_trails", {}).update(live_at=time.time()))
+        moved = []
+        for sym, rec in list(trails.items()):
+            try:
+                ltp = self.price(sym)
+            except Exception:
+                continue
+            long = rec["side"] == "LONG"
+            best = max(float(rec["best"]), ltp) if long else min(float(rec["best"]), ltp)
+
+            def run(st: dict, sym=sym, best=best) -> None:
+                recs = (st.get("manual_trails") or {}).get(self.mode) or {}
+                r = recs.get(sym)
+                if not r:
+                    return
+                r["best"] = best
+                ex = self._paper_ex(st) if self.paper else self._live()
+                pos = ex.position(sym)
+                if not pos or str(pos.get("order_type", r["side"])).upper() != r["side"]:
+                    recs.pop(sym, None)                  # closed (or flipped): nothing left to trail
+                    return
+                pstep = float((DryRunExchange.DEFAULT_ASSET if self.paper else ex.asset(sym)).get("price_step") or 0.01)
+                new = risk.trailing_stop(r["side"], best, best * r["trail_pct"] / 100, risk.stop_price(pos), pstep)
+                if new is None:
+                    return
+                try:
+                    (ex.set_stop if self.paper else ex.move_stop)(pos, new, pstep)
+                except Exception as exc:
+                    recs.pop(sym, None)                  # don't retry every few seconds; the current stop stays
+                    self._log(st, f"couldn't move the trailing stop on {sym}: {exc} — the current stop stays", "warn", sym)
+                    return
+                moved.append(sym)
+                self._log(st, f"trailing stop on {sym} moved to {_fmt(new, pstep)} (best {best:,})", "info", sym)
+            self.store.update(run)
+        return moved
 
     # ------------------------------------------------------------ close: preview → place
     def preview_close(self, symbol: str) -> dict:
@@ -246,8 +312,10 @@ class ManualCrypto:
         """Paper stop-losses: closed when the live price crosses them (the exchange does this for real orders)."""
         if not self.paper:
             return []
+        self.trail_stops()
         st = self.store.load()
         open_ = list(((st.get("manual_paper") or {}).get("positions") or {}).values())
+        trails = ((st.get("manual_trails") or {}).get(self.mode) or {})
         hits = []
         for p in open_:
             sl = float((p.get("stoploss") or {}).get("price") or 0)
@@ -256,16 +324,18 @@ class ManualCrypto:
             except Exception:
                 continue
             if sl and ((p["order_type"] == "LONG" and ltp <= sl) or (p["order_type"] == "SHORT" and ltp >= sl)):
-                hits.append((p["symbol"], ltp))
-        for sym, ltp in hits:
-            def run(st: dict, sym=sym, ltp=ltp) -> None:
+                rec = trails.get(p["symbol"])
+                hits.append((p["symbol"], ltp, "Trailing stop" if rec and sl != float(rec["initial"]) else "Stop-loss"))
+        for sym, ltp, why in hits:
+            def run(st: dict, sym=sym, ltp=ltp, why=why) -> None:
                 ex = self._paper_ex(st)
                 pos = ex.position(sym)
                 if pos:
-                    res = ex.close_position(pos, ltp, "Stop-loss")
-                    self._log(st, f"stop-loss hit on {sym} at ~{ltp:,} · P&L ₹{res.get('pnl', 0):,.2f}", "trade", sym, res)
+                    res = ex.close_position(pos, ltp, why)
+                    ((st.get("manual_trails") or {}).get(self.mode) or {}).pop(sym, None)
+                    self._log(st, f"{why.lower()} hit on {sym} at ~{ltp:,} · P&L ₹{res.get('pnl', 0):,.2f}", "trade", sym, res)
             self.store.update(run)
-        return [s for s, _ in hits]
+        return [s for s, _, _ in hits]
 
     def reset_paper(self) -> dict:
         def run(st: dict) -> None:

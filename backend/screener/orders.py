@@ -201,7 +201,9 @@ class UpstoxOrderExecutor:
             instrument_token=plan["instrument_key"], transaction_type=Side.BUY, rules=[
                 sdk.GttRule(strategy=GttLeg.ENTRY, trigger_type=Upstox.TRIGGER_IMMEDIATE, trigger_price=plan["price"]),
                 sdk.GttRule(strategy=GttLeg.TARGET, trigger_type=Upstox.TRIGGER_IMMEDIATE, trigger_price=plan["target"]),
-                sdk.GttRule(strategy=GttLeg.STOPLOSS, trigger_type=Upstox.TRIGGER_IMMEDIATE, trigger_price=plan["stop_loss"]),
+                # trailing_gap: Upstox moves the stop up as the price rises, keeping this gap (trailing stop-loss)
+                sdk.GttRule(strategy=GttLeg.STOPLOSS, trigger_type=Upstox.TRIGGER_IMMEDIATE, trigger_price=plan["stop_loss"],
+                            trailing_gap=plan.get("trailing_gap") or None),
             ])
         resp = sdk.OrderApiV3(api).place_gtt_order(body)
         ids = (resp.data.gtt_order_ids if resp and resp.data else None) or []
@@ -264,7 +266,8 @@ class OrderService:
 
     # ------------------------------------------------------------ preview
     def preview(self, action: str, symbol: str, qty: int | None = None, price: float | None = None,
-                stop_loss: float | None = None, target: float | None = None, manual: bool = False) -> dict:
+                stop_loss: float | None = None, target: float | None = None, manual: bool = False,
+                trail_pct: float | None = None) -> dict:
         action, symbol = action.upper(), symbol.upper()
         if action not in (Side.BUY, Side.SELL):
             raise OrderError("action must be BUY or SELL")
@@ -287,7 +290,7 @@ class OrderService:
 
         held = self.held_qty()
         if action == Side.BUY:
-            plan, more = self._buy_plan(stock, int(qty or 0), live_price, stop_loss, target, held)
+            plan, more = self._buy_plan(stock, int(qty or 0), live_price, stop_loss, target, held, trail_pct)
         else:
             plan, more = self._sell_plan(stock, qty, live_price, held)
         checks += more + self.guardrails.common(symbol, action)
@@ -305,17 +308,36 @@ class OrderService:
             log.info("[ORDERS] LTP failed: %s", exc)
             return None
 
-    def _buy_plan(self, stock: Stock, qty: int, price: float, stop_loss, target, held: dict[str, int]):
+    def _buy_plan(self, stock: Stock, qty: int, price: float, stop_loss, target, held: dict[str, int], trail_pct=None):
         tick = equity_tick(price)        # every GTT trigger must be a multiple of the stock's tick size
         price = to_tick(price, tick)
         value = round(qty * price, 2)
         stop_loss = to_tick(float(stop_loss) if stop_loss else price * (1 - self.s.stop_loss_pct / 100), tick)
         target = to_tick(float(target) if target else price * (1 + self.s.target_pct / 100), tick)
         checks = self.guardrails.buy_checks(stock.symbol, qty, price, value, stop_loss, target, self.tool.active(), held)
+        gap, check = self._trailing_gap(price, stop_loss, tick, trail_pct)
+        if check:
+            checks.append(check)
         plan = {"qty": qty, "price": round(price, 2), "stop_loss": stop_loss, "target": target, "value": value,
+                "trailing_gap": gap, "trail_pct": round(gap / price * 100, 2) if gap else 0,
                 "max_loss": round(qty * (stop_loss - price), 2), "potential_gain": round(qty * (target - price), 2),
                 "instrument_key": stock.upstox_key, "name": stock.name}
         return plan, checks
+
+    def _trailing_gap(self, price: float, stop: float, tick: float, trail_pct) -> tuple[float, Check | None]:
+        """Trailing stop-loss gap in rupees. None = the stop's own distance (the stop trails at the distance it starts at);
+        0 = no trailing. Upstox needs the gap to be at least 10% of (price - stop) and, like every price, on the tick."""
+        if trail_pct is not None and float(trail_pct) <= 0:
+            return 0.0, Check("Trailing stop-loss", True, False, "off — the stop stays where it is")
+        dist = price - stop
+        if dist <= 0:
+            return 0.0, None
+        gap = dist if trail_pct is None else price * float(trail_pct) / 100
+        gap = max(tick, to_tick(gap, tick))
+        ok = gap >= 0.1 * dist - 1e-9 and gap < price
+        return gap, Check("Trailing stop-loss", ok, True,
+                          f"stop follows the price up, ₹{gap:,.2f} ({gap / price * 100:.1f}%) below the highest price since the buy"
+                          if ok else f"gap ₹{gap:,.2f} must be at least ₹{0.1 * dist:,.2f} (10% of price − stop, Upstox rule)")
 
     def _sell_plan(self, stock: Stock, qty, price: float, held: dict[str, int]):
         """Sells only the tool's own shares of this stock — never shares bought directly in Upstox."""
@@ -362,7 +384,9 @@ class OrderService:
             return []
         if action == Side.BUY:
             return [f"Upstox GTT (MULTIPLE, delivery): ENTRY buy {plan['qty']} now at market (~₹{plan['price']:,.2f})",
-                    f"STOPLOSS leg: sell all if price falls to ₹{plan['stop_loss']:,.2f}",
+                    f"STOPLOSS leg: sell all if price falls to ₹{plan['stop_loss']:,.2f}"
+                    + (f", trailing — it moves up with the price, staying ₹{plan['trailing_gap']:,.2f} below the highest price"
+                       if plan.get("trailing_gap") else ""),
                     f"TARGET leg: sell all if price reaches ₹{plan['target']:,.2f}",
                     "Whichever exit triggers first cancels the other"]
         return [f"Cancel the tool's GTT {plan.get('gtt_id') or '(none found)'}",
@@ -379,7 +403,7 @@ class OrderService:
         now = now_ist().isoformat(timespec="seconds")
         if action == Side.BUY:
             pid = self.tool.opened(symbol=symbol, qty=plan["qty"], price=plan["price"], stop_loss=plan["stop_loss"],
-                                   target=plan["target"], gtt_id=None, buy_order_row=order_row)
+                                   target=plan["target"], gtt_id=None, buy_order_row=order_row, trail_gap=plan.get("trailing_gap"))
             self.repos.tool_positions.update(pid, status=ToolStatus.OPEN, fill_price=fill["avg_price"], entry_order_id=fill["order_id"],
                                              opened_at=now, updated_at=now, note="paper: bought — stop-loss and target watched")
             row["tool_position_id"] = pid
@@ -413,7 +437,7 @@ class OrderService:
         if action == Side.BUY:
             row["tool_position_id"] = self.tool.opened(
                 symbol=symbol, qty=plan["qty"], price=plan["price"], stop_loss=plan["stop_loss"], target=plan["target"],
-                gtt_id=row.get("gtt_id"), buy_order_row=order_row)
+                gtt_id=row.get("gtt_id"), buy_order_row=order_row, trail_gap=plan.get("trailing_gap"))
         elif plan.get("position_id"):
             self.tool.selling(plan["position_id"], order_id=row.get("order_id"), sell_order_row=order_row)
         return {**row, "mode": self.mode}

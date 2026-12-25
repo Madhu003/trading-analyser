@@ -35,6 +35,23 @@ def no_network(monkeypatch):
     monkeypatch.setattr(push.MarketCalendar, "holidays", classmethod(lambda cls, year: set()))
 
 
+@pytest.fixture(autouse=True)
+def never_the_real_database(monkeypatch):
+    """Every test points the default database at a throwaway schema, so code that opens "the" database without the
+    `repos` fixture (Repositories.for_schema(None), Settings.load()) can never touch the developer's real one."""
+    import secrets
+
+    from screener.constants import Env
+    from screener.db import Database
+
+    name = f"test_{secrets.token_hex(4)}"
+    monkeypatch.setenv(Env.DB_SCHEMA, name)
+    yield
+    db = Database._instances.pop(name, None)
+    if db is not None:
+        db.drop_schema()
+
+
 @pytest.fixture
 def repos(monkeypatch):
     monkeypatch.delenv("UPSTOX_ACCESS_TOKEN", raising=False)    # tests never use a real Upstox token

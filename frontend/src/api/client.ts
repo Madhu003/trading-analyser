@@ -121,7 +121,7 @@ export const api = {
     checkCoins: (text: string) => post<CoinCheck>('/crypto/coins/check', { text }),
     manual: {
       positions: () => get<CryptoManualStatus>('/crypto/manual'),
-      preview: (body: { symbol: string; side: 'LONG' | 'SHORT'; margin: number; leverage: number; stop_loss_pct: number }) =>
+      preview: (body: { symbol: string; side: 'LONG' | 'SHORT'; margin: number; leverage: number; stop_loss_pct: number; trail_pct?: number | null }) =>
         post<CryptoManualPreview>('/crypto/manual/preview', body),
       place: (confirmToken: string) => post<CryptoManualStatus>('/crypto/manual/place', { confirm_token: confirmToken }),
       closePreview: (symbol: string) => post<CryptoManualPreview>('/crypto/manual/close/preview', { symbol }),

@@ -15,6 +15,8 @@ class PreviewRequest(BaseModel):
     price: float | None = None
     stop_loss: float | None = None
     target: float | None = None
+    # trailing stop-loss gap, % of the price (None = the stop's own distance, 0 = no trailing)
+    trail_pct: float | None = None
 
 
 class PlaceRequest(BaseModel):

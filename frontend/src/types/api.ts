@@ -316,6 +316,8 @@ export interface OrderPreviewRequest {
   price?: number | null
   stop_loss?: number | null
   target?: number | null
+  /** trailing stop-loss gap, % of the price (null = the stop's own distance, 0 = off) */
+  trail_pct?: number | null
 }
 
 /** Preview of a real (or paper) order: plan + every guardrail; confirm_token only when nothing blocks. */
@@ -334,6 +336,9 @@ export interface OrderPreview<Plan = StockOrderPlan> {
 
 export interface StockOrderPlan {
   qty: number
+  /** Upstox trailing stop-loss: ₹ the stop stays below the highest price since the buy (0 = no trailing) */
+  trailing_gap?: number
+  trail_pct?: number
   price: number
   value: number
   stop_loss?: number
@@ -850,6 +855,9 @@ export interface PlanConfig {
   target_pct: number
   option_stop_pct: number
   option_target_pct: number
+  /** trailing stop, % below the highest price since the buy (0 = off) */
+  trail_pct?: number
+  option_trail_pct?: number
   option_offset: number
   option_expiry: 'nearest' | 'next'
   start_time: string
@@ -946,6 +954,8 @@ export interface CryptoConfig {
   max_open_positions?: number
   strategy?: CryptoStrategy
   max_daily_loss_pct?: number; cooldown_losses?: number; cooldown_candles?: number; min_volume_ratio?: number; break_even_r?: number
+  /** trailing stop: gap behind the best price = this × the starting stop distance (0 = off) */
+  trail_mult?: number
   channel_entry?: number; channel_exit?: number; adx_min?: number
   st_period?: number; st_mult?: number
   mom_lookback?: number; mom_enter_pct?: number
@@ -953,7 +963,7 @@ export interface CryptoConfig {
   strategies?: Record<CryptoStrategy, { label: string; short: string; about: string }>
 }
 export type CryptoStrategy = 'donchian' | 'supertrend' | 'momentum' | 'ema'
-export type CryptoForm = Pick<CryptoConfig, 'symbols' | 'timeframe' | 'leverage' | 'risk_per_trade_pct' | 'dry_run' | 'max_margin_inr' | 'style' | 'max_open_positions' | 'strategy' | 'channel_entry' | 'channel_exit' | 'adx_min' | 'st_period' | 'st_mult' | 'mom_lookback' | 'mom_enter_pct'>
+export type CryptoForm = Pick<CryptoConfig, 'symbols' | 'timeframe' | 'leverage' | 'risk_per_trade_pct' | 'dry_run' | 'max_margin_inr' | 'style' | 'max_open_positions' | 'strategy' | 'channel_entry' | 'channel_exit' | 'adx_min' | 'st_period' | 'st_mult' | 'mom_lookback' | 'mom_enter_pct' | 'trail_mult'>
 export interface CryptoSignal {
   candle_time: string; close: number; ema_fast: number | null; ema_slow: number | null; ema_trend: number | null; atr: number | null
   cross_up: boolean; cross_down: boolean; entry: 'LONG' | 'SHORT' | null; trend: 'up' | 'down' | null
@@ -998,7 +1008,7 @@ export interface CryptoPreview {
 }
 export interface CryptoMetrics {
   net_return_pct: number; win_rate_pct: number; profit_factor: number | null; max_drawdown_pct: number; total_trades: number
-  longs: number; shorts: number; stop_losses: number; fees_pct_of_capital: number
+  longs: number; shorts: number; stop_losses: number; trailing_stops?: number; fees_pct_of_capital: number
 }
 export interface CryptoTrade {
   side: 'LONG' | 'SHORT'; entry_time: string; entry: number; qty: number; stop: number
@@ -1039,7 +1049,7 @@ export interface CryptoManualStatus {
 export interface CryptoManualPreview {
   kind: 'crypto_manual_open' | 'crypto_manual_close'; mode: 'live' | 'paper'; action: string; symbol: string
   plan: { side?: string; quantity?: string | number; price?: number; leverage?: number; margin?: number; stop_loss?: string | null
-    stop_loss_pct?: number; max_loss_inr?: number; entry_price?: number; ltp?: number | null; pnl?: number | null }
+    stop_loss_pct?: number; trail_pct?: number; max_loss_inr?: number; entry_price?: number; ltp?: number | null; pnl?: number | null }
   checks: { check: string; ok: boolean; blocking: boolean; detail: string }[]; blocked_by: string[]; confirm_token?: string
 }
 export interface CoinCheck {

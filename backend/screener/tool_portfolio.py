@@ -69,9 +69,10 @@ class ToolPortfolio:
 
     # ------------------------------------------------------------ events from the order flow
     def opened(self, *, symbol: str, qty: int, price: float, stop_loss: float, target: float,
-               gtt_id: str, buy_order_row: int | None = None) -> int:
+               gtt_id: str, buy_order_row: int | None = None, trail_gap: float | None = None) -> int:
         return self.repo.add({
             "symbol": symbol, "qty": qty, "plan_price": price, "stop_loss": stop_loss, "target": target,
+            "trail_gap": trail_gap or None, "peak": price,
             "gtt_id": gtt_id, "buy_order_row": buy_order_row, "status": ToolStatus.PENDING, "created_at": _now(),
             "updated_at": _now(), "note": "GTT placed — waiting for the buy to fill", "mode": self.mode,
         })

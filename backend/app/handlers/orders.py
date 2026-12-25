@@ -19,7 +19,7 @@ def order_log(svc: OrdersAppService = Depends(get_orders_service)):
 @router.post("/preview", response_model=OrderPreview, summary="Plan + guardrail checks + confirm token (nothing placed)",
              **EXCLUDE_UNSET)
 def preview(req: PreviewRequest, svc: OrdersAppService = Depends(get_orders_service)):
-    return svc.preview(req.action, req.symbol, req.qty, req.price, req.stop_loss, req.target)
+    return svc.preview(req.action, req.symbol, req.qty, req.price, req.stop_loss, req.target, req.trail_pct)
 
 
 @router.post("/place", response_model=PlacedOrder, summary="Place exactly the previewed order (needs the confirm token)",

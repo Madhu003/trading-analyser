@@ -448,3 +448,11 @@ def test_orb_signal_fires_once_on_the_first_close_beyond_the_range():
     down = _bars(rows[:2] + [(101, 101, 97, 98)])
     s3 = orb_signal(down, cfg, TCS, datetime(2026, 12, 7, 10, 3))
     assert s3["trend"] == "bearish" and s3["fresh_cross"]
+
+
+def test_trailing_stop_rises_with_the_high():
+    from screener.autopilot import trailing_stop
+    assert trailing_stop(100, 100, 1, 1) == (99.0, False)            # at the start: the fixed stop
+    stop, trailing = trailing_stop(100, 110, 1, 1)
+    assert trailing and abs(stop - 108.9) < 1e-9                       # 1 % below the high of 110
+    assert trailing_stop(100, 110, 1, 0) == (99.0, False)              # trailing off

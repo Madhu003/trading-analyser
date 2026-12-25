@@ -122,6 +122,24 @@ def cooldown_active(closed: Iterable[dict], symbol: str, now: float, bar_seconds
 
 
 # ─────────────────────────────────────────────────────────────── break-even lock
+def trailing_stop(side: str, best: float, gap: float, cur: float | None, pstep: float, min_move_pct: float = 0.1) -> float | None:
+    """Trailing stop: `gap` below the best price since entry (a LONG) / above it (a SHORT). Returns the new stop only if it
+    is tighter than the current one by at least min_move_pct % (so the exchange isn't asked to move it every few cents)."""
+    import math
+
+    side = str(side).upper()
+    if gap <= 0 or best <= 0 or cur is None:
+        return None
+    step = max(pstep, best * min_move_pct / 100)
+    if side == "LONG":
+        new = math.floor((best - gap) / pstep) * pstep if pstep > 0 else best - gap
+        return new if new >= cur + step else None
+    if side == "SHORT":
+        new = math.ceil((best + gap) / pstep) * pstep if pstep > 0 else best + gap
+        return new if new <= cur - step else None
+    return None
+
+
 def break_even_stop(pos: dict, price: float, stop_at_open: float, trigger_r: float, fee_pct: float, pstep: float) -> float | None:
     """Once the price is `trigger_r` × the initial risk in profit, the stop moves to entry + fees (a LONG) /
     entry − fees (a SHORT). Returns the new stop only if it is tighter than the current one, else None."""

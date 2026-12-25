@@ -117,6 +117,7 @@ class CryptoConfig:
     mom_lookback: int = 90            # momentum: look-back in candles (90 × 4h = 15 days)
     mom_enter_pct: float = 3.0        # momentum: enter when the look-back return is beyond ± this %
     break_even_r: float = 0.0         # move the stop to entry + fees once the trade is this many R in profit (0 = off)
+    trail_mult: float = 1.0           # trailing stop: gap below the best price since entry = this × the starting stop distance (0 = off)
 
     def stop_distance(self, price: float, atr: float) -> float:
         dist = self.atr_stop_mult * atr
@@ -127,7 +128,7 @@ class CryptoConfig:
         return dist
 
     EDITABLE = ("symbols", "timeframe", "leverage", "risk_per_trade_pct", "dry_run", "max_margin_inr", "style",
-                "max_open_positions", "max_daily_loss_pct", "cooldown_losses", "cooldown_candles", "min_volume_ratio", "break_even_r",
+                "max_open_positions", "max_daily_loss_pct", "cooldown_losses", "cooldown_candles", "min_volume_ratio", "break_even_r", "trail_mult",
                 "strategy", "channel_entry", "channel_exit", "adx_min", "st_period", "st_mult", "mom_lookback", "mom_enter_pct")
 
     @property
@@ -153,6 +154,7 @@ class CryptoConfig:
         c.cooldown_candles = max(0, int(float(c.cooldown_candles)))
         c.min_volume_ratio = max(0.0, float(c.min_volume_ratio))
         c.break_even_r = max(0.0, float(c.break_even_r))
+        c.trail_mult = min(5.0, max(0.0, float(c.trail_mult)))
         c.strategy = str(c.strategy or "donchian").lower()
         c.channel_entry, c.channel_exit = int(float(c.channel_entry)), int(float(c.channel_exit))
         c.adx_min, c.st_mult, c.mom_enter_pct = float(c.adx_min), float(c.st_mult), float(c.mom_enter_pct)
